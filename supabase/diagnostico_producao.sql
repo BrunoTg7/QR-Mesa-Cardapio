@@ -73,10 +73,11 @@ select email, created_at
  where raw_app_meta_data ->> 'role' = 'super_admin';
 
 -- ------------------------------------------------------------
--- 6. RPCs do schema private — exposicao (migrações 11, 12 e 14)
---    ESPERADO: as 10 funcoes abaixo na lista. Qualquer ausente = falta
+-- 6. RPCs do schema private — exposicao (migrações 11, 12, 14 e 15)
+--    ESPERADO: as 11 funcoes dos S8/S9/S10 na lista. Qualquer ausente = falta
 --    expor a funcao em Settings > API > Functions (criar a funcao nao a
 --    expoe - e o toggle manual) ou re-rodar a migracao correspondente.
+--    `register_plan_payment` so aparece DEPOIS de rodar 15_plano_checkout.sql.
 --    Atencao: se re-rodar a 11_seguranca_comanda.sql, re-ride a
 --    12_sessao_ociosa.sql em seguida (a 12 corrige create_order/open/release).
 -- ------------------------------------------------------------
@@ -88,7 +89,7 @@ select p.proname, pg_get_function_identity_arguments(p.oid) as args
      'create_order', 'open_table_session', 'keep_table_session',
      'end_table_session', 'release_table_session', 'verify_table_pin',
      'close_bill', 'register_payment', 'settle_bill',
-     'cancel_open_bill', 'validate_coupon'
+     'cancel_open_bill', 'validate_coupon', 'register_plan_payment'
    )
  order by p.proname;
 
@@ -98,19 +99,23 @@ select p.proname, pg_get_function_identity_arguments(p.oid) as args
 --    (cliente do QR) e settle_bill/register_payment/cancel_open_bill/
 --    validate_coupon para authenticated (caixa logado). Nada para anon
 --    nas quatro ultimas - e de proposito (S10 D7).
+--    service_role sempre aparece: ele herda tudo (bypassa RLS e grants).
 -- ------------------------------------------------------------
-select p.proname, coalesce(array_agg(a.grantee::text) filter (where a.grantee is not null), '{}') as grantees
+select p.proname,
+       coalesce(
+         string_agg(distinct coalesce(r.rolname, 'PUBLIC'), ', ' order by coalesce(r.rolname, 'PUBLIC')),
+         '(nenhum)'
+       ) as pode_chamar
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  left join information_schema.routine_privileges a
-         on a.specific_name = p.oid::regcatalog::text
-        and a.routine_schema = 'private'
+  left join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) as a on true
+  left join pg_roles r on r.oid = a.grantee
  where n.nspname = 'private'
    and p.proname in (
      'create_order', 'open_table_session', 'keep_table_session',
-     'end_table_session', 'release_table_session',
+     'end_table_session', 'release_table_session', 'verify_table_pin',
      'close_bill', 'register_payment', 'settle_bill',
-     'cancel_open_bill', 'validate_coupon'
+     'cancel_open_bill', 'validate_coupon', 'register_plan_payment'
    )
  group by p.proname, p.oid
  order by p.proname;
