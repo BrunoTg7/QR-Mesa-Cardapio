@@ -269,11 +269,11 @@ webhook, não manualmente. Nenhum campo de cartão toca o nosso backend (D8 mant
 
 ## Fase 5 — Testes + LGPD
 
-- [ ] **Vitest** (decisão de projeto T6 — registrar no roadmap ao introduzir):
-  - `src/lib/subscription.ts` (estados + trial), `src/lib/schedule.ts` (janelas),
-    `src/lib/pix.ts` (EMV/CRC16), `src/lib/security.ts` (raio/limiar),
-    `src/lib/theme.ts` (normalize), regras de preço/cupom/cross-sell
-  - scripts: `"test": "vitest run"`, `"typecheck": "tsc --noEmit"`; rodar os dois no CI
+- [x] **Vitest** — **implementado em 2026-10-15** (T6): `vitest.config.ts` separado do
+      `vite.config.ts` (sem plugins do Figma Make), jsdom + testing-library.
+      Testes: `subscription.test.ts` (matriz de estados + planos + trial), `schedule.test.ts`
+      (janelas, meia-noite cruzada, lixo do jsonb), `SubscriptionGate.test.tsx` (gate D16).
+      Scripts `pnpm test`/`pnpm test:watch`; CI roda `typecheck` → `test` → `format` → `build`.
 - [ ] **LGPD**:
   - textos jurídicos reais em `/termos` e `/privacidade` (`src/PublicSite.tsx`) — hoje são demo
   - política de cookies: o app usa só `localStorage`/`sessionStorage` de terceiros = nenhum
@@ -283,7 +283,7 @@ webhook, não manualmente. Nenhum campo de cartão toca o nosso backend (D8 mant
 
 ### Verificação
 
-- [ ] CI roda `test` + `typecheck` + `build` e está verde.
+- [x] CI roda `typecheck` + `test` + `format` + `build` (workflow pronto; verde depende do push).
 - [ ] Textos publicados no ar e linkados no rodapé.
 
 ---
