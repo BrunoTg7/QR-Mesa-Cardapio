@@ -3,6 +3,7 @@ import {
   Building2,
   Check,
   Copy,
+  CreditCard,
   ExternalLink,
   LogOut,
   Share2,
@@ -21,8 +22,9 @@ import {
   updateAccountProfile,
 } from "./lib/auth";
 import type { MfaEnrollment, Restaurant } from "./lib/auth";
-import { slugify, updateRestaurantProfile } from "./lib/realdata";
+import { slugify, startPlanCheckout, updateRestaurantProfile } from "./lib/realdata";
 import { isReservedSlug, menuUrl } from "./lib/routes";
+import { planLabel, planPriceLabel, subscriptionState, trialDaysLeft } from "./lib/subscription";
 import { defaultQrStyle } from "./data";
 
 type Tab = "account" | "security" | "restaurant";
@@ -100,6 +102,45 @@ export default function AccountSettings({
       window.setTimeout(() => setShareCopied(false), 2500);
     } catch {
       window.alert(`Copie manualmente: ${shareUrl}`);
+    }
+  };
+
+  // Assinatura (Fase 4 da produção): mesma fonte do gate (membership), só
+  // muda quem cobra — antes texto na landing, agora checkout do Mercado Pago.
+  const subState = restaurant ? subscriptionState(restaurant) : null;
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+
+  const subSummary = (() => {
+    if (!restaurant) return "";
+    const label = planLabel(restaurant.plan);
+    if (subState === "ativo") return `${label} · R$ ${planPriceLabel(restaurant.plan)}/mês`;
+    if (subState === "trial") {
+      const days = trialDaysLeft(restaurant.trial_ends_at);
+      return `${label} · teste grátis${days === null ? "" : ` · ${Math.max(0, days)}d restantes`}`;
+    }
+    if (subState === "vencido") return `${label} · teste encerrado — assine para continuar`;
+    if (subState === "suspenso") return `${label} · assinatura suspensa`;
+    return label;
+  })();
+
+  const startCheckout = async () => {
+    if (!restaurant) return;
+    setCheckoutBusy(true);
+    setCheckoutError("");
+    try {
+      const result = await startPlanCheckout({
+        restaurantId: restaurant.id,
+        plan: restaurant.plan === "profissional" ? "profissional" : "basico",
+      });
+      if (result.error) {
+        setCheckoutError(result.error);
+        return;
+      }
+      // O checkout é hospedado: o navegador sai daqui e volta no /planos.
+      if (result.initPoint) window.location.href = result.initPoint;
+    } finally {
+      setCheckoutBusy(false);
     }
   };
 
@@ -334,6 +375,56 @@ export default function AccountSettings({
               </button>
             </div>
           </form>
+        </section>
+      )}
+
+      {tab === "account" && restaurant && (
+        <section className="mt-6 rounded-2xl border border-[#e3eadf] bg-white p-6">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#edf7e9] text-[#3e774a]">
+              <CreditCard size={18} />
+            </span>
+            <div>
+              <h2 className="text-[15px] font-extrabold tracking-[-0.02em] text-[#1e3d2c]">
+                Assinatura
+              </h2>
+              <p className="text-[12px] text-[#849388]">{subSummary}</p>
+            </div>
+          </div>
+
+          {checkoutError && (
+            <p className="mt-4 max-w-[420px] rounded-lg bg-[#fff1ed] px-3 py-2 text-[12px] text-[#ba604d]">
+              {checkoutError}
+            </p>
+          )}
+
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            {subState === "ativo" ? (
+              <p
+                role="status"
+                className="flex items-center gap-2 rounded-lg bg-[#edf7e9] px-3 py-2 text-[12px] font-semibold text-[#3e774a]"
+              >
+                <Check size={15} /> Assinatura ativa — renovação mensal de R${" "}
+                {planPriceLabel(restaurant.plan)}.
+              </p>
+            ) : canEditRestaurant ? (
+              <button onClick={startCheckout} disabled={checkoutBusy} className="btn-primary">
+                {checkoutBusy
+                  ? "Abrindo checkout..."
+                  : `Assinar por R$ ${planPriceLabel(restaurant.plan)}/mês`}
+              </button>
+            ) : (
+              <p className="text-[12px] text-[#849388]">
+                Somente o dono do restaurante pode assinar o plano.
+              </p>
+            )}
+            <button
+              onClick={() => window.open("/planos", "_blank")}
+              className="text-[12px] font-semibold text-[#3e774a] underline"
+            >
+              Ver planos
+            </button>
+          </div>
         </section>
       )}
 

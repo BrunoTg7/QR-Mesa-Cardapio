@@ -1354,6 +1354,54 @@ export async function saveCoupon(input: {
   return null;
 }
 
+// ---------------------------------------------------------------
+// Assinatura da plataforma (Fase 4 do plano de produção — T7)
+// Checkout hospedado do Mercado Pago (preapproval mensal). Daqui sai só
+// { restaurantId, plan, backUrl }: o preço é decidido no servidor
+// (supabase/functions/plans-checkout) — o cliente nunca manda valor.
+// Banco sem a migração 15 / função não publicada → 404/409 traduzidos,
+// nenhum travamento: a assinatura continua no estado que já estava.
+// ---------------------------------------------------------------
+
+const PLAN_CHECKOUT_STATUS_MESSAGES: Record<number, string> = {
+  403: "Somente o dono do restaurante pode assinar o plano.",
+  404: "A assinatura online ainda não foi publicada. Fale com o suporte.",
+  409: "A assinatura online ainda está em homologação. Fale com o suporte para ativar seu plano.",
+  502: "O gateway de pagamento recusou a solicitação. Tente novamente em instantes.",
+};
+
+const planCheckoutError = (status?: number): string =>
+  (status && PLAN_CHECKOUT_STATUS_MESSAGES[status]) ||
+  "Não foi possível abrir o checkout. Tente novamente em instantes.";
+
+export async function startPlanCheckout(input: {
+  restaurantId: string;
+  plan: string;
+}): Promise<{ initPoint: string | null; error: string | null }> {
+  if (!supabase) return { initPoint: null, error: "Serviço não configurado. Fale com o suporte." };
+  try {
+    const { data, error } = await supabase.functions.invoke("plans-checkout", {
+      body: {
+        restaurantId: input.restaurantId,
+        plan: input.plan,
+        // O retorno do checkout cai na landing (/planos) — é a origem do
+        // painel, então window.location.origin é o domínio certo em prod.
+        backUrl: `${window.location.origin}/planos?assinatura=retorno`,
+      },
+    });
+    if (error) {
+      const status = (error as { context?: { status?: number } }).context?.status;
+      return { initPoint: null, error: planCheckoutError(status) };
+    }
+    const raw = (data ?? {}) as Record<string, unknown>;
+    if (raw.ok !== true || typeof raw.initPoint !== "string")
+      return { initPoint: null, error: planCheckoutError() };
+    return { initPoint: raw.initPoint, error: null };
+  } catch {
+    return { initPoint: null, error: planCheckoutError() };
+  }
+}
+
 export type Bill = {
   id: string;
   createdAt: number;

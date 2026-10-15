@@ -9,6 +9,34 @@ Gateway da assinatura decidido: **Mercado Pago Checkout Pro / Preapproval**
 
 ---
 
+## Progresso (atualizar a cada rodada)
+
+- [x] **Fase 0 — scripts prontos**: `supabase/diagnostico_producao.sql` (somente leitura, 8 blocos)
+      e `supabase/fix_storage_assets.sql` (só o trecho de storage — o `01` inteiro não pode ser
+      re-rodado, reverteria `handle_new_user` do `02`/`04`). **Falta: rodar os dois no SQL Editor.**
+- [x] **Fase 1 — Git + CI**: repo inicial `f272f43`; `.github/workflows/ci.yml`
+      (pnpm 10.34.3 + node 22 → `pnpm typecheck` → `oxfmt --check` → `pnpm build`);
+      script `typecheck` no `package.json`; `supabase/.temp/` no `.gitignore`.
+- [ ] **Fase 2 — Vercel**: falta importar o repo + envs (`SITE_URL` inclusive) + domínio.
+- [ ] **Fase 3 — functions/Pix**: falta re-deploy com `--no-verify-jwt` + `payment_secrets`
+      + webhook registrado no MP.
+- [x] **Fase 4 — assinatura (T7) — código pronto, deploy pendente**:
+  - `supabase/15_plano_checkout.sql` (`subscription_payments`, `private.platform_secrets`,
+    RPC `private.register_plan_payment`, realtime)
+  - `supabase/functions/plans-checkout/index.ts` (preapproval + `init_point`; só dono;
+    preço decidido no servidor) — **deploy mantendo verify-jwt**
+  - `supabase/functions/plans-webhook/index.ts` (assinatura HMAC + estado autoritativo +
+    RPC) — **deploy com `--no-verify-jwt`**
+  - front: `startPlanCheckout()` em `src/lib/realdata.ts`, helpers `planLabel`/
+    `planPriceLabel` em `src/lib/subscription.ts`, card **Assinatura** em
+    `src/Settings.tsx` (aba Conta) e banner de retorno em `/planos` (`src/PublicSite.tsx`)
+  - **Falta**: rodar a 15, publicar as 2 funções, preencher `private.platform_secrets` e
+    registrar `plans-webhook` no painel do MP.
+- [ ] **Fase 5 — testes + LGPD**: nada ainda.
+- [ ] **Fase 6 — operação**: nada ainda.
+
+---
+
 ## Objetivo
 
 Levar o sistema de "código pronto e banco migrado" para **produto em produção operando**:
@@ -200,35 +228,46 @@ select jobname from cron.job where jobname = 's9-mesa-ociosa';            -- 1 l
 Modelo: **Preapproval** (recorrência mensal). `restaurants.status` passa a ser atualizado por
 webhook, não manualmente. Nenhum campo de cartão toca o nosso backend (D8 mantido).
 
-1. [ ] **Migração `15_plano_checkout.sql`** (idempotente, ordem após `14`):
-   - tabela `subscription_payments` (`restaurant_id`, `mp_preapproval_id`,
-     `mp_payment_id` único, `plan`, `amount`, `status`, `period_start/period_end`, `created_at`)
-   - RLS: select para dono/gerente (Manager mostra "assinatura ativa até X"),
-     escrita **só** `service_role`
-   - RPC `private.register_plan_payment` (molde `private.register_payment`, `14:831`):
-     idempotência por `mp_payment_id` + atualiza `restaurants.status`/`plan`
-   - realtime + grants (mesmo padrão da parte 8 da 14)
-2. [ ] **Edge function `plans-checkout`** (`--no-verify-jwt` para o retorno do navegador):
-   - cria a preapproval no MP lendo `mp_access_token` de `private.payment_secrets`
-   - exige papel dono → reaproveitar `requireStaff` de `functions/pix-charge/index.ts:58`
-   - `back_url` = `${SITE_URL}/planos?status=...`
-3. [ ] **Edge function `plans-webhook`** (`--no-verify-jwt`): valida `x-signature` com
-   `mp_webhook_secret` (HMAC reaproveitado de `functions/payments-webhook/index.ts:70`),
-   consulta estado autoritativo na API do MP e chama `register_plan_payment`.
-4. [ ] **Front**:
-   - `/planos` ganha botão **"Assinar"** → `supabase.functions.invoke("plans-checkout")`
-     → redirect → retorno com `?status=`
-   - `PlanLimitModal.tsx` e `SubscriptionGate.tsx` já apontam para `/planos` (D10/D16 — não mudar)
-   - `subscriptionState()` (`src/lib/subscription.ts:25`) já cobre
-     `ativo/trial/vencido/suspenso/desconhecido` — não comparar `status` na mão em mais lugar nenhum
+1. [x] **Migração `15_plano_checkout.sql`** (idempotente, ordem após `14`) — **criada**:
+   - `public.subscription_payments` (`restaurant_id`, `mp_preapproval_id` único,
+     `mp_payment_id` único, `plan`, `amount`, `status`, `period_end`, `created_at`), sem DELETE
+   - RLS: select só para o **dono** (`private.is_owner`); escrita **só** `service_role`
+   - `private.platform_secrets` — tabela de 1 linha com o token do MP **da plataforma**
+     (o S10 usa `private.payment_secrets`, que é por loja; assinatura é a plataforma
+     cobrando o restaurante, então o token é outro)
+   - RPC `private.register_plan_payment` (molde `private.register_payment`): upsert
+     idempotente; `authorized/approved` → `restaurants.status='ativo'` (+ plano/mensalidade);
+     `cancelled/paused/rejected/expired` → `inadimplente` **só** se estava `ativo`
+     (quem abandonou um checkout pendente nunca assinou — o trial não é punido)
+   - realtime de `subscription_payments` (best-effort, mesmo molde da parte 8 da 14)
+2. [x] **`supabase/functions/plans-checkout/index.ts`** — **criada**. Exige papel **dono**
+   (não `requireStaff`: gerente/caixa não podem endividar a loja); lê o token de
+   `private.platform_secrets`; preço decidido no servidor (mapa `PLANS`, o cliente manda
+   só `{restaurantId, plan, backUrl}`); cria a preapproval e devolve `init_point`;
+   grava a linha `pending` em `subscription_payments`; `back_url` validada por regex
+   (`^https://…/planos`). **Deploy mantendo o verify-jwt** (só o painel chama, com JWT;
+   o retorno do checkout cai na Vercel, não aqui).
+3. [x] **`supabase/functions/plans-webhook/index.ts`** — **criada**. Valida `x-signature`
+   (HMAC do manifest, mesmo código do `payments-webhook`) contra
+   `platform_secrets.mp_webhook_secret`; assinatura ausente/errada → 401 e nada é tocado;
+   lê o estado autoritativo (`GET /preapproval/{id}`; para o tópico `payment` resolve
+   `payment.preapproval.id` e confere o valor); plano/valor vêm da linha do checkout
+   (`metadata` é o fallback) e tudo é aplicado pela RPC. **Deploy com `--no-verify-jwt`.**
+4. [x] **Front** — **implementado**:
+   - `startPlanCheckout()` em `src/lib/realdata.ts` (403/404/409/502 traduzidos; nunca trava)
+   - card **Assinatura** em `src/Settings.tsx` (aba Conta): resumo por `subscriptionState()`,
+     botão "Assinar por R$ X/mês" só para o dono e só quando o estado não é `ativo`
+   - `planLabel`/`planPrice`/`planPriceLabel` em `src/lib/subscription.ts` (preço único no front)
+   - banner de retorno em `/planos` (`src/PublicSite.tsx`) quando `?assinatura=retorno`
+   - `PlanLimitModal.tsx`/`SubscriptionGate.tsx` seguem apontando para `/planos` (D10/D16)
 5. [ ] E2E: assinar → `status='ativo'` → limite de mesas libera → cancelar no MP →
    webhook → `suspenso` → `SubscriptionGate` bloqueia.
 
 ### Verificação
 
-- [ ] `npx tsc --noEmit` + `pnpm build` + `pnpm format` verdes.
+- [x] `pnpm typecheck` + `pnpm build` + `pnpm format` verdes (2026-10-07).
 - [ ] Fluxo real com cartão de teste do MP (homologação) do começo ao fim.
-- [ ] `payment_secrets` e `subscription_payments` ilegíveis pelo anon (42501).
+- [ ] `platform_secrets`, `payment_secrets` e `subscription_payments` ilegíveis pelo anon (42501).
 
 ---
 

@@ -61,6 +61,36 @@ export function trialEndsIn(days = 7): string {
  *  mais que 15 ativas ao mesmo tempo. */
 export const BASIC_TABLE_LIMIT = 15;
 
+// ---------------------------------------------------------------
+// Cobrança da assinatura (Fase 4 do plano de produção — fecha o T7)
+// Fonte de preço/rotulo PARA O FRONT. O servidor tem a própria cópia
+// (supabase/functions/plans-checkout/index.ts) de propósito: o cliente
+// nunca manda valor, só o id do plano.
+// ---------------------------------------------------------------
+
+export const PLAN_OPTIONS = [
+  { id: "basico", label: "Plano Básico", price: 49.9 },
+  { id: "profissional", label: "Plano Profissional", price: 89.9 },
+] as const;
+
+const planMeta = (plan: string) =>
+  PLAN_OPTIONS.find((option) => option.id === (plan || "").trim().toLowerCase()) ?? PLAN_OPTIONS[0];
+
+/** "Plano Básico" / "Plano Profissional" — o resto do código não monta esse texto na mão. */
+export function planLabel(plan: string): string {
+  return planMeta(plan).label;
+}
+
+/** Preço mensal em reais (número), mesmo valor que o checkout cobra. */
+export function planPrice(plan: string): number {
+  return planMeta(plan).price;
+}
+
+/** "49,90" — formato pt-BR para o card de preço (PublicSite e Settings). */
+export function planPriceLabel(plan: string): string {
+  return planPrice(plan).toFixed(2).replace(".", ",");
+}
+
 /** `null` = ilimitado (Profissional). */
 export function tableLimit(plan: string): number | null {
   return (plan || "").trim().toLowerCase() === "profissional" ? null : BASIC_TABLE_LIMIT;

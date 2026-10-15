@@ -1389,6 +1389,10 @@ export default function PublicSite({ path, go, products, authApi }: Props) {
   const menuRoute = parsePublicRoute(path);
   const realMenuSlug =
     menuRoute && menuRoute.mode === "menu" && menuRoute.slug !== DEMO_SLUG ? menuRoute.slug : null;
+  // Fase 4: retorno do checkout do Mercado Pago (back_url de plans-checkout).
+  // O auto_return só dispara depois do pagamento aprovado; sem esse parâmetro
+  // a landing fica exatamente como sempre esteve.
+  const checkoutReturn = new URLSearchParams(window.location.search).get("assinatura");
 
   // Página do restaurante: header da empresa (logo + nome), sem "Entrar" /
   // "Começar grátis" e sem o footer da plataforma.
@@ -1488,6 +1492,15 @@ export default function PublicSite({ path, go, products, authApi }: Props) {
                 O plano certo para transformar cada mesa em uma boa experiência.
               </p>
             </div>
+            {checkoutReturn === "retorno" && (
+              <p
+                role="status"
+                className="mx-auto mb-8 max-w-[560px] rounded-xl border border-[#cfe3c3] bg-[#edf7e9] px-4 py-3 text-center text-[13px] font-semibold text-[#3e774a]"
+              >
+                Pagamento aprovado! Sua assinatura está ativa. Se o painel ainda mostrar o teste,
+                recarregue a página.
+              </p>
+            )}
             <Plans go={go} />
             <div className="mx-auto px-5 pb-20">
               <h2 className="section-title mb-5">Perguntas frequentes</h2>

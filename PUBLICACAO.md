@@ -153,6 +153,23 @@ npx tsc --noEmit  # typecheck
   (`mp_access_token`, `mp_webhook_secret`, `itau_*`, `inter_*`), preenchida pelo suporte/parceria.
   Quando ligar o Mercado Pago de verdade, registrar o endpoint no painel do MP:
   `https://<ref>.supabase.co/functions/v1/payments-webhook`.
+- [ ] **Rodar `supabase/15_plano_checkout.sql`** (Fase 4 — cobrança da assinatura dos planos,
+  fecha o T7) — cria `subscription_payments`, `private.platform_secrets` e a RPC
+  `private.register_plan_payment`. Depois, no SQL Editor:
+  ```sql
+  insert into private.platform_secrets (id, mp_access_token, mp_webhook_secret)
+  values (true, 'APP_USR-...', 'secreta-do-webhook')
+  on conflict (id) do update set mp_access_token = excluded.mp_access_token,
+                                  mp_webhook_secret = excluded.mp_webhook_secret;
+  ```
+  e o deploy das duas funções novas (o card **Assinatura** em Configurações → Conta já
+  existe no front; sem isto ele responde "ainda em homologação"):
+  ```bash
+  supabase functions deploy plans-checkout        # MANTER verify-jwt (só o painel chama)
+  supabase functions deploy plans-webhook --no-verify-jwt
+  ```
+  Registrar `https://<ref>.supabase.co/functions/v1/plans-webhook` no painel do MP e
+  cadastrar o domínio do site como domínio de retorno.
 - [ ] **Confirmar `.env` de produção** na Vercel: `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` (nunca `service_role`).
 
 ### 🟡 Estrutura
@@ -160,8 +177,8 @@ npx tsc --noEmit  # typecheck
 - [x] **Favicon / ícone de aba** — resolvido: `public/favicon.ico` (16/32/48/64 px, gerado a partir de `public/images/logo.webp`) com `<link rel="icon">` no `index.html`.
 - [x] **Imagem social (`og:image`)** — resolvido: `public/images/og-cardapio.png` (1200×630, 31 KB) + `openGraph.image` em `.figma/make/site.json`. `vite.config.ts` prefixa com a env `SITE_URL` quando ela existe, porque WhatsApp/LinkedIn/Twitter ignoram caminho relativo — criar `SITE_URL=https://<dominio>` na Vercel junto com as envs do Supabase.
 - [ ] **Domínio próprio** + certificado (Vercel já emite TLS).
-- [ ] **Repositório Git** — o projeto ainda não é um repo (`git init` + primeiro commit).
-- [ ] **CI** — build/typecheck em cada push (GitHub Actions).
+- [x] **Repositório Git** — fechado em 2026-10-07 (`git init` + commit inicial `f272f43`; `.gitignore` ganhou `supabase/.temp/`).
+- [x] **CI** — fechada em 2026-10-07: `.github/workflows/ci.yml` roda `pnpm typecheck` + `oxfmt --check` + `pnpm build` em push/PR (falta só o push para o GitHub ativar).
 
 ### 🟢 Produto
 
