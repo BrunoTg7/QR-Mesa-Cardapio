@@ -30,9 +30,12 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      # Mesmo escopo do script "format" do package.json (só src/, vite e html)
+      - name: Test
+        run: pnpm test
+
+      # Mesmo escopo do script "format" do package.json (só src/, vite, vitest e html)
       - name: Format check
-        run: npx oxfmt --check src vite.config.ts index.html
+        run: npx oxfmt --check src vite.config.ts vitest.config.ts index.html
 
       - name: Build
         run: pnpm build
