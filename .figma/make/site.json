@@ -1,0 +1,15 @@
+{
+  "title": "QR Mesa Cardápio",
+  "description": "Cardápio digital por QR Code: pedidos direto da mesa para a cozinha, comanda compartilhada, caixa e gestão do restaurante em tempo real.",
+  "language": "pt-BR",
+  "robots": {
+    "index": true
+  },
+  "openGraph": {
+    "image": "/images/og-cardapio.png"
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

@@ -1,0 +1,325 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap");
+@import "tailwindcss";
+
+:root {
+  font-family: "DM Sans", sans-serif;
+  color: #202a27;
+  background: #f8f8f5;
+  font-synthesis: none;
+}
+body {
+  min-width: 320px;
+  margin: 0;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid #6eaa69;
+  outline-offset: 3px;
+}
+.page-title,
+.section-title {
+  font-family: "Manrope", sans-serif;
+}
+.page-title {
+  font-size: clamp(25px, 3vw, 31px);
+  font-weight: 800;
+  letter-spacing: -0.052em;
+  line-height: 1.2;
+  color: #22362a;
+}
+.section-title {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: #25382c;
+}
+.eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  color: #6b9764;
+}
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  border-radius: 11px;
+  background: #204a34;
+  padding: 0 18px;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  transition:
+    background 0.18s,
+    transform 0.18s;
+}
+.btn-primary:hover:not(:disabled) {
+  background: #346749;
+  transform: translateY(-1px);
+}
+.btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+  background: #163c29;
+}
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  border: 1px solid #e3e9e0;
+  border-radius: 11px;
+  background: white;
+  padding: 0 15px;
+  color: #55715a;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background 0.18s;
+}
+.btn-secondary:hover {
+  background: #f1f6ef;
+}
+/* Component classes live in the components layer so Tailwind utilities
+   (pl-11, pr-12, min-h-[72px] ...) can override them. Unlayered rules beat
+   every layer, which used to silently drop those utilities. */
+@layer components {
+  .input-field {
+    min-height: 44px;
+    border: 1px solid #e5eae2;
+    border-radius: 11px;
+    background: white;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: #294032;
+    outline: none;
+    transition:
+      border-color 0.18s,
+      box-shadow 0.18s;
+  }
+  .input-field::placeholder {
+    color: #a5aea5;
+  }
+  .input-field:focus {
+    border-color: #83b17d;
+    box-shadow: 0 0 0 3px #e5f2e2;
+  }
+}
+.empty-state {
+  border: 1px dashed #dbe4d8;
+  border-radius: 16px;
+  padding: 48px 24px;
+  text-align: center;
+  font-size: 12px;
+  color: #879688;
+  background: white;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+/* Scroll do menu lateral: trilho invisível e thumb sutil que acende no hover. */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+.sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+.sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.32);
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(200, 241, 121, 0.65);
+}
+.menu {
+  font-family: var(--font-menu);
+  background: var(--menu-bg) var(--menu-pattern);
+  background-size: var(--menu-pattern-size, auto);
+}
+
+.menu .btn-primary {
+  border-radius: var(--btn-radius);
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+}
+
+.menu .btn-primary:hover:not(:disabled) {
+  background: var(--btn-hover);
+}
+
+.menu .btn-primary:active:not(:disabled) {
+  background: var(--btn-active);
+}
+
+.menu .page-title,
+.menu .section-title {
+  font-family: var(--font-heading);
+}
+
+.menu .input-field {
+  border-color: var(--card-border);
+  background: var(--card-bg);
+  color: var(--text);
+}
+
+.menu .input-field::placeholder {
+  color: var(--muted);
+}
+
+.menu .input-field:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--soft-bg);
+}
+
+@media print {
+  .sidebar,
+  header,
+  .print\:hidden,
+  .print-hidden,
+  button {
+    display: none !important;
+  }
+  /* O cabeçalho do cartão do QR é um <header> — precisa voltar na impressão,
+     senão a ficha sai sem nome/logo do restaurante. */
+  .qr-placemat header {
+    display: flex !important;
+  }
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  body,
+  .app-shell {
+    background: white !important;
+  }
+  .qr-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  /* Fundo personalizado do QR precisa sair na impressão. */
+  .qr-print-code {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* Molduras do QR Studio precisam manter cor na impressão. */
+  .qr-placemat {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .qr-studio-print-sheet *,
+  .table-print * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* Cartões cortados ficam com cantos retos e linha de guilhotina. */
+  .qr-print-page .qr-placemat {
+    border-radius: 0 !important;
+  }
+  .qr-print-cell {
+    position: relative;
+    outline: 0.2mm dashed #aab4a6;
+    outline-offset: 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  body.printing-table #root,
+  body.printing-qr-grid #root {
+    visibility: hidden;
+  }
+  body.printing-table .table-print,
+  body.printing-table .table-print *,
+  body.printing-qr-grid .qr-studio-print-sheet,
+  body.printing-qr-grid .qr-studio-print-sheet * {
+    visibility: visible;
+  }
+  body.printing-table .table-print {
+    display: flex !important;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    background: white;
+    z-index: 9999;
+  }
+  /* Sai do fluxo para não empurrar a folha, mas sem position:absolute,
+     que impediria a paginação de várias folhas. */
+  body.printing-qr-grid #root {
+    display: none;
+  }
+  body.printing-qr-grid .qr-studio-print-sheet {
+    display: block !important;
+    position: static;
+    width: auto;
+    background: white;
+    padding: 0;
+    margin: 0;
+  }
+
+  /* S7 — comanda térmica (camada A). Bloco novo e isolado: as regras do
+     `.table-print`/`.qr-studio-print-sheet` do QR ficam intactas.
+     O `.ticket-print` é portado para o body (fora do `#root`), então o app
+     sai com `display: none` e a comanda flui em ordem normal — é isso que
+     deixa uma comanda longa quebrar em várias folhas, em vez de ser cortada
+     por `position: fixed` + `overflow: hidden`. A largura exata do papel e a
+     margem zero vêm do `@page` injetado em print.ts. */
+  /* `body { min-width: 320px }` da UI mede 84,7mm em papel de 80mm (e pior
+     em 58mm): estouraria a folha e deslocaria o conteúdo para a direita. */
+  body.printing-ticket {
+    min-width: 0;
+  }
+  body.printing-ticket #root {
+    display: none;
+  }
+  body.printing-ticket .ticket-print {
+    display: block !important;
+    box-sizing: border-box;
+    margin: 0 auto;
+    background: white;
+    color: #000;
+    font-family: "Courier New", Courier, monospace;
+    line-height: 1.3;
+    white-space: pre;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* 48 colunas em 80mm / 32 colunas em 58mm, com folga para a métrica da
+     fonte: o texto já vem alinhado de fábrica (monoespaçado), aqui só
+     garantimos que caiba na largura do papel. */
+  body.printing-ticket .ticket-print[data-paper="80"] {
+    width: 80mm;
+    padding: 4mm 3mm;
+    font-size: 7pt;
+  }
+  body.printing-ticket .ticket-print[data-paper="58"] {
+    width: 58mm;
+    padding: 4mm 2.5mm;
+    font-size: 7.5pt;
+  }
+}

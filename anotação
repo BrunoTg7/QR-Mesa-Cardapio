@@ -1,0 +1,217 @@
+opencode serve --port 19604
+
+> NOTA (2026-10-07): este rascunho foi consolidado no spec aprovado em
+> `docs/superpowers/specs/2026-10-07-s10-pagamentos-checkout-design.md` — lá estão
+> as decisões (D1-D27), o desenho por fase e a verificação. O roadmap vivo também
+> está em `docs/superpowers/specs/` (`2026-10-02-roadmap-s1-s7.md`). Não edite
+> mais este arquivo; segue apenas como histórico do texto original.
+
+Aqui está a especificação completa atualizada e ajustada. Ela reflete exatamente as definições consolidadas: **sem Asaas**, inclusão do **Pix Estático (MVP/Manual)**, suporte ao **Mercado Pago** e **OAuth 2.0 direto com bancos (Itaú / Banco Inter)**, repasse 100% direto ao restaurante e execução fatiada por fases.
+
+---
+
+# Especificação Técnica de Implementação — Módulo de Pagamentos e Checkout Operacional
+
+---
+
+## 1. Visão Geral da Arquitetura de Pagamentos
+
+O módulo de pagamentos centraliza o encerramento financeiro das comandas e mesas no **Comanda Coletiva**. O fluxo estende a ação de encerramento (`closeBill`), introduzindo o processamento de transações via **Pix Estático (baixa manual sem taxas)**, **Mercado Pago (API/OAuth)** e **Conexão Bancária Direta via OAuth 2.0 (Itaú e Banco Inter)**.
+
+Os pagamentos entram **100% diretamente na conta do restaurante** (sem comissão/retenção do SaaS no momento inicial). O módulo também engloba regras de taxa de serviço (10%), descontos manuais/cupons, calculadora de troco e divisão de conta (*Split* por pessoa/valor).
+
+---
+
+## 2. Métodos de Conexão e Formas de Pagamento
+
+### A. Modalidades de Conexão (Painel da Loja)
+
+1. **Pix Estático (Manual / Gratuito / MVP):** O restaurante cadastra apenas a Chave Pix (EVP, CNPJ, E-mail ou Telefone). O sistema gera o QR Code no padrão EMV Co / BR Code. A baixa é confirmada manualmente pelo caixa/garçom com 1 clique ao checar o comprovante.
+2. **Mercado Pago (API Token / OAuth):** Geração de Pix Dinâmico com alteração e baixa automática via Webhook em tempo real.
+3. **Itaú e Banco Inter (OAuth 2.0 Direto):** O restaurante clica em **`[ Conectar Conta Bancária ]`**, autoriza o acesso com 1 clique no app/portal do banco e o SaaS passa a gerar QR Codes Pix Dinâmicos direto na conta PJ dele, escutando os webhooks nativos do banco para liquidação automática.
+
+### B. Meios de Pagamento Operacionais
+
+1. **Pix (Online ou Presencial):** Dinâmico (baixa automática) ou Estático (baixa manual).
+2. **Cartão de Crédito/Débito (Presencial / Maquininha):** Baixa manual no caixa após transação na máquina física (Stone, PagBank, Rede, etc.).
+3. **Dinheiro:** Registrado no caixa com cálculo e exibição automática do troco.
+4. **Vale-Refeição / Voucher:** Registro presencial para bandeiras como Sodexo, Alelo, VR.
+5. **Divisão de Conta (Split de Pagamento):** Permite pagamento fracionado por valor fixo, por item ou divisão igualitária entre integrantes da mesa.
+
+### C. Taxa de Serviço, Gorjetas e Descontos
+
+1. **Taxa de Serviço (padrão 10%):** Configurável (ativada/desativada e percentual editável). Pode ser removida pelo caixa ou pelo cliente antes da quitação.
+2. **Descontos:**
+* **Manual:** Aplicado pelo operador de caixa (restrito às permissões `manager` ou `admin`).
+* **Cupom de Desconto:** Validação de código promocional (valor fixo ou percentual) com checagem de validade, valor mínimo e limite de uso.
+
+
+3. **Gorjeta Adicional:** Campo livre para acréscimo de valor destinado ao atendente.
+
+---
+
+## 3. Estrutura de Tipos e Contratos de Dados (TypeScript / Schema Frontend)
+
+```typescript
+export type PaymentMethod = 'pix' | 'credit_card' | 'debit_card' | 'cash' | 'meal_voucher';
+export type PaymentStatus = 'pending' | 'processing' | 'approved' | 'rejected' | 'refunded' | 'cancelled';
+export type IntegrationType = 'static_pix' | 'mercadopago' | 'itau_oauth' | 'inter_oauth';
+export type DiscountType = 'percentage' | 'fixed';
+
+// Configuração de Pagamento da Loja
+export interface RestaurantPaymentConfig {
+  restaurantId: string;
+  activeIntegration: IntegrationType;
+  
+  // Pix Estático (Sem API)
+  staticPixConfig?: {
+    pixKey: string;
+    merchantName: string;
+    merchantCity: string;
+  };
+
+  // Mercado Pago (API Token)
+  apiConfig?: {
+    accessToken: string;
+    publicKey?: string;
+  };
+
+  // OAuth (Itaú / Banco Inter / Mercado Pago)
+  oauthConfig?: {
+    connected: boolean;
+    providerAccountId?: string;
+    tokenExpiresAt?: string;
+  };
+
+  // Regras
+  serviceFeeEnabled: boolean;
+  serviceFeePercentage: number; // Padrão: 10
+}
+
+// Registro de Transações Financeiras
+export interface PaymentTransaction {
+  id: string;
+  restaurantId: string;
+  tableId?: string;
+  billId?: string;
+  orderIds: string[];
+  amount: number;
+  subtotal: number;
+  serviceFee: number;
+  discountAmount: number;
+  tipAmount: number;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  integrationUsed: IntegrationType;
+  
+  externalTransactionId?: string; // ID retornado pelo Mercado Pago / Itaú / Inter
+  pixQrCode?: string;             // Payload "Copia e Cola" (BR Code)
+  pixQrCodeUrl?: string;          // Base64 ou URL da imagem do QR Code
+  
+  paidAt?: string;
+  createdAt: string;
+  createdById?: string;           // ID do operador/garçom se registrado presencialmente
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  discountType: DiscountType;
+  discountValue: number;
+  minOrderValue?: number;
+  maxDiscountAmount?: number;
+  validFrom: string;
+  validUntil: string;
+  usageLimit?: number;
+  timesUsed: number;
+  isActive: boolean;
+}
+
+```
+
+---
+
+## 4. Integração com Gateways e Bancos (Webhooks & APIs)
+
+### A. Fluxo de Geração do Pix
+
+1. O cliente (no PWA) ou o operador (no Caixa) solicita "Pagar com Pix".
+2. **Se `static_pix`:** O frontend/backend gera o payload EMV Co estático localmente com a Chave Pix e o valor exato da conta. Não há chamada externa de API.
+3. **Se `mercadopago`, `itau_oauth` ou `inter_oauth`:** O backend dispara uma requisição enviando `amount`, `billId`/`tableId` para o provedor configurado, que retorna o `pixQrCode` (copia e cola) e a imagem do QR Code.
+4. A interface entra em estado de escuta em tempo real (Realtime / WebSocket).
+
+### B. Tratamento do Webhook (Confirmação Automática)
+
+1. O provedor (Mercado Pago, Itaú ou Inter) envia a notificação HTTP POST para o endpoint `/api/webhooks/payments`.
+2. O backend valida a assinatura/token de segurança da requisição.
+3. Localiza a `PaymentTransaction` através do `externalTransactionId`.
+4. Atualiza o status da transação para `approved`.
+5. Se `SUM(approved_transactions) >= total_bill_amount`:
+* Marca a comanda/conta (`bill`) como `paid`.
+* Atualiza os pedidos vinculados para `paid`.
+* Encerra a sessão da mesa (`session_active = false`) e reseta o PIN.
+
+
+6. Emite notificação no canal Realtime do Caixa e KDS informando o pagamento da mesa.
+
+---
+
+## 5. Componentes de Interface (UI/UX)
+
+### A. Modal de Encerramento de Conta (Caixa & Garçom)
+
+* **Resumo de Consumo:** Lista de pedidos da mesa com itens, opcionais e subtotal.
+* **Seletor de Taxa de Serviço:** Toggle para incluir/remover os 10% (ou percentual configurado).
+* **Aplicador de Desconto e Cupom:** Campo para aplicar cupom de desconto ou valor promocional manual.
+* **Calculadora de Troco (Dinheiro):** Input para o valor recebido em cédulas e destaque do troco a ser devolvido.
+* **Atalhos para Baixa Rápida:** Botões `[ Pix ]`, `[ Cartão Crédito ]`, `[ Cartão Débito ]`, `[ Dinheiro ]`, `[ Voucher ]`.
+
+### B. Checkout no PWA / Mobile do Cliente
+
+* **Extrato da Mesa/Comanda:** O cliente visualiza seus itens ou a conta total da mesa.
+* **Tela de Pagamento Pix:**
+* Se *Pix Dinâmico*: exibe o QR Code, botão "Copiar Código Pix", temporizador e o indicador *"Aguardando Pagamento..."* que altera em tempo real para *"Pagamento Confirmado! 🟢"*.
+* Se *Pix Estático*: exibe o QR Code e a instrução *"Após transferir, apresente o comprovante no caixa ou ao garçom"*.
+
+
+
+### C. Configurações de Pagamento (`/gestao/pagamentos`)
+
+* **Seletor do Provedor Ativo:** Opções `[ Pix Estático ]`, `[ Mercado Pago ]`, `[ Itaú ]`, `[ Banco Inter ]`.
+* **Campos Dinâmicos:**
+* *Pix Estático:* Campos para Chave Pix, Nome do Favorecido e Cidade.
+* *Mercado Pago:* Campo para Access Token / Public Key.
+* *Itaú / Banco Inter:* Botão `[ Conectar Conta Bancária ]` (Fluxo OAuth 2.0).
+
+
+* **Gestão de Cupons:** Tabela para cadastro e ativação de cupons promocionais.
+
+---
+
+## 6. Alterações no Fluxo de Dados e Ação `closeBill`
+
+### A. Refatoração da Ação `closeBill`
+
+1. **Antes:** Marção direta de pedidos como pagos de uma só vez.
+2. **Agora:**
+* Abertura/Vinculação da `bill` no primeiro evento de pagamento.
+* Registro individual de cada recebimento em `PaymentTransaction`.
+* A liberação definitiva da mesa e limpeza do PIN ocorrem **estritamente** quando a soma dos pagamentos aprovados for igual ou superior ao saldo devedor (`SUM(approved_transactions) >= total_bill_amount`).
+
+
+
+### B. Fallback Offline e Operação Manual
+
+* Caso o restaurante não possua conexão com a internet ou utilize o modo de transação física, todas as operações de baixa no caixa ocorrem em modo local manual, garantindo que o estabelecimento nunca pare de vender.
+
+---
+
+## 7. Plano de Execução em Fases
+
+* **Fase 1: Schema, Tipagem e RPCs Base** (Criação de `payment_transactions`, `coupons`, `restaurant_payment_configs` e cálculo de taxas).
+* **Fase 2: Caixa Manual & Operações do PDV** (Modal de encerramento, troco, desconto, taxa de 10% e divisão de conta).
+* **Fase 3: Módulo Pix Estático & Integradores de API/OAuth** (Geração de BR Code estático, chamadas Mercado Pago/Itaú/Inter e handler do Webhook).
+* **Fase 4: Checkout no PWA do Cliente** (Interface de consulta de extrato e QR Code com escuta em tempo real).
+* **Fase 5: Configurações da Loja, Cupons e Notificações** (Painel de onboarding de pagamentos e módulo de cupons).
+
+

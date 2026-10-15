@@ -1,0 +1,2208 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  Bell,
+  BookOpen,
+  ChefHat,
+  ChevronDown,
+  CircleHelp,
+  CreditCard,
+  LogOut,
+  Menu,
+  Palette,
+  Settings,
+  Settings2,
+  Store,
+  X,
+} from "lucide-react";
+import Customer from "./Customer";
+import MfaGate from "./MfaGate";
+import PlanLimitModal from "./PlanLimitModal";
+import { NotificationsModal, NotificationsPage, unreadCount } from "./Notifications";
+import PublicSite, { UnderConstruction } from "./PublicSite";
+import SubscriptionGate from "./SubscriptionGate";
+import TablePicker from "./TablePicker";
+import { supabase } from "./lib/backend";
+import {
+  activeMfaFactor,
+  authApi,
+  fetchMembership,
+  getPendingMfa,
+  isSuperAdmin,
+  signOut,
+  type Membership,
+} from "./lib/auth";
+import { subscriptionState, trialDaysLeft } from "./lib/subscription";
+import { normalizeTheme, type ThemeSettings } from "./lib/theme";
+import { assessOrderRisk, checkGps, generatePin } from "./lib/security";
+import {
+  canonicalPath,
+  DEMO_SLUG,
+  menuUrl,
+  parsePublicRoute,
+  tableQrPath,
+  tableQrPrefix,
+} from "./lib/routes";
+import { usePanelData, usePublicMenu, useSession, useTableOrders } from "./lib/hooks";
+import {
+  closeBill,
+  cancelOpenBill,
+  confirmOrder,
+  createOrder,
+  endTableSession,
+  fetchPaymentConfig,
+  fetchTablePins,
+  keepTableSession,
+  openTableSession,
+  registerPayment,
+  regenerateTablePin,
+  releaseTableSession,
+  savePaymentConfig,
+  saveProductSuggestions,
+  sessionErrorMessage,
+  syncCategories,
+  syncProducts,
+  syncTables,
+  updateOrderStatus,
+  updatePrintSettings,
+  updateRestaurantBrand,
+  updateSecuritySettings,
+  verifyTablePin,
+  type PaymentInput,
+  type PaymentResult,
+} from "./lib/realdata";
+import {
+  DEFAULT_DEMO_SECURITY,
+  DEFAULT_PAYMENT_CONFIG,
+  DEFAULT_SECURITY_SETTINGS,
+  DEMO_VENUE,
+  groupSuggestions,
+  initialOrders,
+  initialProducts,
+  initialSuggestions,
+  initialTables,
+  normalizeDemoSecurity,
+  normalizeSecuritySettings,
+  orderTotal,
+  SECTION_IDS,
+  type DemoSecurity,
+  type Extra,
+  type GpsSimulation,
+  type GpsState,
+  type Order,
+  type PaymentConfig,
+  type PrintSettings,
+  type Product,
+  type Role,
+  type Section,
+  type SecuritySettings,
+  type Status,
+  type Table,
+  type TableSession,
+  type TableSessionCloseReason,
+} from "./data";
+
+const Kitchen = lazy(() => import("./Operations").then((module) => ({ default: module.Kitchen })));
+const Cashier = lazy(() => import("./Cashier"));
+const Manager = lazy(() => import("./Operations").then((module) => ({ default: module.Manager })));
+const SuperAdmin = lazy(() =>
+  import("./Operations").then((module) => ({ default: module.SuperAdmin })),
+);
+const AccountSettings = lazy(() => import("./Settings"));
+const MenuStudio = lazy(() => import("./MenuStudio"));
+
+const navigation: {
+  id: Section;
+  label: string;
+  icon: typeof BookOpen;
+  group: string;
+}[] = [
+  {
+    id: "cardapio",
+    label: "Meu cardápio",
+    icon: Palette,
+    group: "EXPERIÊNCIA",
+  },
+  {
+    id: "customer",
+    label: "Cardápio do cliente",
+    icon: BookOpen,
+    group: "EXPERIÊNCIA",
+  },
+  { id: "kitchen", label: "Cozinha & bar", icon: ChefHat, group: "OPERAÇÃO" },
+  {
+    id: "cashier",
+    label: "Caixa & mesas",
+    icon: CreditCard,
+    group: "OPERAÇÃO",
+  },
+  {
+    id: "notificacoes",
+    label: "Notificações",
+    icon: Bell,
+    group: "OPERAÇÃO",
+  },
+  {
+    id: "manager",
+    label: "Gestão do restaurante",
+    icon: Settings2,
+    group: "GESTÃO",
+  },
+];
+
+const groups = ["EXPERIÊNCIA", "OPERAÇÃO", "GESTÃO"];
+
+// "/app/config/" must resolve to the same guard as "/app/config", otherwise the
+// trailing slash falls through to the public site.
+const normalizePath = (value: string) => (value.length > 1 ? value.replace(/\/+$/, "") : value);
+
+const allowedByRole = (role: Role): Section[] =>
+  role === "cozinha"
+    ? ["kitchen", "notificacoes"]
+    : role === "caixa"
+      ? ["cashier", "notificacoes"]
+      : ["cardapio", "customer", "kitchen", "cashier", "notificacoes", "manager"];
+
+const roleLabel = (role: Role) =>
+  ({
+    dono: "Dono",
+    gerente: "Gerente",
+    cozinha: "Cozinha",
+    caixa: "Caixa",
+  })[role];
+
+function BootScreen({ text }: { text: string }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#f8f8f5] text-[13px] text-[#7f8f82]">
+      {text}
+    </div>
+  );
+}
+
+function NoRestaurant({ onLogout }: { onLogout: () => void }) {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#f8f8f5] px-5 text-center">
+      <span className="text-[13px] font-extrabold tracking-[-0.04em] text-[#204a34]">
+        QR Mesa <span className="text-[#8dbf4c]">Cardápio</span>
+      </span>
+      <h1 className="text-[22px] font-extrabold text-[#1e3d2c]">Nenhum restaurante vinculado</h1>
+      <p className="max-w-[430px] text-[13px] leading-6 text-[#7f8f82]">
+        Esta conta ainda não faz parte de um restaurante. Crie sua conta em /cadastro para começar
+        um teste, ou peça ao dono para adicionar seu e-mail à equipe.
+      </p>
+      <button onClick={onLogout} className="btn-primary">
+        <LogOut size={16} /> Sair
+      </button>
+    </div>
+  );
+}
+
+function useStoredState<T>(key: string, initial: T) {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const stored = localStorage.getItem(key);
+      return stored ? (JSON.parse(stored) as T) : initial;
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem(key, JSON.stringify(value));
+  }, [key, value]);
+  return [value, setValue] as const;
+}
+
+// Identificação do cliente: o nome fica salvo por mesa (localStorage) só
+// enquanto a comanda está aberta — fechou a conta, apaga e o próximo
+// cliente se identifica de novo. O TTL de 4h existe porque nada limpa o
+// armazenamento se a pessoa não voltar a abrir o site: sem ele o nome de
+// quem passou pela mesa ficaria gravado no celular para sempre.
+const GUEST_TTL_MS = 4 * 60 * 60 * 1000;
+
+// S6: `billClosed` guarda o fecho da comanda — em vez de limpar o convidado
+// "sem aviso" (D5), mantém nome e sessão para mostrar a tela de obrigado + NPS.
+type Guest = { name: string; ordered: boolean; savedAt: number; billClosed?: boolean };
+
+// ------------------------------------------------------------------ S8 gate
+
+type OrderContext = { pin?: string; gpsUnverified?: boolean };
+
+// Resultado das 3 RPCs de sessão + as 2 do relógio (S9). `unavailable` =
+// banco sem a migração 11/12 ou schema `private` fora do expose → o gate
+// desliga e o QR segue o caminho de sempre (fail-open, mesmo critério das
+// cadeias de select do repo).
+type GateResult = {
+  ok: boolean;
+  error?: string;
+  unavailable?: boolean;
+  pin?: string;
+  // S9: código cru da recusa (`expired`, `no_session`, ...) para o chamador
+  // distinguir "mostrar a mensagem" de "tratar como sessão encerrada e
+  // expulsar" - `error` já vem traduzido.
+  code?: string;
+  // S9: relógio novo devolvido pelo `keep` (D26).
+  expiresAt?: string | null;
+};
+
+type GateDriver = {
+  // `null` = não dá para saber se a comanda está aberta (banco antigo) → sem
+  // gate. O demo nunca manda null: ele sintetiza uma comanda fechada.
+  session: TableSession | null;
+  open: () => Promise<GateResult>;
+  verify: (pin: string) => Promise<GateResult>;
+  // S9: relógio de ociosidade (D26/D28). O PIN vem do aparelho (dono do
+  // `mesa-pin-*`), não do driver - por isso é parâmetro.
+  keep?: (pin: string) => Promise<GateResult>;
+  end?: (pin: string, beforeExpiry: boolean) => Promise<GateResult>;
+};
+
+// S9 (D25): o relógio abre com 15 min no banco e o front avisa nos últimos 5
+// (IDLE_WARNING_MS em src/Customer.tsx) - as duas constantes andam juntas.
+const IDLE_WINDOW_MS = 15 * 60 * 1000;
+// S9 (módulo A): grace pós-`open`. O render logo após abrir ainda enxerga a
+// mesa como inativa (`reload`/realtime são assíncronos) e não pode apagar o
+// PIN recém-gerado - é o que o kick antigo tentava evitar ao virar edge.
+const OPEN_GRACE_MS = 5000;
+// Mesma janela dos 6 s que o Customer mostra a faixa de aviso: evita que a
+// confirmação do mesmo fecho pelo canal reabra o aviso logo depois.
+const NOTICE_DEDUP_MS = 6000;
+
+// Texto da faixa de aviso do kick (spec S9, módulo A).
+const kickNoticeText = (closeReason: string | null): string =>
+  closeReason === "idle"
+    ? "A mesa foi encerrada por inatividade: 15 minutos sem pedido."
+    : closeReason === "self"
+      ? "A comanda foi encerrada."
+      : "A mesa foi liberada pelo caixa.";
+
+// D20: o PIN do aparelho vai para `sessionStorage`, não `localStorage` — a
+// chave vive por aba, então a aba anônima do teste cai no PIN como um celular
+// novo cairia, e fechar o navegador limpa o código.
+const devicePinKey = (restaurantKey: string, table: number) => `mesa-pin-${restaurantKey}-${table}`;
+
+// S9: a chave virou JSON `{pin, openedAt}`. `openedAt` é o que distingue
+// "este código é da sessão atual" de "código de uma sessão que já foi
+// liberada" (spec S9, módulo A). Valor puro gravado pelo S8 é aceito como
+// `{pin, openedAt: null}` - sem comparação de sessão para ele.
+type DevicePinEntry = { pin: string; openedAt: string | null };
+
+function readDevicePin(key: string): DevicePinEntry | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    try {
+      const value = JSON.parse(raw) as DevicePinEntry;
+      if (value && typeof value === "object" && typeof value.pin === "string") {
+        return {
+          pin: value.pin,
+          openedAt: typeof value.openedAt === "string" ? value.openedAt : null,
+        };
+      }
+    } catch {
+      // Não é JSON: é o valor puro do S8 (4 dígitos).
+    }
+    return { pin: raw, openedAt: null };
+  } catch {
+    return null;
+  }
+}
+
+function writeDevicePin(key: string, entry: DevicePinEntry | null) {
+  try {
+    if (entry) sessionStorage.setItem(key, JSON.stringify(entry));
+    else sessionStorage.removeItem(key);
+  } catch {
+    // Sem sessionStorage o gate simplesmente reaparece — sem erro na tela.
+  }
+}
+
+// Sessão da comanda no demo: um registro no localStorage que faz as vezes de
+// `restaurant_tables.session_*` + `table_pins`, sincronizado entre as abas
+// pelo mesmo BroadcastChannel dos pedidos. É o "banco" do sandbox.
+// S9 (D33): `expiresAt`/`closeReason` espelham as colunas da migração 12 -
+// relógio de ociosidade e motivo do fecho, sem Supabase nenhum.
+type DemoSession = {
+  active: boolean;
+  openedBy: string;
+  openedAt: string | null;
+  pin: string | null;
+  expiresAt: string | null;
+  closeReason: TableSessionCloseReason | null;
+};
+
+const demoSessionKey = (table: number) => `mesa-demo-session-${table}`;
+
+function readDemoSession(table: number): DemoSession | null {
+  try {
+    const raw = localStorage.getItem(demoSessionKey(table));
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<DemoSession>;
+    if (!value || typeof value !== "object" || typeof value.active !== "boolean") return null;
+    const reason = value.closeReason;
+    return {
+      active: value.active,
+      openedBy: value.openedBy ?? "",
+      openedAt: value.openedAt ?? null,
+      pin: typeof value.pin === "string" ? value.pin : null,
+      expiresAt: typeof value.expiresAt === "string" ? value.expiresAt : null,
+      closeReason: reason === "idle" || reason === "self" || reason === "manual" ? reason : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDemoSession(table: number, value: DemoSession | null) {
+  try {
+    if (value) localStorage.setItem(demoSessionKey(table), JSON.stringify(value));
+    else localStorage.removeItem(demoSessionKey(table));
+  } catch {
+    return;
+  }
+  const channel = new BroadcastChannel("mesa-demo");
+  channel.postMessage({ type: "session" });
+  channel.close();
+}
+
+// Offset da simulação "fora do raio" do sandbox: ~1,1km do centro, bem além
+// dos 100m do default (0,01° de latitude ≈ 1,11km).
+const OUTSIDE_OFFSET = 0.01;
+
+// Barra de sandbox S8 — só existe na rota QR do demo (D): liga o GPS
+// obrigatório, escolhe a simulação e mexe no limiar de alto valor.
+function DemoSandbox({
+  value,
+  onChange,
+}: {
+  value: DemoSecurity;
+  onChange: (next: DemoSecurity) => void;
+}) {
+  const options: { id: GpsSimulation; label: string }[] = [
+    { id: "inside", label: "Dentro do raio" },
+    { id: "outside", label: "Fora do raio" },
+    { id: "denied", label: "Sem permissão" },
+  ];
+  return (
+    <section className="mb-5 rounded-2xl border border-dashed border-[#cdd8c9] bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#7f8f82]">
+            Sandbox S8 · anti-fraude
+          </p>
+          <p className="mt-1 text-[12px] text-[#7f8f82]">
+            Simulação para testar PIN, localização e alerta de alto valor.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={value.requireGps}
+          onClick={() => onChange({ ...value, requireGps: !value.requireGps })}
+          className={`flex items-center gap-2 rounded-full px-4 py-2 text-[12px] font-bold transition-colors ${
+            value.requireGps
+              ? "bg-[#204a34] text-white"
+              : "border border-[#e3e6df] bg-[#f8f8f5] text-[#7f8f82]"
+          }`}
+        >
+          Localização obrigatória: {value.requireGps ? "ligada" : "desligada"}
+        </button>
+      </div>
+      {value.requireGps && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {options.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => onChange({ ...value, simulate: option.id })}
+              className={`rounded-full px-4 py-2 text-[12px] font-bold transition-colors ${
+                value.simulate === option.id
+                  ? "bg-[#8dbf4c] text-[#203b29]"
+                  : "border border-[#e3e6df] bg-white text-[#7f8f82] hover:border-[#8dbf4c]"
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <label htmlFor="sandbox-threshold" className="text-[12px] font-semibold text-[#334b39]">
+          Alerta de alto valor (R$)
+        </label>
+        <input
+          id="sandbox-threshold"
+          type="number"
+          min={0}
+          step={10}
+          value={value.highValueThreshold}
+          onChange={(event) =>
+            onChange({
+              ...value,
+              highValueThreshold: Math.max(0, Number(event.target.value) || 0),
+            })
+          }
+          className="input-field w-28"
+        />
+        <span className="text-[11px] text-[#7f8f82]">
+          Pedidos acima disso pedem conferência na cozinha.
+        </span>
+      </div>
+    </section>
+  );
+}
+
+function QrCustomer({
+  table,
+  restaurantKey = "demo",
+  products,
+  orders,
+  ordersReady = true,
+  onOrder,
+  extras,
+  restaurantName,
+  accent,
+  style,
+  suggestions,
+  onRate,
+  onCloseBill,
+  gate,
+  security = DEFAULT_SECURITY_SETTINGS,
+  gpsOverride,
+  bypassGate = false,
+  tablePin = null,
+  tableUid = null,
+  restaurantId = null,
+}: {
+  table: number;
+  // Namespace da chave salva: demo e cada restaurante não compartilham nome.
+  restaurantKey?: string;
+  products: Product[];
+  orders: Order[];
+  // Evita apagar o nome enquanto os pedidos da mesa ainda estão carregando.
+  ordersReady?: boolean;
+  onOrder: (order: Order, context: OrderContext) => void;
+  extras?: Extra[];
+  restaurantName?: string;
+  accent?: string;
+  style?: ThemeSettings;
+  // S5: pares de cross-sell — demo usa os de `data.ts`, QR real os do banco.
+  suggestions?: Record<string, string[]>;
+  // S6: nota 1-5 no fecho da comanda (fire-and-forget, D8). Só o QR real passa
+  // (grava no banco); o demo fica como no-op.
+  onRate?: (rating: { score: number; comment: string; guestName: string }) => void;
+  // S6: botão "Fechar conta (demo)" na comanda — só passado no QR demo (D6),
+  // porque o demo não tem caminho de pagamento.
+  onCloseBill?: () => void;
+  // S8: driver da sessão da mesa (banco no QR real, localStorage no demo).
+  // Sem prop não existe gate — preview do painel e banco antigo seguem iguais.
+  gate?: GateDriver;
+  // S8: régua anti-fraude do restaurante (raio GPS + limiar de valor).
+  security?: SecuritySettings;
+  // S8: posição simulada do sandbox demo. `undefined` = usar geolocation real;
+  // `null` = permissão negada.
+  gpsOverride?: { latitude: number; longitude: number } | null;
+  // S8 (D16): quem é equipe do restaurante não digita PIN do próprio QR.
+  bypassGate?: boolean;
+  // PIN atual da mesa lido no banco (só equipe tem permissão — RLS da 11).
+  // É o que faz o QR mostrar "PIN para compartilhar" para quem está logado,
+  // mesmo sem ter sido quem abriu a comanda neste aparelho.
+  tablePin?: string | null;
+  // Fase 4 (S10): uid da mesa + id do restaurante para o fluxo de pagamento
+  // Pix do PWA (ler a bill aberta, invocar pix-charge, canal table-payments).
+  // Demo não passa → o botão "Pagar com Pix" não aparece.
+  tableUid?: string | null;
+  restaurantId?: string | null;
+}) {
+  const [stored, setGuest] = useStoredState<Guest | null>(
+    `mesa-guest-${restaurantKey}-${table}`,
+    null,
+  );
+  // Formato antigo não tinha savedAt: trata como vencido e manda identificar de novo.
+  const expired = Boolean(
+    stored && (!stored.savedAt || Date.now() - stored.savedAt > GUEST_TTL_MS),
+  );
+  const guest = expired ? null : stored;
+  const openOrders = orders.filter((order) => order.table === table).length;
+
+  useEffect(() => {
+    if (expired) setGuest(null);
+  }, [expired, setGuest]);
+
+  // Versões antigas guardavam só o nome, sem ciclo de vida: descarta a chave.
+  useEffect(() => {
+    localStorage.removeItem(`mesa-customer-name-${table}`);
+  }, [table]);
+
+  useEffect(() => {
+    if (!guest || !ordersReady) return;
+    if (openOrders > 0) {
+      if (!guest.ordered) setGuest({ ...guest, ordered: true });
+      return;
+    }
+    // Conta fechada depois de a comanda ter sido usada na sessão: em vez de
+    // apagar o convidado (o "sem aviso" de antes), marca o fecho (idempotente)
+    // e a tela de obrigado + NPS cuida do resto (D5). Quem nunca pediu fica
+    // fora porque `ordered` nunca virou true.
+    if (guest.ordered && !guest.billClosed) setGuest({ ...guest, billClosed: true });
+  }, [guest, openOrders, ordersReady, setGuest]);
+
+  const name = guest?.name ?? "";
+  const setName = (value: string) =>
+    setGuest(
+      value.trim()
+        ? {
+            name: value.trim(),
+            ordered: guest?.ordered ?? false,
+            savedAt: Date.now(),
+            billClosed: guest?.billClosed,
+          }
+        : null,
+    );
+
+  // ---- S8: gate da comanda (D1–D4) ---------------------------------------
+
+  const pinKey = devicePinKey(restaurantKey, table);
+  // O PIN do aparelho é JSON `{pin, openedAt}` desde o S9 (ver
+  // `readDevicePin`); `devicePin` continua sendo só o código para a UI.
+  const [devicePinEntry, setDevicePinEntry] = useState<DevicePinEntry | null>(() =>
+    readDevicePin(pinKey),
+  );
+  const devicePin = devicePinEntry?.pin ?? null;
+  // PIN que esta visita pode exibir: o do aparelho (quem abriu/digitou o PIN)
+  // ou o da mesa lido no banco pela equipe logada (`tablePin`).
+  const sharePin = devicePin ?? tablePin ?? null;
+  // RPC inacessível (banco antigo / schema fora do expose) → gate desligado.
+  const [gateOff, setGateOff] = useState(false);
+  const [gateBusy, setGateBusy] = useState(false);
+  const [gateError, setGateError] = useState("");
+
+  const session = gate?.session ?? null;
+  const sessionActive = session?.active ?? false;
+  const gateEnabled = Boolean(gate) && !gateOff && session !== null;
+  // Quem já tem o PIN no aparelho não passa pelo gate de novo (spec S8:
+  // `needsGate` = sessão ativa *sem* PIN no storage) — senão o abridor ficaria
+  // preso na tela de PIN com o próprio código na mão.
+  // Mesa livre (`view: "open"`) é etapa de TODO visitante, equipe incluída:
+  // sem comanda aberta não existe pedido, e o D16 só dispensa o PIN. A equipe
+  // com a comanda EM USO nem chega aqui (o App manda `gate = undefined` nesse
+  // caso). Sem essa regra o QR da equipe caía na identificação de uma mesa
+  // fechada e o kick apagava o nome digitado, em loop (aviso -> nome -> aviso).
+  const gateUiEnabled = Boolean(gate) && !gateOff && session !== null && !devicePin;
+
+  // ---- S9: expulsão (módulo A) + relógio de ociosidade (módulo B) --------
+
+  // Faixa de aviso do kick ("A mesa foi liberada pelo caixa." e afins): o
+  // Customer exibe por 6 s e some; aqui fica só o texto.
+  const [sessionNotice, setSessionNotice] = useState("");
+  // Gatilho do reagendamento depois do grace (o kick é level-based).
+  const [kickTick, setKickTick] = useState(0);
+  // Momento do último `open` bem-sucedido (grace de 5 s) e do último aviso
+  // publicado (dedupe: a confirmação do mesmo fecho pelo canal não pode
+  // reabrir a faixa logo depois).
+  const lastOpenAt = useRef(0);
+  const lastNoticeAt = useRef(0);
+  // Início da janela em que a mesa está inativa (0 = está ativa). É a régua
+  // do kick: só apaga um nome gravado ANTES disso — veio da comanda que fechou.
+  // Um nome digitado DEPOIS é de quem está se identificando agora numa mesa
+  // livre; apagar transformava a identificação em loop (aviso -> nome -> aviso),
+  // que é o que acontecia quando a tela de nome aparecia com a mesa fechada.
+  const inactiveSince = useRef(0);
+  // Relógio local: o `keep` joga o valor novo aqui na hora; o efeito zera o
+  // override quando o canal `menu-tables` entrega o valor real.
+  const [expiresOverride, setExpiresOverride] = useState<string | null>(null);
+  const sessionExpiresAt = sessionActive ? (session?.expiresAt ?? null) : null;
+  useEffect(() => {
+    setExpiresOverride(null);
+  }, [sessionExpiresAt]);
+  const expiresAt = expiresOverride ?? sessionExpiresAt;
+
+  const clearDevicePin = () => {
+    if (!devicePin) return false;
+    writeDevicePin(pinKey, null);
+    setDevicePinEntry(null);
+    return true;
+  };
+
+  const announceKick = (closeReason: string | null) => {
+    if (Date.now() - lastNoticeAt.current <= NOTICE_DEDUP_MS) return;
+    lastNoticeAt.current = Date.now();
+    setSessionNotice(kickNoticeText(closeReason));
+  };
+
+  // Kick idempotente (D31/D34): limpa PIN + nome, mantém carrinho e pedidos.
+  // `guest.billClosed` segura o nome - a tela de obrigado + NPS do S6 é
+  // renderizada a partir dele.
+  const runKick = (closeReason: string | null) => {
+    const hadPin = clearDevicePin();
+    // Caminhos que encerram a comanda na hora ("Encerrar agora", 0:00) chegam
+    // aqui antes do canal: marca o início da janela inativa para a régua do
+    // nome valer também neles. Se o efeito de kick já marcou, não reescreve.
+    if (!inactiveSince.current) inactiveSince.current = Date.now();
+    const clearedName = Boolean(
+      guest && !guest.billClosed && guest.savedAt <= inactiveSince.current,
+    );
+    if (clearedName) setGuest(null);
+    setGateError("");
+    setExpiresOverride(null);
+    // Só avisa se algo foi limpo: quem abre a URL de uma mesa já livre pela
+    // primeira vez não vê aviso de nada (spec S9, módulo A).
+    if (hadPin || clearedName) announceKick(closeReason);
+  };
+
+  // Gatilho level-based (spec S9, módulo A): a sessão existe e está inativa.
+  // Nada de depender de `gateOff` nem de borda: o estado chega pelo canal
+  // `menu-tables` mesmo com a RPC fora do expose, e é justamente esse caso
+  // que tem que expulsar (bug 1: URL recarregada com a mesa já liberada).
+  useEffect(() => {
+    if (!session) return;
+    if (session.active) {
+      // Mesa em uso: a régua do nome recomeça para o próximo fecho.
+      inactiveSince.current = 0;
+      return;
+    }
+    // Primeiro render que enxerga a mesa inativa marca a janela: nome gravado
+    // até aqui é da comanda que fechou (limpa, D31); de depois é novo.
+    if (!inactiveSince.current) inactiveSince.current = Date.now();
+    // Grace de 5 s após um `open`: o render logo após abrir ainda enxerga a
+    // mesa como inativa (reload/realtime são assíncronos) e não pode apagar
+    // o PIN recém-gerado.
+    const sinceOpen = lastOpenAt.current
+      ? Date.now() - lastOpenAt.current
+      : Number.POSITIVE_INFINITY;
+    if (sinceOpen < OPEN_GRACE_MS) {
+      const timer = window.setTimeout(
+        () => setKickTick((value) => value + 1),
+        OPEN_GRACE_MS - sinceOpen + 50,
+      );
+      return () => window.clearTimeout(timer);
+    }
+    runKick(session.closeReason ?? null);
+    // `kickTick` é o gatilho do reagendamento pós-grace.
+  }, [session, devicePin, guest, pinKey, kickTick]);
+
+  // Sync do `openedAt` (spec S9, módulo A): no `open` gravamos `null` porque
+  // a sessão nova ainda não chegou pelo canal; quando chega, preenche - mas
+  // só dentro do grace (fora dele, um `openedAt` desconhecido não pode se
+  // apropriar do PIN). Os dois valores divergentes = PIN de outra sessão ->
+  // limpa, sem aviso (a mesa está ativa: o gate volta ao PIN).
+  useEffect(() => {
+    if (!devicePinEntry || !session?.active || !session.openedAt) return;
+    if (devicePinEntry.openedAt === session.openedAt) return;
+    if (devicePinEntry.openedAt !== null) {
+      clearDevicePin();
+      setGateError("");
+      return;
+    }
+    const sinceOpen = lastOpenAt.current
+      ? Date.now() - lastOpenAt.current
+      : Number.POSITIVE_INFINITY;
+    if (sinceOpen >= OPEN_GRACE_MS) return;
+    const next = { pin: devicePinEntry.pin, openedAt: session.openedAt };
+    writeDevicePin(pinKey, next);
+    setDevicePinEntry(next);
+  }, [session?.active, session?.openedAt, devicePinEntry, pinKey]);
+
+  const handleGateResult = (result: GateResult) => {
+    setGateBusy(false);
+    // RPC inacessível (banco antigo ou schema `private` fora do expose):
+    // desliga o gate em vez de prender o cliente na tela de PIN.
+    if (result.unavailable) {
+      setGateOff(true);
+      return;
+    }
+    setGateError(result.error ?? sessionErrorMessage(undefined));
+  };
+
+  const openTable = async () => {
+    if (!gate || gateBusy) return;
+    setGateBusy(true);
+    setGateError("");
+    const result = await gate.open();
+    if (result.ok && result.pin) {
+      // `openedAt` da sessão nova ainda não é conhecido (chega pelo canal):
+      // gravamos `null` e o efeito de sync preenche dentro do grace (S9).
+      lastOpenAt.current = Date.now();
+      writeDevicePin(pinKey, { pin: result.pin, openedAt: null });
+      setDevicePinEntry({ pin: result.pin, openedAt: null });
+      setGateBusy(false);
+      return;
+    }
+    handleGateResult(result);
+  };
+  const verifyPin = async (pin: string) => {
+    if (!gate || gateBusy) return;
+    setGateBusy(true);
+    setGateError("");
+    const result = await gate.verify(pin);
+    if (result.ok) {
+      // Sessão ativa: o `openedAt` já é conhecido e serve de identidade do
+      // PIN - se a mesa for aberta por outro aparelho, ele delata o código.
+      const openedAt = session?.active ? (session.openedAt ?? null) : null;
+      writeDevicePin(pinKey, { pin, openedAt });
+      setDevicePinEntry({ pin, openedAt });
+      setGateBusy(false);
+      return;
+    }
+    handleGateResult(result);
+  };
+
+  // ---- S9: relógio de ociosidade (módulo B) ------------------------------
+
+  // Condições do modal (spec S9): sessão ativa com relógio, sem o bypass da
+  // equipe, PIN no aparelho, nenhum pedido aberto (D27) e conta não fechada.
+  // A view ("menu"/"orders") é checada dentro do Customer.
+  const idleEnabled = Boolean(
+    gate &&
+    sessionActive &&
+    expiresAt &&
+    !bypassGate &&
+    devicePin &&
+    openOrders === 0 &&
+    !guest?.billClosed,
+  );
+
+  // S9 (depuração): cada fator que arma/derruba o modal de ociosidade. Roda no
+  // console do aparelho do cliente - se não apareceu o aviso dos 5 min, a
+  // linha "[S9 idle]" diz qual flag estava falsa (bypassGate? sem PIN? pedido?).
+  useEffect(() => {
+    console.info("[S9 idle]", {
+      armado: idleEnabled,
+      gate: Boolean(gate),
+      sessaoAtiva: sessionActive,
+      expiresAt: expiresAt ?? null,
+      faltamSeg: expiresAt ? Math.round((new Date(expiresAt).getTime() - Date.now()) / 1000) : null,
+      bypassGate,
+      temPin: Boolean(devicePin),
+      pedidosAbertos: openOrders,
+      contaFechada: Boolean(guest?.billClosed),
+    });
+  }, [
+    idleEnabled,
+    gate,
+    sessionActive,
+    expiresAt,
+    bypassGate,
+    devicePin,
+    openOrders,
+    guest?.billClosed,
+  ]);
+
+  // `expired`/`no_session` = a sessão já não existe: expulsa em vez de
+  // mostrar erro em cima de uma mesa que fechou. Demais casos viram mensagem
+  // (inclusive `unavailable`: modal com erro e o cron/Caixa fecha, spec).
+  const idleFailure = (result: GateResult, closeReason: string | null) => {
+    if (result.unavailable) return sessionErrorMessage(undefined);
+    if (result.code === "expired" || result.code === "no_session") {
+      runKick(closeReason);
+      return sessionErrorMessage(result.code);
+    }
+    return result.error ?? sessionErrorMessage(undefined);
+  };
+
+  // "Continuar na mesa" (D26): sucesso joga o relógio novo no override - o
+  // modal some na hora e volta a avisar 10 min depois.
+  const keepSession = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!gate?.keep || !devicePin) return { ok: false, error: sessionErrorMessage("no_session") };
+    const result = await gate.keep(devicePin);
+    if (result.ok) {
+      setExpiresOverride(result.expiresAt ?? null);
+      return { ok: true };
+    }
+    return { ok: false, error: idleFailure(result, "idle") };
+  };
+
+  // "Encerrar agora" (`beforeExpiry`) e o 0:00 (sem ele). Sucesso faz o kick
+  // na hora, sem esperar o canal - o motivo é o mesmo que o banco grava.
+  const endSession = async (beforeExpiry: boolean): Promise<{ ok: boolean; error?: string }> => {
+    if (!gate?.end || !devicePin) return { ok: false, error: sessionErrorMessage("no_session") };
+    const result = await gate.end(devicePin, beforeExpiry);
+    if (result.ok) {
+      runKick(beforeExpiry ? "self" : "idle");
+      return { ok: true };
+    }
+    return { ok: false, error: idleFailure(result, beforeExpiry ? "self" : "idle") };
+  };
+
+  // ---- S8: localização (D8) ----------------------------------------------
+
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const requireGps = security.requireGps;
+  useEffect(() => {
+    if (!requireGps) {
+      setCoords(null);
+      setLocating(false);
+      return;
+    }
+    // Sandbox demo: posição simulada em vez de pedir geolocation de verdade.
+    if (gpsOverride !== undefined) {
+      setCoords(gpsOverride);
+      setLocating(false);
+      return;
+    }
+    if (!navigator.geolocation) {
+      setCoords(null);
+      setLocating(false);
+      return;
+    }
+    setLocating(true);
+    let alive = true;
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (!alive) return;
+        setCoords({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+        setLocating(false);
+      },
+      () => {
+        if (!alive) return;
+        setCoords(null);
+        setLocating(false);
+      },
+      // 8s de paciência: passou disso o chip vira "não confirmado" (D8).
+      { timeout: 8000, maximumAge: 300000 },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [requireGps, gpsOverride]);
+
+  const gpsState: GpsState = !requireGps
+    ? "inside"
+    : locating
+      ? "checking"
+      : checkGps(security, coords);
+
+  const handleOrder = (order: Order) =>
+    onOrder(order, { pin: devicePin ?? "", gpsUnverified: gpsState !== "inside" });
+
+  // Fechar a conta do demo também solta a mesa: o próximo aparelho volta para
+  // o "abrir comanda" e este limpa o PIN da aba (D5).
+  const handleCloseBill = () => {
+    clearDevicePin();
+    setGateError("");
+    // S9 x S6 (teste 7 do spec): a sessão some no MESMO commit deste clique e
+    // o kick level-based leria o guest antigo (sem `billClosed`), apagando o
+    // nome antes da tela de obrigado + NPS nascer. Marcar o fecho aqui - na
+    // mesma ordem de condição do efeito de `billClosed` lá em cima - faz o
+    // kick enxergar `billClosed = true` e não limpar nada.
+    if (guest && guest.ordered && !guest.billClosed) setGuest({ ...guest, billClosed: true });
+    onCloseBill?.();
+  };
+
+  return (
+    <Customer
+      table={table}
+      startAtIdentification={!name}
+      products={products}
+      orders={orders}
+      name={name}
+      setName={setName}
+      onOrder={handleOrder}
+      extras={extras}
+      restaurantName={restaurantName}
+      accent={accent}
+      style={style}
+      suggestions={suggestions}
+      billClosed={Boolean(guest?.billClosed)}
+      onNpsDone={() => setGuest(null)}
+      onRate={onRate}
+      onCloseBill={onCloseBill ? handleCloseBill : undefined}
+      gate={
+        gateEnabled
+          ? bypassGate && session?.active
+            ? undefined // equipe com a comanda em uso: não digita PIN (D16)
+            : {
+                enabled: gateUiEnabled,
+                view: session?.active ? "pin" : "open",
+                busy: gateBusy,
+                error: gateError,
+                pin: sharePin ?? undefined,
+              }
+          : undefined
+      }
+      comandaPin={sharePin ?? undefined}
+      tableUid={tableUid}
+      restaurantId={restaurantId}
+      onOpenTable={openTable}
+      onVerifyPin={verifyPin}
+      gps={{ required: requireGps, state: gpsState }}
+      // S9: faixa de kick + modal de ociosidade (o Customer decide a view).
+      sessionNotice={sessionNotice}
+      idle={
+        idleEnabled && expiresAt ? { expiresAt, keep: keepSession, end: endSession } : undefined
+      }
+    />
+  );
+}
+
+export default function App() {
+  // URL legada "/cardapio/..." (QR impresso, link antigo) vira a URL canônica
+  // na raiz antes de virar estado — replaceState sincroniza a barra de endereço.
+  const [path, setPath] = useState(() => {
+    const raw = window.location.pathname;
+    const canonical = canonicalPath(normalizePath(raw));
+    if (canonical !== raw) window.history.replaceState({}, "", canonical + window.location.search);
+    return canonical;
+  });
+  const go = (destination: string) => {
+    window.history.pushState({}, "", destination);
+    setPath(normalizePath(window.location.pathname));
+    window.scrollTo(0, 0);
+  };
+  useEffect(() => {
+    const onPopState = () => setPath(normalizePath(window.location.pathname));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const params = new URLSearchParams(window.location.search);
+  const tableRoute = path.match(/^\/mesa\/(\d+)\/?$/);
+  // "/mesa" (e qualquer "/mesa/..." inválido): cliente sem mesa escolhida.
+  const mesaPath = path === "/mesa" || path.startsWith("/mesa/");
+  const legacyQr = path === "/" && params.has("table");
+  // "/<slug>/mesa..." (formato na raiz) e o legado "/cardapio/<slug>/mesa...".
+  const publicRoute = parsePublicRoute(path);
+  const mesaRoute = publicRoute && publicRoute.mode !== "menu" ? publicRoute : null;
+  const routeTable = mesaRoute?.mode === "order" ? mesaRoute.table : null;
+  const isDemoQrVisit = mesaPath || legacyQr || mesaRoute?.slug === DEMO_SLUG;
+  const demoTable = routeTable ?? Number(tableRoute?.[1] ?? (legacyQr ? params.get("table") : NaN));
+  const routeSlug = mesaRoute?.slug ?? null;
+  const realSlug = routeSlug && routeSlug !== DEMO_SLUG ? routeSlug : null;
+  const isPanelRoute =
+    path === "/app" ||
+    /^\/app\/(cardapio|customer|kitchen|cashier|notificacoes|manager)$/.test(path);
+  const isSuperRoute = path === "/super-admin";
+  const isConfigRoute = path === "/app/config";
+  const isQrVisit = isDemoQrVisit || mesaRoute !== null;
+
+  // "/app/..." and "/super-admin/..." are private namespaces: anything inside
+  // them that is not a known private route must never fall through to the
+  // public site.
+  const isPrivateNamespace =
+    path === "/app" || path.startsWith("/app/") || path.startsWith("/super-admin");
+  const isUnknownPrivate = isPrivateNamespace && !isPanelRoute && !isConfigRoute && !isSuperRoute;
+  const isPrivateRoute = isPanelRoute || isConfigRoute || isSuperRoute;
+
+  const [section, setSection] = useState<Section>(() => {
+    const fromPath = path.split("/")[2];
+    return SECTION_IDS.includes(fromPath as Section) ? (fromPath as Section) : "cardapio";
+  });
+  useEffect(() => {
+    const next = path.split("/")[2];
+    if (SECTION_IDS.includes(next as Section)) setSection(next as Section);
+  }, [path]);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [readNotifications, setReadNotifications] = useState<string[]>([]);
+
+  const { session, ready: authReady } = useSession();
+  const userId = session?.user.id ?? null;
+  const [membership, setMembership] = useState<Membership | null>(null);
+  const [membershipChecked, setMembershipChecked] = useState(false);
+  const [membershipVersion, setMembershipVersion] = useState(0);
+  useEffect(() => {
+    if (!userId) {
+      setMembership(null);
+      setMembershipChecked(false);
+      return;
+    }
+    let cancelled = false;
+    void fetchMembership(userId).then((value) => {
+      if (cancelled) return;
+      setMembership(value);
+      setMembershipChecked(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, membershipVersion]);
+
+  const [planLimitOpen, setPlanLimitOpen] = useState(false);
+  const [, setTrialTick] = useState(0);
+  const subscription = membership ? subscriptionState(membership.restaurant) : null;
+  const trialEndsAt = membership?.restaurant.trial_ends_at;
+  // Bloqueio único de `trial vencido` e `inadimplente` (Espec S1, item 2).
+  // `trial` e `desconhecido` (fail-open) deixam o painel abrir normalmente.
+  const subscriptionBlocked = subscription === "vencido" || subscription === "suspenso";
+  const refreshMembership = () => setMembershipVersion((value) => value + 1);
+  const trialDays = trialDaysLeft(trialEndsAt);
+  // Enquanto o trial está rolando, marca o instante exato do vencimento e
+  // força re-render — é o gate (e o banner) que passam a ser desenhados.
+  // Sem polling: um único setTimeout, agendado em blocos de 12h porque
+  // browsers cortam timers acima de ~24h (Riscos 4 do spec S1).
+  useEffect(() => {
+    if (subscription !== "trial" || !trialEndsAt) return;
+    const end = Date.parse(trialEndsAt);
+    if (Number.isNaN(end)) return;
+    let timer = 0;
+    const schedule = () => {
+      timer = window.setTimeout(
+        () => {
+          setTrialTick((value) => value + 1);
+          if (Date.now() < end) schedule();
+        },
+        Math.min(Math.max(end - Date.now(), 0), 12 * 60 * 60 * 1000),
+      );
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [subscription, trialEndsAt]);
+
+  // Redirects wait a beat so a session created moments ago (login/signup)
+  // has time to propagate before we bounce the user away.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  useEffect(() => {
+    if (!authReady) return;
+    const current = sessionRef.current;
+    if ((isPanelRoute || isConfigRoute) && !current) {
+      const timer = window.setTimeout(() => {
+        if (!sessionRef.current) go("/login");
+      }, 350);
+      return () => window.clearTimeout(timer);
+    }
+    if (isSuperRoute && (!current || !isSuperAdmin(current.user))) {
+      const timer = window.setTimeout(() => {
+        const latest = sessionRef.current;
+        if (!latest || !isSuperAdmin(latest.user)) go("/login");
+      }, 350);
+      return () => window.clearTimeout(timer);
+    }
+    if (current && (path === "/login" || path === "/cadastro"))
+      go(isSuperAdmin(current.user) ? "/super-admin" : "/app/customer");
+  }, [authReady, session, path, isPanelRoute, isSuperRoute, isConfigRoute]);
+
+  const menu = usePublicMenu(realSlug);
+  const publicTable =
+    realSlug && routeTable !== null
+      ? (menu.tables.find((item) => item.id === routeTable && item.active) ?? null)
+      : null;
+  const publicOrders = useTableOrders(publicTable?.uid ?? null);
+
+  // PIN da mesa no QR para a equipe logada: `table_pins` só devolve linhas
+  // para membros do restaurante (RLS da migração 11), então o visitante
+  // anônimo continua sem PIN — ele só enxerga o código de quem abriu naquele
+  // aparelho. Sem sessão ativa não há linha de PIN para mostrar.
+  const publicTableUid = publicTable?.uid ?? null;
+  const publicSessionActive = publicTable?.session?.active ?? false;
+  const staffPinWanted = Boolean(membership) && Boolean(publicTableUid) && publicSessionActive;
+  const [staffTablePin, setStaffTablePin] = useState<string | null>(null);
+  useEffect(() => {
+    if (!staffPinWanted || !publicTableUid) {
+      setStaffTablePin(null);
+      return;
+    }
+    let alive = true;
+    void fetchTablePins([publicTableUid]).then((pins) => {
+      if (alive) setStaffTablePin(pins[publicTableUid] ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [staffPinWanted, publicTableUid, publicSessionActive]);
+
+  const role: Role = membership?.role ?? "dono";
+  const allowedSections = allowedByRole(role);
+  const activeSection = allowedSections.includes(section) ? section : allowedSections[0];
+  // A super admin owns no restaurant, so the panel has nothing to show them.
+  const superWithoutRestaurant = Boolean(
+    isPanelRoute && membershipChecked && session && isSuperAdmin(session.user) && !membership,
+  );
+  useEffect(() => {
+    if (superWithoutRestaurant) {
+      go("/super-admin");
+      return;
+    }
+    if (isPanelRoute && membership && !allowedSections.includes(section))
+      go(`/app/${allowedSections[0]}`);
+  }, [superWithoutRestaurant, isPanelRoute, membership, section, allowedSections]);
+
+  const userName =
+    (session?.user.user_metadata?.name as string | undefined) ||
+    session?.user.email?.split("@")[0] ||
+    "Usuário";
+
+  // Sessão aal1 com fator TOTP verificado ainda precisa do segundo fator.
+  // `checked` evita piscar o painel antes da checagem (local, sem rede).
+  const [mfa, setMfa] = useState<{ checked: boolean; factorId: string | null }>({
+    checked: false,
+    factorId: null,
+  });
+  useEffect(() => {
+    if (!authReady) return;
+    if (!session) {
+      setMfa({ checked: false, factorId: null });
+      return;
+    }
+    let cancelled = false;
+    void getPendingMfa().then((value) => {
+      if (cancelled) return;
+      setMfa({ checked: true, factorId: value?.factorId ?? null });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, session]);
+
+  const panel = usePanelData(isPanelRoute && membership ? membership.restaurant.id : null);
+
+  // S10: config de pagamentos da loja (taxa, Pix estático, gorjeta) — usada
+  // pelo drawer do Caixa (Fase 2) e pela aba Pagamentos (Fase 5). Banco sem
+  // a migração 14 → null e a UI cai nos defaults (fail-open da cadeia).
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>(DEFAULT_PAYMENT_CONFIG);
+  useEffect(() => {
+    const restaurantId = isPanelRoute && membership ? membership.restaurant.id : null;
+    if (!restaurantId) {
+      setPaymentConfig(DEFAULT_PAYMENT_CONFIG);
+      return;
+    }
+    let cancelled = false;
+    void fetchPaymentConfig(restaurantId).then((value) => {
+      if (cancelled) return;
+      setPaymentConfig(value ?? DEFAULT_PAYMENT_CONFIG);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isPanelRoute, membership]);
+
+  // Standalone demo state: local + cross-tab sync, no backend.
+  const [orders, setOrders] = useStoredState<Order[]>("mesa-demo-orders", initialOrders);
+  const [products, setProducts] = useStoredState<Product[]>("mesa-demo-products", initialProducts);
+  const [tables, setTables] = useStoredState<Table[]>("mesa-demo-tables", initialTables);
+  const [demoName, setDemoName] = useStoredState("mesa-demo-name", "João");
+  // S8: régua anti-fraude do QR demo (sandbox da rota /mesa). Guardada por
+  // chave própria para não misturar com as preferências do restaurante.
+  const [demoSecurity, setDemoSecurity] = useStoredState<DemoSecurity>(
+    "mesa-demo-security",
+    DEFAULT_DEMO_SECURITY,
+  );
+  // Contador só para re-render: a sessão da mesa do demo mora no localStorage
+  // (lida durante o render) e é sincronizada entre abas pelo BroadcastChannel.
+  const [, setDemoSessionTick] = useState(0);
+  // Sem lista de categorias no demo: os chips do cardápio são derivados dos
+  // produtos visíveis (spec S4, D12), então a categoria deixa de ser um
+  // estado próprio aqui.
+
+  useEffect(() => {
+    const channel = new BroadcastChannel("mesa-demo");
+    channel.onmessage = (event) => {
+      if (event.data?.type === "orders") setOrders(event.data.value);
+      if (event.data?.type === "products") setProducts(event.data.value);
+      if (event.data?.type === "session") setDemoSessionTick((value) => value + 1);
+    };
+    return () => channel.close();
+  }, [setOrders, setProducts]);
+
+  const updateOrders = (next: Order[]) => {
+    setOrders(next);
+    const channel = new BroadcastChannel("mesa-demo");
+    channel.postMessage({ type: "orders", value: next });
+    channel.close();
+  };
+  const updateProducts = (next: Product[]) => {
+    setProducts(next);
+    const channel = new BroadcastChannel("mesa-demo");
+    channel.postMessage({ type: "products", value: next });
+    channel.close();
+  };
+
+  // ---- S8/S9 no demo -----------------------------------------------------
+  // Driver da sessão da mesa: o localStorage do demo faz as vezes de
+  // `restaurant_tables.session_*` + `table_pins` (sem Supabase nenhum).
+  // S9 (D33): relógio de ociosidade e motivo do fecho espelhados em TS.
+  const demoRecord = readDemoSession(demoTable);
+  const demoGate: GateDriver = {
+    // Nunca null: no demo toda mesa começa "comanda fechada" (é esse o teste).
+    session: demoRecord ?? { active: false, openedBy: "", openedAt: null, expiresAt: null },
+    open: async () => {
+      const current = readDemoSession(demoTable);
+      if (current?.active) return { ok: false, error: sessionErrorMessage("already_open") };
+      const pin = generatePin();
+      writeDemoSession(demoTable, {
+        active: true,
+        openedBy: "",
+        openedAt: new Date().toISOString(),
+        pin,
+        expiresAt: new Date(Date.now() + IDLE_WINDOW_MS).toISOString(),
+        closeReason: null,
+      });
+      setDemoSessionTick((value) => value + 1);
+      return { ok: true, pin };
+    },
+    verify: async (pin) => {
+      const current = readDemoSession(demoTable);
+      if (!current?.active) return { ok: false, error: sessionErrorMessage("no_session") };
+      if (current.pin !== pin) return { ok: false, error: sessionErrorMessage("pin_invalid") };
+      return { ok: true };
+    },
+    // S9: mesmo contrato das RPCs reais (`no_session`/`pin_invalid`/`expired`).
+    keep: async (pin) => {
+      const current = readDemoSession(demoTable);
+      if (!current?.active)
+        return { ok: false, error: sessionErrorMessage("no_session"), code: "no_session" };
+      if (current.pin !== pin)
+        return { ok: false, error: sessionErrorMessage("pin_invalid"), code: "pin_invalid" };
+      if (!current.expiresAt || new Date(current.expiresAt).getTime() <= Date.now())
+        return { ok: false, error: sessionErrorMessage("expired"), code: "expired" };
+      // D26: +15 min a partir do clique.
+      const expiresAt = new Date(Date.now() + IDLE_WINDOW_MS).toISOString();
+      writeDemoSession(demoTable, { ...current, expiresAt });
+      setDemoSessionTick((value) => value + 1);
+      return { ok: true, expiresAt };
+    },
+    end: async (pin, beforeExpiry) => {
+      const current = readDemoSession(demoTable);
+      if (!current?.active) return { ok: true };
+      if (current.pin !== pin)
+        return { ok: false, error: sessionErrorMessage("pin_invalid"), code: "pin_invalid" };
+      const expired = !current.expiresAt || new Date(current.expiresAt).getTime() <= Date.now();
+      if (!beforeExpiry && !expired)
+        return { ok: false, error: sessionErrorMessage("not_expired"), code: "not_expired" };
+      writeDemoSession(demoTable, {
+        ...current,
+        active: false,
+        openedBy: "",
+        openedAt: null,
+        pin: null,
+        closeReason: expired ? "idle" : "self",
+      });
+      setDemoSessionTick((value) => value + 1);
+      return { ok: true };
+    },
+  };
+  // Régua do demo: centro fictício em São Paulo, raio fixo de 100m (default),
+  // e o limiar de valor vindo do sandbox.
+  const demoSettings: SecuritySettings = {
+    requireGps: demoSecurity.requireGps,
+    latitude: DEMO_VENUE.latitude,
+    longitude: DEMO_VENUE.longitude,
+    maxDistanceMeters: DEFAULT_SECURITY_SETTINGS.maxDistanceMeters,
+    highValueThreshold: demoSecurity.highValueThreshold,
+  };
+  const demoCoords: { latitude: number; longitude: number } | null =
+    demoSecurity.simulate === "denied"
+      ? null
+      : demoSecurity.simulate === "outside"
+        ? { latitude: DEMO_VENUE.latitude + OUTSIDE_OFFSET, longitude: DEMO_VENUE.longitude }
+        : DEMO_VENUE;
+
+  const logout = async () => {
+    await signOut();
+    go("/");
+  };
+
+  const current = navigation.find((item) => item.id === activeSection)!;
+  const pending = panel.orders.filter((order) => order.status === "received").length;
+  const unread = unreadCount(panel.orders, readNotifications);
+  const markRead = (id: string) =>
+    setReadNotifications((previous) => (previous.includes(id) ? previous : [...previous, id]));
+  const markAllRead = () => setReadNotifications(panel.orders.map((order) => order.id));
+
+  if (isDemoQrVisit)
+    return (
+      <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+        <header className="sticky top-0 z-30 flex h-[66px] items-center justify-between border-b border-[#e9eae5] bg-white px-5 sm:px-8">
+          <span className="text-[19px] font-extrabold tracking-[-0.05em] text-[#204a34]">
+            QR Mesa <span className="text-[#8dbf4c]">Cardápio</span>
+          </span>
+          <span className="text-[12px] font-bold text-[#334b39]">Casa do Pátio</span>
+        </header>
+        <main className="px-5 pb-16 pt-7 sm:px-8">
+          {/* S8: sandbox do demo — liga/desliga a régua de localização e o
+          limiar de alto valor. Só existe nesta rota (D do spec). */}
+          <DemoSandbox value={demoSecurity} onChange={setDemoSecurity} />
+          {tables.some((item) => item.id === demoTable && item.active) ? (
+            <QrCustomer
+              key={demoTable}
+              table={demoTable}
+              products={products}
+              orders={orders}
+              onOrder={(order, context) => {
+                // Sem banco no demo: a régua de alto valor/GPS roda em TS
+                // (assessOrderRisk é a mesma conta que a RPC faz).
+                const recentTotal = orders
+                  .filter((entry) => entry.table === demoTable)
+                  .reduce((sum, entry) => sum + orderTotal(entry), 0);
+                const risk = assessOrderRisk({
+                  total: orderTotal(order),
+                  recentTotal,
+                  gpsUnverified: context.gpsUnverified === true,
+                  settings: demoSettings,
+                });
+                updateOrders([
+                  {
+                    ...order,
+                    requiresConfirmation: risk.requiresConfirmation,
+                    confirmationReason: risk.reasons.join("+"),
+                    gpsUnverified: context.gpsUnverified === true,
+                  },
+                  ...orders,
+                ]);
+                // S9 (D27): o relógio some no 1º pedido - mesmo efeito da RPC
+                // `create_order` no QR real. Sem isso o modal voltaria a
+                // aparecer se a conta do demo fosse fechada depois.
+                const opened = readDemoSession(demoTable);
+                if (opened?.active && opened.expiresAt) {
+                  writeDemoSession(demoTable, { ...opened, expiresAt: null });
+                  setDemoSessionTick((value) => value + 1);
+                }
+              }}
+              // Demo não lê banco: os pares vêm do `data.ts` (D13), filtrados
+              // contra os produtos que o dono deixou no localStorage.
+              suggestions={groupSuggestions(initialSuggestions, products)}
+              // S6: demo passa onCloseBill para habilitar o botão "Fechar conta (demo)"
+              // na comanda; onRate é omitido (no-op, D9).
+              onCloseBill={() => {
+                updateOrders(orders.filter((order) => order.table !== demoTable));
+                // D5: fechar a conta libera a mesa para o próximo aparelho.
+                writeDemoSession(demoTable, null);
+                setDemoSessionTick((value) => value + 1);
+              }}
+              // S8: gate e régua do sandbox demo.
+              gate={demoGate}
+              security={demoSettings}
+              gpsOverride={demoCoords}
+            />
+          ) : (
+            <TablePicker
+              tables={tables}
+              onPick={(tableNumber) => go(`/mesa/${tableNumber}`)}
+              emptyText="Nenhuma mesa disponível agora. Tente novamente em instantes."
+            />
+          )}
+        </main>
+      </div>
+    );
+
+  if (realSlug) {
+    if (menu.loading) return <BootScreen text="Carregando cardápio do restaurante..." />;
+    const restaurant = menu.restaurant;
+    if (restaurant && !restaurant.published)
+      return (
+        <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+          <header className="sticky top-0 z-30 flex h-[66px] items-center justify-between border-b border-[#e9eae5] bg-white px-5 sm:px-8">
+            <span className="text-[19px] font-extrabold tracking-[-0.05em] text-[#204a34]">
+              QR Mesa <span className="text-[#8dbf4c]">Cardápio</span>
+            </span>
+            <span className="text-[12px] font-bold text-[#334b39]">{restaurant.name}</span>
+          </header>
+          <main>
+            <UnderConstruction restaurant={restaurant} go={go} />
+          </main>
+        </div>
+      );
+    if (restaurant) {
+      const header = (
+        <header className="sticky top-0 z-30 flex h-[66px] items-center justify-between border-b border-[#e9eae5] bg-white px-5 sm:px-8">
+          <span className="text-[19px] font-extrabold tracking-[-0.05em] text-[#204a34]">
+            QR Mesa <span className="text-[#8dbf4c]">Cardápio</span>
+          </span>
+          <span className="text-[12px] font-bold text-[#334b39]">{restaurant.name}</span>
+        </header>
+      );
+      // Mesa escolhida no QR → cardápio; sem mesa (ou mesa inválida) → seletor.
+      if (publicTable) {
+        // S8: driver real da sessão da mesa. `session === null` significa
+        // banco antigo (colunas da migração 11/12 ausentes) → sem gate.
+        const gate: GateDriver = {
+          session: publicTable.session ?? null,
+          open: async () => {
+            if (!publicTable.id) return { ok: false, unavailable: true };
+            // S9: sem `pin` o servidor gera. Mandar `''` fazia o SQL ver um
+            // valor vazio no `coalesce` e o QR recebia `invalid_pin`.
+            const result = await openTableSession({
+              slug: realSlug!,
+              tableNumber: publicTable.id,
+            });
+            if (result.unavailable) return { ok: false, unavailable: true };
+            if (result.ok && result.pin) {
+              // Converge o canal logo após abrir: o kick do S9 só pode ver a
+              // mesa já ativa, senão apagaria o PIN recém-gerado (grace de 5 s).
+              menu.reload();
+              return { ok: true, pin: result.pin };
+            }
+            return { ok: false, error: sessionErrorMessage(result.error), code: result.error };
+          },
+          verify: async (pin) => {
+            if (!publicTable.uid) return { ok: false, unavailable: true };
+            const result = await verifyTablePin({ tableUid: publicTable.uid, pin });
+            if (result.unavailable) return { ok: false, unavailable: true };
+            if (result.ok) return { ok: true };
+            return { ok: false, error: sessionErrorMessage(result.error), code: result.error };
+          },
+          // S9 (D26): "Continuar na mesa" e "Encerrar agora"/0:00. O PIN vai
+          // do aparelho (dono do `mesa-pin-*`) - o driver só traduz resposta.
+          keep: async (pin) => {
+            if (!publicTable.uid) return { ok: false, unavailable: true };
+            const result = await keepTableSession({ tableUid: publicTable.uid, pin });
+            if (result.unavailable) return { ok: false, unavailable: true };
+            if (result.ok) return { ok: true, expiresAt: result.expiresAt ?? null };
+            return { ok: false, error: sessionErrorMessage(result.error), code: result.error };
+          },
+          end: async (pin, beforeExpiry) => {
+            if (!publicTable.uid) return { ok: false, unavailable: true };
+            const result = await endTableSession({
+              tableUid: publicTable.uid,
+              pin,
+              beforeExpiry,
+            });
+            if (result.unavailable) return { ok: false, unavailable: true };
+            if (result.ok) return { ok: true };
+            return { ok: false, error: sessionErrorMessage(result.error), code: result.error };
+          },
+        };
+        const security =
+          normalizeSecuritySettings(restaurant.security_settings) ?? DEFAULT_SECURITY_SETTINGS;
+        return (
+          <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+            {header}
+            <main className="px-5 pb-16 pt-7 sm:px-8">
+              <QrCustomer
+                key={publicTable.id}
+                table={publicTable.id}
+                products={menu.products}
+                orders={publicOrders.orders}
+                ordersReady={!publicOrders.loading}
+                restaurantKey={realSlug}
+                extras={menu.extras}
+                restaurantName={restaurant.name}
+                accent={restaurant.theme_color}
+                style={restaurant.theme}
+                suggestions={menu.suggestions}
+                // S8: gate da comanda + régua anti-fraude. Equipe logada no
+                // próprio QR não digita PIN (D16).
+                gate={gate}
+                security={security}
+                bypassGate={Boolean(membership)}
+                tablePin={staffTablePin}
+                // Fase 4 (S10): fluxo de pagamento Pix no PWA do cliente.
+                tableUid={publicTable.uid ?? null}
+                restaurantId={restaurant.id}
+                onOrder={async (order, context) => {
+                  const error = await createOrder({
+                    restaurantId: restaurant.id,
+                    tableUid: publicTable.uid!,
+                    name: order.name,
+                    phone: order.phone,
+                    items: order.items,
+                    extraCatalog: new Map(menu.extras.map((extra) => [extra.label, extra])),
+                    // S8: PIN de quem abriu a mesa + marca de localização.
+                    pin: context.pin,
+                    gpsUnverified: context.gpsUnverified === true,
+                  });
+                  if (error) window.alert(`Não foi possível enviar o pedido: ${error}`);
+                  await publicOrders.reload();
+                }}
+                // S6: QR real passa onRate para gravar a avaliação no banco
+                // (best-effort, D8). Usa o `supabase` exportado do backend; o
+                // closure já tem `restaurant.id` e `publicTable.uid`.
+                onRate={async ({ score, comment, guestName }) => {
+                  if (!supabase) return;
+                  void supabase.from("nps_ratings").insert({
+                    restaurant_id: restaurant.id,
+                    table_id: publicTable.uid!,
+                    score,
+                    comment,
+                    guest_name: guestName,
+                  });
+                }}
+              />
+            </main>
+          </div>
+        );
+      }
+      return (
+        <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+          {header}
+          <main className="px-5 pb-16 pt-7 sm:px-8">
+            <TablePicker
+              restaurantName={restaurant.name}
+              tables={menu.tables}
+              onPick={(tableNumber) => go(tableQrPath(realSlug, tableNumber))}
+              emptyText="Nenhuma mesa ativa agora. Peça ajuda à equipe do restaurante."
+              accent={restaurant.theme_color}
+              style={restaurant.theme}
+            />
+          </main>
+        </div>
+      );
+    }
+  }
+
+  // Todo caminho privado exige aal2 quando a conta tem 2FA ativo.
+  if (isPrivateRoute && authReady && session) {
+    if (!mfa.checked) return <BootScreen text="Verificando segurança..." />;
+    if (mfa.factorId)
+      return (
+        <MfaGate
+          factorId={mfa.factorId}
+          onVerified={() => setMfa({ checked: true, factorId: null })}
+          onLogout={logout}
+        />
+      );
+  }
+
+  if (isSuperRoute) {
+    if (!authReady) return <BootScreen text="Carregando sessão..." />;
+    if (!session || !isSuperAdmin(session.user)) return <BootScreen text="Redirecionando..." />;
+    return (
+      <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+        <header className="flex h-[72px] items-center justify-between bg-[#18342d] px-5 text-white md:px-9">
+          <div className="flex items-center gap-4">
+            <span className="flex items-center gap-2.5">
+              <img
+                src="/images/logo.webp"
+                alt=""
+                aria-hidden="true"
+                className="h-8 w-8 shrink-0 object-contain"
+              />
+              <span className="text-[20px] font-extrabold tracking-[-0.05em]">
+                QR Mesa <span className="text-[#c8f179]">Cardápio</span>
+              </span>
+            </span>
+            <span className="hidden border-l border-white/20 pl-4 text-[12px] font-semibold text-white/70 sm:inline">
+              Administração da plataforma
+            </span>
+          </div>
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => go("/app/config")}
+              aria-label="Configurações"
+              title="Configurações"
+              className="flex items-center gap-2 text-[12px] font-semibold text-white/70 hover:text-white"
+            >
+              <Settings size={17} />
+            </button>
+            <button
+              onClick={logout}
+              className="flex items-center gap-2 text-[12px] font-semibold text-white/80 hover:text-white"
+            >
+              <LogOut size={16} /> Sair
+            </button>
+          </div>
+        </header>
+        <main className="px-5 py-9 md:px-9">
+          <Suspense fallback={<div className="empty-state">Carregando painel...</div>}>
+            <SuperAdmin />
+          </Suspense>
+        </main>
+      </div>
+    );
+  }
+
+  if (isConfigRoute) {
+    if (!authReady) return <BootScreen text="Carregando sessão..." />;
+    if (!session) return <BootScreen text="Redirecionando..." />;
+    // Sem isto o AccountSettings monta com restaurant ainda nulo e o estado
+    // dos campos fica vazio para sempre (useState lê props só na montagem).
+    if (!membershipChecked) return <BootScreen text="Carregando dados da conta..." />;
+    // Mesmo gate do painel: sem ele dava para editar o restaurante pelo
+    // buraco das configurações de conta com assinatura vencida (D5: gate é
+    // tela cheia na mesma URL, não redirect).
+    if (subscriptionBlocked)
+      return (
+        <SubscriptionGate
+          state={subscription}
+          go={go}
+          onLogout={logout}
+          onRefresh={refreshMembership}
+        />
+      );
+    return (
+      <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+        <header className="flex h-[72px] items-center justify-between bg-[#18342d] px-5 text-white md:px-9">
+          <div className="flex items-center gap-4">
+            <span className="flex items-center gap-2.5">
+              <img
+                src="/images/logo.webp"
+                alt=""
+                aria-hidden="true"
+                className="h-8 w-8 shrink-0 object-contain"
+              />
+              <span className="text-[20px] font-extrabold tracking-[-0.05em]">
+                QR Mesa <span className="text-[#c8f179]">Cardápio</span>
+              </span>
+            </span>
+            <span className="hidden border-l border-white/20 pl-4 text-[12px] font-semibold text-white/70 sm:inline">
+              Configurações da conta
+            </span>
+          </div>
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() =>
+                go(isSuperAdmin(session.user) ? "/super-admin" : `/app/${allowedSections[0]}`)
+              }
+              className="text-[12px] font-semibold text-white/70 hover:text-white"
+            >
+              ← Voltar
+            </button>
+            <button
+              onClick={logout}
+              className="flex items-center gap-2 text-[12px] font-semibold text-white/80 hover:text-white"
+            >
+              <LogOut size={16} /> Sair
+            </button>
+          </div>
+        </header>
+        <main className="px-5 py-9 md:px-9">
+          <Suspense fallback={<div className="empty-state">Carregando configurações...</div>}>
+            <AccountSettings
+              email={session.user.email ?? ""}
+              accountLabel={
+                isSuperAdmin(session.user) ? "Administrador da plataforma" : roleLabel(role)
+              }
+              userId={session.user.id}
+              name={userName}
+              restaurant={membership?.restaurant ?? null}
+              canEditRestaurant={role === "dono"}
+              mfaEnabled={Boolean(activeMfaFactor(session))}
+              mfaFactorId={activeMfaFactor(session)?.id ?? null}
+              refreshMembership={refreshMembership}
+              onLogout={logout}
+            />
+          </Suspense>
+        </main>
+      </div>
+    );
+  }
+
+  if (isPanelRoute) {
+    if (!authReady) return <BootScreen text="Carregando sessão..." />;
+    if (!session) return <BootScreen text="Redirecionando..." />;
+    if (!membershipChecked) return <BootScreen text="Carregando restaurante..." />;
+    if (!membership)
+      return superWithoutRestaurant ? (
+        <BootScreen text="Redirecionando..." />
+      ) : (
+        <NoRestaurant onLogout={logout} />
+      );
+    // Gate de assinatura antes de qualquer coisa que monte o painel (MFA já
+    // foi avaliado acima) e antes do filtro de seções — a URL não muda (D5).
+    if (subscriptionBlocked)
+      return (
+        <SubscriptionGate
+          state={subscription}
+          go={go}
+          onLogout={logout}
+          onRefresh={refreshMembership}
+        />
+      );
+    if (!allowedSections.includes(section))
+      return <BootScreen text="Sem permissão para acessar esta seção..." />;
+    const restaurant = membership.restaurant;
+    const qrPrefix = tableQrPrefix(restaurant.slug);
+    const planLabel = `Plano ${restaurant.plan === "profissional" ? "Profissional" : "Básico"}`;
+    const initials = userName
+      .split(" ")
+      .map((part) => part[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase();
+    const previewTables = panel.tables.filter((item) => item.active);
+    const panelTable = previewTables[0]?.id ?? panel.tables[0]?.id ?? 1;
+    const notify = (error: string | null) => {
+      if (error) window.alert(`Não foi possível salvar: ${error}`);
+    };
+    const onPanelOrder = async (order: Order) => {
+      const table = panel.tables.find((item) => item.id === panelTable);
+      if (!table?.uid) {
+        window.alert("Mesa não encontrada para registrar o pedido.");
+        return;
+      }
+      const error = await createOrder({
+        restaurantId: restaurant.id,
+        tableUid: table.uid,
+        name: order.name,
+        phone: order.phone,
+        items: order.items,
+        extraCatalog: new Map(panel.extras.map((extra) => [extra.label, extra])),
+      });
+      notify(error);
+      await panel.reloadOrders();
+    };
+    // Novo pedido manual (garçom/caixa): mesmo caminho do preview do cliente,
+    // mas a mesa vem do drawer do Caixa e o erro volta para o modal exibir.
+    const onStaffOrder = async (tableNumber: number, order: Order): Promise<string | null> => {
+      const table = panel.tables.find((item) => item.id === tableNumber);
+      if (!table?.uid) return "Mesa não encontrada para registrar o pedido.";
+      const error = await createOrder({
+        restaurantId: restaurant.id,
+        tableUid: table.uid,
+        name: order.name,
+        phone: order.phone,
+        items: order.items,
+        extraCatalog: new Map(panel.extras.map((extra) => [extra.label, extra])),
+        // Membro logado no painel: sem GPS a confirmar (S8) — o pedido não
+        // precisa da conferência amarela da cozinha.
+        gpsUnverified: false,
+      });
+      if (!error) await panel.reloadOrders();
+      return error;
+    };
+    const onPanelUpdate = async (id: string, status: Status) => {
+      const uid = panel.orders.find((order) => order.id === id)?.uid;
+      if (!uid) return;
+      notify(await updateOrderStatus(uid, status));
+      await panel.reloadOrders();
+    };
+    // S7: preferências do KDS (largura do papel + auto-print). Salva, avisa
+    // no padrão `notify` e recarrega a membership para o valor voltar do
+    // banco — aí o papel escolhido sobrevive ao reload (verificação 9).
+    const onPrintSettings = async (next: PrintSettings) => {
+      const error = await updatePrintSettings(restaurant.id, next);
+      notify(error);
+      if (!error) setMembershipVersion((value) => value + 1);
+      return error;
+    };
+    const onPanelPay = async (
+      tableNumber: number,
+      person?: string,
+      payment?: PaymentInput,
+    ): Promise<PaymentResult> => {
+      const table = panel.tables.find((item) => item.id === tableNumber);
+      if (!table?.uid) return { error: "Mesa não encontrada." };
+      // S10: o total deixa de vir daqui — a RPC recalcula no servidor (D4) e
+      // devolve a conta gravada. `payment` carrega a composição do drawer
+      // (taxa/desconto/gorjeta/cupom/método/troco); sem ele o comportamento
+      // é o de sempre: dinheiro, integral, aprovado na hora.
+      const result = await closeBill({
+        restaurantId: restaurant.id,
+        tableUid: table.uid,
+        scope: person ? "pessoa" : "mesa",
+        person,
+        serviceFeeEnabled: payment?.serviceFeeEnabled ?? false,
+        discount: payment?.discount ?? 0,
+        tip: payment?.tip ?? 0,
+        couponCode: payment?.couponCode,
+        method: payment?.method ?? "cash",
+        amount: payment?.amount,
+        received: payment?.received,
+        status: payment?.status ?? "approved",
+        idempotencyKey: payment?.idempotencyKey,
+        closedBy: session.user.id,
+      });
+      if (!result.error) await panel.reloadOrders();
+      return result;
+    };
+    // Rateio (D13): as parcelas de depois da primeira entram na MESMA bill
+    // via register_payment. Só quem já tem bill é que chega aqui.
+    const onRegisterPayment = async (input: {
+      billId: string;
+      method: PaymentInput["method"];
+      amount?: number;
+      received?: number;
+    }): Promise<PaymentResult> => {
+      const result = await registerPayment(input);
+      if (!result.error) await panel.reloadOrders();
+      return result;
+    };
+    // S8: confirmação da régua anti-fraude no KDS (D3) — limpa a flag e
+    // recarrega; o card amarelo some e o "Iniciar preparo" destrava.
+    const onPanelConfirm = async (id: string) => {
+      const uid = panel.orders.find((order) => order.id === id)?.uid;
+      if (!uid) return;
+      notify(await confirmOrder(uid));
+      await panel.reloadOrders();
+    };
+    // S8: régua anti-fraude do QR (raio + limiar). Mesmo molde do
+    // onPrintSettings: salva e recarrega a membership para o valor voltar.
+    const onSecuritySettings = async (next: SecuritySettings) => {
+      const error = await updateSecuritySettings(restaurant.id, next);
+      notify(error);
+      if (!error) setMembershipVersion((value) => value + 1);
+      return error;
+    };
+    // S10 Fase 5: config de pagamentos da loja (aba Pagamentos do Manager).
+    // Mesmo molde do onSecuritySettings — salva e sincroniza o estado que o
+    // Caixa (e agora o Manager) já lê.
+    const onPaymentConfig = async (next: PaymentConfig) => {
+      const error = await savePaymentConfig({ restaurantId: restaurant.id, config: next });
+      notify(error);
+      if (!error) setPaymentConfig(next);
+      return error;
+    };
+    // S8: ações do Caixa sobre a sessão da mesa (D5/D10). Os erros voltam
+    // para o Cashier mostrar (ele já traduz o contexto); aqui só recarregamos
+    // mesas e PINs, que é de onde a lista lê.
+    const onRegeneratePin = async (tableUid: string) => {
+      const result = await regenerateTablePin(tableUid);
+      await panel.reloadTables();
+      return result;
+    };
+    const onReleaseSession = async (tableUid: string) => {
+      const error = await releaseTableSession(tableUid);
+      // S10: liberar mesa sem faturar cancela as contas abertas dela (senão
+      // os pedidos ficariam presos na bill pela unique de bill_orders).
+      // No-op no banco sem a migração 14.
+      if (!error) await cancelOpenBill(tableUid);
+      await panel.reloadTables();
+      return error;
+    };
+    const onPanelTables = async (next: Table[]) => {
+      const result = await syncTables(next, {
+        restaurantId: restaurant.id,
+        current: panel.tables,
+        plan: restaurant.plan,
+      });
+      // `table_limit` abre o modal de upgrade; os demais codes caem no
+      // alert() de sempre (D9 do spec S1).
+      if (result?.code === "table_limit") setPlanLimitOpen(true);
+      else notify(result ? result.message : null);
+      await panel.reloadTables();
+    };
+    // D15 do S5: os pares de cross-sell só são gravados se o sync do produto
+    // der certo — assim o insert do produto (novo id nasce no cliente) sempre
+    // precede o dos pares e um erro de sync não deixa sugestão órfã.
+    const onPanelProducts = async (
+      next: Product[],
+      edit?: { productId: string; ids: string[] },
+    ) => {
+      const error = await syncProducts(next, {
+        restaurantId: restaurant.id,
+        current: panel.products,
+        categories: panel.categories,
+      });
+      notify(error);
+      if (!error && edit)
+        notify(
+          await saveProductSuggestions({
+            restaurantId: restaurant.id,
+            productId: edit.productId,
+            ids: edit.ids,
+          }),
+        );
+      await panel.reloadProducts();
+    };
+    const onPanelCategories = async (next: string[]) => {
+      notify(
+        await syncCategories(next, {
+          restaurantId: restaurant.id,
+          current: panel.categories,
+        }),
+      );
+      await panel.reloadCategories();
+      await panel.reloadProducts();
+    };
+
+    return (
+      <div className="app-shell min-h-screen bg-[#f8f8f5] text-[#202a27] lg:flex">
+        {sidebarOpen && (
+          <button
+            aria-label="Fechar menu"
+            className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+        <aside
+          className={`sidebar fixed inset-y-0 left-0 z-50 flex w-[252px] flex-col bg-[#18342d] text-white transition-transform duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
+            sidebarOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          <div className="flex h-[70px] items-center gap-2.5 border-b border-white/10 px-5">
+            <img
+              src="/images/logo.webp"
+              alt=""
+              aria-hidden="true"
+              className="h-9 w-9 shrink-0 object-contain"
+            />
+            <span className="max-w-[130px] text-[17px] font-extrabold leading-[1.1] tracking-[-0.05em]">
+              QR Mesa <span className="text-[#c8f179]">Cardápio</span>
+            </span>
+            <button
+              className="ml-auto lg:hidden"
+              aria-label="Fechar menu"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <X size={20} />
+            </button>
+          </div>
+          <div className="mx-4 mt-4 flex items-center gap-3 rounded-xl border border-white/10 bg-white/7 p-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e8d9b9] text-[#725237]">
+              <Store size={17} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-semibold">{restaurant.name}</p>
+              <p className="mt-0.5 text-[11px] text-white/50">{planLabel}</p>
+            </div>
+            <ChevronDown size={14} className="text-white/50" />
+          </div>
+          <nav
+            className="sidebar-scroll mt-5 flex-1 overflow-y-auto px-3"
+            aria-label="Navegação principal"
+          >
+            {groups.map((group) => {
+              const items = navigation.filter(
+                (item) => item.group === group && allowedSections.includes(item.id),
+              );
+              if (!items.length) return null;
+              return (
+                <div key={group} className="mb-5">
+                  <p className="mb-1.5 px-4 text-[10px] font-bold tracking-[0.19em] text-white/35">
+                    {group}
+                  </p>
+                  {items.map((item) => (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        setSection(item.id);
+                        go(`/app/${item.id}`);
+                        setSidebarOpen(false);
+                      }}
+                      className={`flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-left text-[14px] font-medium transition-colors ${
+                        activeSection === item.id
+                          ? "bg-[#c8f179] text-[#18342d] shadow-sm"
+                          : "text-white/70 hover:bg-white/10 hover:text-white"
+                      }`}
+                    >
+                      <item.icon size={19} strokeWidth={1.9} />{" "}
+                      <span className="flex-1">{item.label}</span>
+                      {item.id === "kitchen" && pending > 0 && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                            activeSection === item.id
+                              ? "bg-[#18342d] text-white"
+                              : "bg-[#df744e] text-white"
+                          }`}
+                        >
+                          {pending}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+          </nav>
+          <div className="mx-3 mb-3 border-t border-white/10 pt-3">
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={() => {
+                  go("/app/config");
+                  setSidebarOpen(false);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 px-4 py-2.5 text-[13.5px] font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <Settings size={17} strokeWidth={1.9} /> Configurações
+              </button>
+              <button
+                onClick={logout}
+                className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 px-4 py-2.5 text-[13.5px] font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <LogOut size={17} strokeWidth={1.9} /> Sair
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 border-t border-white/10 px-6 py-4">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#d9c1aa] text-xs font-bold text-[#463527]">
+              {initials}
+            </div>
+            <div className="flex-1">
+              <p className="text-xs font-semibold">{userName}</p>
+              <p className="text-[11px] text-white/50">{roleLabel(role)}</p>
+            </div>
+            <CircleHelp size={17} className="text-white/45" />
+          </div>
+        </aside>
+
+        <div className="min-w-0 flex-1">
+          <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-[#e9eae5] bg-white/95 px-5 backdrop-blur-md md:px-9">
+            <div className="flex items-center gap-3">
+              <button
+                className="mr-1 rounded-lg p-2 hover:bg-gray-100 lg:hidden"
+                aria-label="Abrir menu"
+                onClick={() => setSidebarOpen(true)}
+              >
+                <Menu size={21} />
+              </button>
+              <span className="hidden text-[13px] text-[#9aa19c] sm:inline">{restaurant.name}</span>
+              <span className="hidden text-[#d3d9d2] sm:inline">/</span>
+              <span className="text-[13px] font-semibold text-[#26332d]">{current.label}</span>
+            </div>
+            <div className="flex items-center gap-3 sm:gap-5">
+              <span className="hidden items-center gap-1.5 rounded-full bg-[#eaf6e4] px-3 py-1.5 text-[11px] font-semibold text-[#39704a] sm:flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#61b770]" /> {planLabel}
+              </span>
+              <button
+                aria-label={`Notificações${unread > 0 ? ` (${unread} não lidas)` : ""}`}
+                onClick={() => setNotificationsOpen(true)}
+                className="relative rounded-lg p-1.5 text-[#67726b] hover:bg-gray-100"
+              >
+                <Bell size={19} />
+                {unread > 0 && (
+                  <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e86842] px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                    {unread > 9 ? "9+" : unread}
+                  </span>
+                )}
+              </button>
+              <div className="h-7 w-px bg-[#e8eae5]" />
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#d9c1aa] text-[10px] font-bold text-[#463527]">
+                {initials}
+              </div>
+            </div>
+          </header>
+          <main className="px-5 pb-16 pt-8 md:px-9 md:pt-10">
+            {subscription === "trial" && trialDays !== null && (
+              <div className="mb-5 flex flex-col gap-3 rounded-xl border border-[#f0e2bd] bg-[#fff8e8] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[12.5px] font-semibold leading-5 text-[#7a5c1e]">
+                  {trialDays > 1
+                    ? `Seu teste termina em ${trialDays} dias`
+                    : trialDays === 1
+                      ? "Seu teste termina amanhã"
+                      : "Seu teste termina hoje"}
+                </p>
+                <button
+                  onClick={() => go("/planos")}
+                  className="shrink-0 self-start rounded-lg border border-[#e2c98a] bg-white px-3.5 py-1.5 text-[12px] font-bold text-[#7a5c1e] hover:bg-[#fffcf4] sm:self-auto"
+                >
+                  Ver planos
+                </button>
+              </div>
+            )}
+            {panel.loading ? (
+              <div className="rounded-2xl border border-[#e8ece5] bg-white p-10 text-[13px] text-[#7f8f82]">
+                Carregando dados do restaurante...
+              </div>
+            ) : (
+              <Suspense
+                fallback={
+                  <div className="rounded-2xl border border-[#e8ece5] bg-white p-10 text-[13px] text-[#7f8f82]">
+                    Carregando painel...
+                  </div>
+                }
+              >
+                {activeSection === "cardapio" && (
+                  <MenuStudio
+                    restaurant={restaurant}
+                    products={panel.products}
+                    categories={panel.categories.map((category) => category.name)}
+                    tables={panel.tables}
+                    canEdit={role === "dono" || role === "gerente"}
+                    go={go}
+                    onSaved={() => setMembershipVersion((value) => value + 1)}
+                  />
+                )}
+                {activeSection === "customer" &&
+                  (previewTables.length === 0 ? (
+                    <TablePicker
+                      tables={[]}
+                      emptyText="Nenhuma mesa ativa no momento. Cadastre uma mesa para ver a experiência do cliente."
+                      action={{ label: "Cadastrar mesa", onClick: () => go("/app/cashier") }}
+                      accent={restaurant.theme_color}
+                      style={restaurant.theme}
+                    />
+                  ) : (
+                    <Customer
+                      table={panelTable}
+                      products={panel.products}
+                      orders={panel.orders}
+                      name={demoName}
+                      setName={setDemoName}
+                      onOrder={onPanelOrder}
+                      extras={panel.extras}
+                      restaurantName={restaurant.name}
+                      accent={restaurant.theme_color}
+                      style={restaurant.theme}
+                      suggestions={panel.suggestions}
+                      publicUrl={menuUrl(restaurant.slug)}
+                    />
+                  ))}
+                {activeSection === "kitchen" && (
+                  <Kitchen
+                    orders={panel.orders}
+                    onUpdate={onPanelUpdate}
+                    restaurantName={restaurant.name}
+                    printSettings={restaurant.print_settings}
+                    onPrintSettings={onPrintSettings}
+                    onConfirm={onPanelConfirm}
+                  />
+                )}
+                {activeSection === "cashier" && (
+                  <Cashier
+                    orders={panel.orders}
+                    tables={panel.tables}
+                    onTables={onPanelTables}
+                    onPay={onPanelPay}
+                    onRegisterPayment={onRegisterPayment}
+                    restaurantId={restaurant.id}
+                    paymentConfig={paymentConfig}
+                    canDiscount={role === "dono" || role === "gerente"}
+                    qrPrefix={qrPrefix}
+                    restaurantName={restaurant.name}
+                    qrStyle={restaurant.qr_style}
+                    logoUrl={restaurant.logo_url}
+                    plan={restaurant.plan}
+                    go={go}
+                    pins={panel.pins}
+                    onRegeneratePin={onRegeneratePin}
+                    onRelease={onReleaseSession}
+                    products={panel.products}
+                    categories={panel.categories.map((category) => category.name)}
+                    onStaffOrder={onStaffOrder}
+                  />
+                )}
+                {activeSection === "manager" && (
+                  <Manager
+                    products={panel.products}
+                    categories={panel.categories.map((category) => category.name)}
+                    tables={panel.tables}
+                    suggestions={panel.suggestions}
+                    onProducts={onPanelProducts}
+                    onCategories={onPanelCategories}
+                    restaurantId={restaurant.id}
+                    selfId={session.user.id}
+                    qrPrefix={qrPrefix}
+                    canManageTeam={role === "dono"}
+                    restaurantName={restaurant.name}
+                    logoUrl={restaurant.logo_url}
+                    qrStyle={restaurant.qr_style}
+                    onQrStyle={async (style) => {
+                      const error = await updateRestaurantBrand({
+                        restaurantId: restaurant.id,
+                        qrStyle: style,
+                      });
+                      notify(error);
+                      if (!error) setMembershipVersion((value) => value + 1);
+                    }}
+                    security={restaurant.security_settings}
+                    onSecurity={onSecuritySettings}
+                    canManagePayments={role === "dono" || role === "gerente"}
+                    paymentConfig={paymentConfig}
+                    onPaymentConfig={onPaymentConfig}
+                  />
+                )}
+                {activeSection === "notificacoes" && (
+                  <NotificationsPage
+                    orders={panel.orders}
+                    readIds={readNotifications}
+                    onRead={markRead}
+                    onReadAll={markAllRead}
+                    onNavigate={go}
+                  />
+                )}
+              </Suspense>
+            )}
+          </main>
+          <NotificationsModal
+            open={notificationsOpen}
+            onClose={() => setNotificationsOpen(false)}
+            orders={panel.orders}
+            readIds={readNotifications}
+            onRead={markRead}
+            onReadAll={markAllRead}
+            onNavigate={go}
+          />
+          <PlanLimitModal open={planLimitOpen} onClose={() => setPlanLimitOpen(false)} go={go} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <PublicSite
+      path={isQrVisit ? "/404" : isUnknownPrivate ? "/pagina-nao-encontrada" : path}
+      go={go}
+      products={products}
+      authApi={authApi}
+    />
+  );
+}

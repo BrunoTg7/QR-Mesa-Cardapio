@@ -1,0 +1,573 @@
+export type Section = "cardapio" | "customer" | "kitchen" | "cashier" | "manager" | "notificacoes";
+
+export const SECTION_IDS: Section[] = [
+  "cardapio",
+  "customer",
+  "kitchen",
+  "cashier",
+  "manager",
+  "notificacoes",
+];
+
+// Preferência de impressão do QR por restaurante (coluna restaurants.qr_style).
+export type QrDots =
+  | "square"
+  | "dots"
+  | "classy"
+  | "gradient"
+  | "minimal"
+  | "rounded"
+  | "extra-rounded";
+export type QrFrame =
+  | "nenhuma"
+  | "solido"
+  | "floral"
+  | "madeira"
+  | "tropical"
+  | "neon"
+  | "dourado"
+  | "vintage";
+export type QrDisplayFormat = "tstand" | "quadrado" | "compacto" | "a5";
+export type QrPrintSheet = "a4" | "a5";
+
+export type QrStyle = {
+  fg: string;
+  bg: string;
+  logo: boolean;
+  printSheet: QrPrintSheet;
+  dots: QrDots;
+  frame: QrFrame;
+  displayFormat?: QrDisplayFormat;
+};
+
+export const defaultQrStyle: QrStyle = {
+  fg: "#1e4433",
+  bg: "#ffffff",
+  logo: true,
+  printSheet: "a4",
+  dots: "square",
+  frame: "nenhuma",
+  displayFormat: "tstand",
+};
+
+export function normalizeQrStyle(raw: unknown): QrStyle {
+  const defaults = defaultQrStyle;
+  if (!raw || typeof raw !== "object") return defaults;
+
+  const r = raw as Record<string, unknown>;
+
+  const fg = typeof r.fg === "string" ? r.fg : defaults.fg;
+  const bg = typeof r.bg === "string" ? r.bg : defaults.bg;
+  const logo = typeof r.logo === "boolean" ? r.logo : defaults.logo;
+  // Legado: template "1" significava 1 cartão por folha A5.
+  const legacySheet = r.template === "1" ? "a5" : undefined;
+  const printSheet =
+    typeof r.printSheet === "string" && ["a4", "a5"].includes(r.printSheet)
+      ? (r.printSheet as QrPrintSheet)
+      : (legacySheet ?? defaults.printSheet);
+  const dots =
+    typeof r.dots === "string" &&
+    ["square", "dots", "classy", "gradient", "minimal", "rounded", "extra-rounded"].includes(r.dots)
+      ? (r.dots as QrDots)
+      : defaults.dots;
+  const frame =
+    typeof r.frame === "string" &&
+    ["nenhuma", "solido", "floral", "madeira", "tropical", "neon", "dourado", "vintage"].includes(
+      r.frame,
+    )
+      ? (r.frame as QrFrame)
+      : defaults.frame;
+  const displayFormat =
+    typeof r.displayFormat === "string" &&
+    ["tstand", "quadrado", "compacto", "a5"].includes(r.displayFormat)
+      ? (r.displayFormat as QrDisplayFormat)
+      : defaults.displayFormat;
+
+  return { fg, bg, logo, printSheet, dots, frame, displayFormat };
+}
+export type Table = {
+  id: number;
+  uid?: string;
+  seats: number;
+  location: string;
+  active: boolean;
+  // S8: sessão aberta pelo primeiro leitor do QR (migração 11, colunas em
+  // `restaurant_tables`). `null`/ausente = banco sem a migração 11, e aí o
+  // gate de PIN fica desligado (fail-open do spec).
+  session?: TableSession | null;
+};
+export const initialTables: Table[] = Array.from({ length: 15 }, (_, index) => ({
+  id: index + 1,
+  seats: index % 3 === 0 ? 6 : 4,
+  location: index < 8 ? "Salão principal" : "Varanda",
+  active: true,
+}));
+export type Status = "received" | "preparing" | "ready";
+
+// Janela de venda de um produto (spec S4, D2). `days`: 0 = Dom … 6 = Sáb.
+// `from`/`to` no formato "HH:MM" e no relógio local do cliente (D10);
+// `to < from` cruza a meia-noite — 17h→02h vale (D8).
+export type ProductWindow = {
+  days: number[];
+  from: string;
+  to: string;
+};
+
+export type Product = {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  category: string;
+  image: string;
+  popular?: boolean;
+  available: boolean;
+  // `null` = produto sem controle de estoque (D1); `0` = esgotado, o cardápio
+  // mostra a badge e desliga o botão (D9). Oba campos são obrigatórios no tipo:
+  // quem monta um `Product` é obrigado a dizer o que acontece.
+  stockQty: number | null;
+  // `[]` = sempre à venda; fora das janelas o produto some do cardápio (D12).
+  windows: ProductWindow[];
+};
+export type OrderItem = {
+  id: string;
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  extras: string[];
+  note: string;
+  doneness?: string;
+};
+// S5: par de venda cruzada. Consumido como `Record<string, string[]>`
+// (origem → ids sugeridos, na ordem de `position`).
+export type ProductSuggestion = {
+  productId: string;
+  suggestedId: string;
+  position: number;
+};
+export type Order = {
+  id: string;
+  uid?: string;
+  table: number;
+  name: string;
+  phone?: string;
+  items: OrderItem[];
+  status: Status;
+  createdAt: number;
+  // S8 (módulo 3): pedido flagrado pela régua anti-fraude que ainda espera o
+  // garçom validar. Opcional de propósito: pode vir de um banco sem a 11 ou de
+  // um pedido criado pelo caminho legado (sem RPC) — nesse caso `undefined`
+  // conta como `false` no KDS.
+  requiresConfirmation?: boolean;
+  confirmationReason?: string;
+  gpsUnverified?: boolean;
+};
+export type Extra = { label: string; price: number };
+export type Role = "dono" | "gerente" | "cozinha" | "caixa";
+
+// S7: preferências de impressão térmica do restaurante (migração 10, jsonb
+// `restaurants.print_settings`). `paperWidth` define quantas colunas a comanda
+// ocupa (58mm = 32, 80mm = 48) nas duas camadas de impressão.
+export type PrintSettings = { paperWidth: 58 | 80; autoPrint: boolean };
+export const DEFAULT_PRINT_SETTINGS: PrintSettings = { paperWidth: 80, autoPrint: false };
+
+// Banco antigo sem a migração 10 (ou coluna nula) → null, e o consumo faz
+// `?? DEFAULT_PRINT_SETTINGS`. Objeto parcial/estranho vira os defaults em
+// vez de quebrar o KDS — mesmo molde de normalizeQrStyle.
+export function normalizePrintSettings(value: unknown): PrintSettings | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  return {
+    paperWidth: raw.paperWidth === 58 ? 58 : 80,
+    autoPrint: raw.autoPrint === true,
+  };
+}
+
+// S8 (migração 11, jsonb `restaurants.security_settings`): régua anti-fraude.
+// Mesmo molde de PrintSettings — 1 coluna, 1 tier na cadeia de select (D14).
+export type SecuritySettings = {
+  requireGps: boolean;
+  latitude: number | null;
+  longitude: number | null;
+  maxDistanceMeters: number;
+  highValueThreshold: number;
+};
+
+export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
+  requireGps: false,
+  latitude: null,
+  longitude: null,
+  maxDistanceMeters: 100,
+  highValueThreshold: 150,
+};
+
+const coord = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+// Banco sem a migração 11 (ou coluna nula) → null, e o consumo faz
+// `?? DEFAULT_SECURITY_SETTINGS`. Objeto parcial vira defaults campo a campo.
+export function normalizeSecuritySettings(value: unknown): SecuritySettings | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const distance = Number(raw.maxDistanceMeters);
+  // `null`/ausente = não configurado (default 150); `0` é válido e desliga a
+  // régua de valor (D17), então não pode cair no default.
+  const threshold =
+    raw.highValueThreshold === null || raw.highValueThreshold === undefined
+      ? Number.NaN
+      : Number(raw.highValueThreshold);
+  return {
+    requireGps: raw.requireGps === true,
+    latitude: coord(raw.latitude),
+    longitude: coord(raw.longitude),
+    maxDistanceMeters:
+      Number.isFinite(distance) && distance > 0
+        ? distance
+        : DEFAULT_SECURITY_SETTINGS.maxDistanceMeters,
+    highValueThreshold: Number.isFinite(threshold)
+      ? threshold
+      : DEFAULT_SECURITY_SETTINGS.highValueThreshold,
+  };
+}
+
+// S10 — Pagamentos e Checkout (migração 14). Espelha os CHECKs de
+// restaurant_payment_configs / payment_transactions / bills: se o union mudar
+// no banco, muda aqui junto (typecheck no one).
+export type PaymentMethod = "pix" | "credit_card" | "debit_card" | "cash" | "meal_voucher";
+
+export type PaymentStatus =
+  | "pending"
+  | "processing"
+  | "approved"
+  | "rejected"
+  | "refunded"
+  | "cancelled";
+
+export type IntegrationType =
+  | "static_pix"
+  | "mercadopago"
+  | "itau_oauth"
+  | "inter_oauth"
+  | "manual";
+
+export type DiscountType = "percentage" | "fixed";
+export type BillStatus = "aberta" | "quitada" | "cancelled";
+export type BillScope = "mesa" | "pessoa";
+
+// Config não-sensível da loja (1 linha por restaurante). O segredo de
+// gateway (D8) fica em private.payment_secrets e nunca chega aqui.
+export type PaymentConfig = {
+  activeIntegration: IntegrationType;
+  staticPixKey: string | null;
+  staticPixHolder: string | null;
+  staticPixCity: string | null;
+  mpPublicKey: string | null;
+  serviceFeeEnabled: boolean;
+  serviceFeePercentage: number;
+  tipEnabled: boolean;
+};
+
+export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
+  activeIntegration: "static_pix",
+  staticPixKey: null,
+  staticPixHolder: null,
+  staticPixCity: null,
+  mpPublicKey: null,
+  serviceFeeEnabled: true,
+  serviceFeePercentage: 10,
+  tipEnabled: true,
+};
+
+// Linha de auditoria de cada recebimento (Fase 3/5 mostram a trilha).
+export type PaymentTransaction = {
+  id: string;
+  billId: string;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  integration: IntegrationType;
+  amount: number;
+  receivedAmount: number | null;
+  changeAmount: number | null;
+  paidAt: string | null;
+  createdAt: string;
+};
+
+// Cupom de desconto com código (gerenciado por dono/gerente, Fase 5).
+export type Coupon = {
+  id: string;
+  code: string;
+  discountType: DiscountType;
+  discountValue: number;
+  minOrderValue: number;
+  maxDiscountAmount: number | null;
+  validFrom: string;
+  validUntil: string;
+  usageLimit: number | null;
+  timesUsed: number;
+  isActive: boolean;
+};
+
+// Conta devolvida pela RPC (_bill_payload): a composição gravada no servidor
+// (D4) — a UI corrige o rascunho local com ela.
+export type BillSummary = {
+  billId: string;
+  status: BillStatus;
+  scope: BillScope;
+  customerName: string | null;
+  subtotal: number;
+  serviceFee: number;
+  discount: number;
+  tip: number;
+  total: number;
+  paidAmount: number;
+  change: number;
+};
+
+// Chip de localização no cabeçalho do cardápio (D8): nada aqui trava a tela,
+// `outside` é o único estado que desliga o envio do pedido.
+export type GpsState = "checking" | "inside" | "outside" | "unverified";
+// S9 (D32): motivo do último fecho, só lido enquanto `active === false`.
+// `idle` = relógio de 15 min (cron/aparelho), `self` = cliente encerrou no
+// modal, `manual` = liberada pelo Caixa (ou fecho de conta). `null` em mesa
+// que nunca teve sessão nesta visita.
+export type TableSessionCloseReason = "idle" | "self" | "manual";
+// S9 (D24): `expiresAt` é o relógio de ociosidade (`session_expires_at`, 15
+// min a partir da abertura). `null` = sem relógio: mesa livre, liberada ou
+// comanda que já pediu (D27).
+export type TableSession = {
+  active: boolean;
+  openedBy: string;
+  openedAt: string | null;
+  expiresAt?: string | null;
+  closeReason?: TableSessionCloseReason | null;
+};
+
+// S8 no demo: posição simulada no "Sandbox" da rota QR do Casa do Pátio. Sem
+// isso os três estados do chip só seriam testáveis com localização real.
+export type GpsSimulation = "inside" | "outside" | "denied";
+export type DemoSecurity = {
+  requireGps: boolean;
+  simulate: GpsSimulation;
+  highValueThreshold: number;
+};
+export const DEFAULT_DEMO_SECURITY: DemoSecurity = {
+  requireGps: false,
+  simulate: "inside",
+  highValueThreshold: 150,
+};
+// Coordenada fictícia do restaurante demo — dentro/fora dela simulam os chips.
+export const DEMO_VENUE = { latitude: -23.5505, longitude: -46.6333 };
+
+export function normalizeDemoSecurity(value: unknown): DemoSecurity {
+  if (!value || typeof value !== "object") return DEFAULT_DEMO_SECURITY;
+  const raw = value as Record<string, unknown>;
+  const threshold = Number(raw.highValueThreshold);
+  return {
+    requireGps: raw.requireGps === true,
+    simulate:
+      raw.simulate === "outside" || raw.simulate === "denied"
+        ? (raw.simulate as GpsSimulation)
+        : "inside",
+    highValueThreshold: Number.isFinite(threshold)
+      ? threshold
+      : DEFAULT_DEMO_SECURITY.highValueThreshold,
+  };
+}
+
+export const money = (value: number) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+
+export const orderTotal = (order: Order) =>
+  order.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+export const initialProducts: Product[] = [
+  {
+    id: "p1",
+    name: "Burger da Casa",
+    description: "Blend 180g, queijo cheddar, cebola caramelizada e molho especial no pão brioche.",
+    price: 38.9,
+    category: "Lanches",
+    image: "/images/burger-house.jpg",
+    popular: true,
+    available: true,
+    stockQty: null,
+    windows: [],
+  },
+  {
+    id: "p2",
+    name: "Classic Smash",
+    description: "Dois smash burgers, queijo americano, picles e maionese da casa.",
+    price: 34.9,
+    category: "Lanches",
+    image: "/images/burger-smash.jpg",
+    available: true,
+    stockQty: null,
+    windows: [],
+  },
+  {
+    id: "p3",
+    name: "Crispy Chicken",
+    description: "Frango crocante, salada fresca, maionese de ervas e pão macio.",
+    price: 36.9,
+    category: "Lanches",
+    image: "/images/chicken.jpg",
+    available: true,
+    stockQty: null,
+    windows: [],
+  },
+  {
+    id: "p4",
+    name: "Limonada da Casa",
+    description: "Limão espremido na hora, hortelã fresca e um toque de gengibre.",
+    price: 14.9,
+    category: "Bebidas",
+    image: "/images/lemonade.jpg",
+    available: true,
+    stockQty: null,
+    windows: [],
+  },
+  {
+    id: "p5",
+    name: "Brownie com Sorvete",
+    description: "Brownie quentinho de chocolate com uma bola de sorvete de baunilha.",
+    price: 24.9,
+    category: "Sobremesas",
+    image: "/images/brownie.jpg",
+    available: true,
+    stockQty: null,
+    windows: [],
+  },
+  {
+    id: "p6",
+    name: "Combo da Casa",
+    description: "Nosso Burger da Casa com batatas crocantes e limonada.",
+    price: 54.9,
+    category: "Combos",
+    image: "/images/combo.jpg",
+    available: true,
+    stockQty: null,
+    windows: [],
+  },
+];
+
+// S5 (D13): pares demo do "Casa do Pátio" — o QR demo mostra a feature sem
+// banco. Ids batem com `initialProducts` acima (p1 Burger → p4 Limonada +
+// p5 Brownie; p3 Crispy → p4 Limonada).
+export const initialSuggestions: ProductSuggestion[] = [
+  { productId: "p1", suggestedId: "p4", position: 0 },
+  { productId: "p1", suggestedId: "p5", position: 1 },
+  { productId: "p3", suggestedId: "p4", position: 0 },
+];
+
+// Normalização na leitura (S5): par cujo produto de origem ou sugerido não
+// existe mais na lista é ignorado — defesa extra além do `on delete cascade`.
+export function groupSuggestions(
+  rows: ProductSuggestion[],
+  products: Product[],
+): Record<string, string[]> {
+  const known = new Set(products.map((product) => product.id));
+  const grouped: Record<string, string[]> = {};
+  for (const row of rows) {
+    if (!known.has(row.productId) || !known.has(row.suggestedId)) continue;
+    const list = grouped[row.productId];
+    if (list) list.push(row.suggestedId);
+    else grouped[row.productId] = [row.suggestedId];
+  }
+  return grouped;
+}
+
+const ago = (minutes: number) => Date.now() - minutes * 60_000;
+export const initialOrders: Order[] = [
+  {
+    id: "1048",
+    table: 4,
+    name: "João",
+    status: "received",
+    createdAt: ago(4),
+    items: [
+      {
+        id: "i1",
+        productId: "p1",
+        name: "Burger da Casa",
+        price: 44.9,
+        quantity: 1,
+        extras: ["Bacon extra"],
+        note: "Sem cebola, por favor",
+        doneness: "Ao ponto",
+      },
+      {
+        id: "i2",
+        productId: "p4",
+        name: "Limonada da Casa",
+        price: 14.9,
+        quantity: 1,
+        extras: [],
+        note: "",
+      },
+    ],
+  },
+  {
+    id: "1047",
+    table: 4,
+    name: "Maria",
+    status: "preparing",
+    createdAt: ago(12),
+    items: [
+      {
+        id: "i3",
+        productId: "p2",
+        name: "Classic Smash",
+        price: 34.9,
+        quantity: 1,
+        extras: [],
+        note: "Bem passado",
+      },
+      {
+        id: "i4",
+        productId: "p5",
+        name: "Brownie com Sorvete",
+        price: 24.9,
+        quantity: 1,
+        extras: [],
+        note: "",
+      },
+    ],
+  },
+  {
+    id: "1046",
+    table: 7,
+    name: "Pedro",
+    status: "ready",
+    createdAt: ago(21),
+    items: [
+      {
+        id: "i5",
+        productId: "p6",
+        name: "Combo da Casa",
+        price: 54.9,
+        quantity: 1,
+        extras: [],
+        note: "",
+      },
+    ],
+  },
+  {
+    id: "1045",
+    table: 2,
+    name: "Luiza",
+    status: "received",
+    createdAt: ago(8),
+    items: [
+      {
+        id: "i6",
+        productId: "p3",
+        name: "Crispy Chicken",
+        price: 36.9,
+        quantity: 2,
+        extras: [],
+        note: "Molho à parte",
+      },
+    ],
+  },
+];

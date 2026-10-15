@@ -1,0 +1,38 @@
+name: CI
+
+# Gate de merge: typecheck + formatação + build de produção.
+# O build não precisa das envs do Supabase (src/lib/backend.ts cai em "")
+# — em produção quem injeta as envs é a Vercel, não o CI.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Toolchain do repo (.mise.toml): node 22 + pnpm 10.34.3
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # Mesmo escopo do script "format" do package.json (só src/, vite e html)
+      - name: Format check
+        run: npx oxfmt --check src vite.config.ts index.html
+
+      - name: Build
+        run: pnpm build
