@@ -35,8 +35,17 @@ Gateway da assinatura decidido: **Mercado Pago Checkout Pro / Preapproval**
     `src/Settings.tsx` (aba Conta) e banner de retorno em `/planos` (`src/PublicSite.tsx`)
   - **Falta**: preencher `private.platform_secrets`, publicar as 2 funções e registrar
     `plans-webhook` no painel do MP (a migração 15 já está aplicada).
-- [ ] **Fase 5 — testes + LGPD**: nada ainda.
-- [ ] **Fase 6 — operação**: nada ainda.
+- [x] **Fase 5 — testes + LGPD — fechada em 2026-10-15**:
+  - **Vitest** (`b202e5a`, `d0d1879`): 69 testes em 7 arquivos — `subscription`, `schedule`,
+    `pix` (CRC16/CCITT-FALSE do BR Code), `security` (haversine/régua), `theme`,
+    `monitoring` (silêncio sem DSN) e o componente `SubscriptionGate`. CI roda
+    `typecheck` → `test` → `format` → `build`.
+  - **LGPD** (`34870f1`): `/termos` e `/privacidade` reescritos para o sistema real
+    (controlador × operador, dados coletados, base legal, Supabase/Mercado Pago como
+    operadores, direitos do titular, demo `casa-do-patio` não coleta nada).
+    ⚠️ Revisão jurídica antes da cobrança comercial.
+- [x] **Fase 6 — operação — fechada em 2026-10-15** (monitoria implementada; WhatsApp e
+      impressão em rede descartados, com justificativa — ver seção).
 
 ---
 
@@ -171,6 +180,7 @@ select jobname from cron.job where jobname = 's9-mesa-ociosa';            -- 1 l
   - `VITE_SUPABASE_URL`
   - `VITE_SUPABASE_PUBLISHABLE_KEY`
   - `SITE_URL=https://<dominio>` (faz o `og:image` sair absoluto — `vite.config.ts`)
+  - `VITE_SENTRY_DSN` (opcional — monitoria de erros; sem ela o SDK não entra no bundle)
   - **Nunca** `service_role`/secret no front.
 - [ ] Domínio próprio + TLS (padrão da Vercel).
 - [ ] Rodar o checklist pós-deploy de `PUBLICACAO.md:76-88` (título, `robots.txt`,
@@ -292,15 +302,18 @@ webhook, não manualmente. Nenhum campo de cartão toca o nosso backend (D8 mant
 
 ## Fase 6 — Operação
 
-- [ ] **WhatsApp Business Cloud API**: substituir o link manual de
-      `src/Operations.tsx:443` ("Avisar no WhatsApp") por envio automático de "pedido pronto"
-      (edge function + template aprovado; exige Meta Business verificado).
-- [ ] **Impressão**: cupom de fechamento no Caixa (hoje só comanda de preparo) e, se valer a
-      pena, impressão por rede porta 9100 (fora do alcance do navegador — exigiria bridge
-      local; decidir descartar ou não).
-- [ ] **Monitoria**: uptime check do domínio + alerta de erro das edge functions
-      (Dashboard → Functions → Logs).
-- [ ] Imagens: upload já implementado — `public/images/` continua como fallback do demo.
+- [x] **Fase 6 — operação — fechada em 2026-10-15** (decisões registradas):
+  - **Monitoria: implementada.** Sentry opcional via `VITE_SENTRY_DSN` — camada única
+    `src/lib/monitoring.ts` (import dinâmico; **sem DSN o SDK não entra no bundle**: medido,
+    +441 kB só quando configurado), `MonitoringBoundary` com fallback visual em vez de tela
+    branca, 5 testes (sem DSN nada é reportado). Erros das edge functions ficam nos
+    Logs → Functions do Dashboard do Supabase (alerta configurável por lá).
+  - **WhatsApp: descartado por enquanto.** O botão manual "Avisar no WhatsApp" (KDS) já
+    resolve com 1 clique; a automação via Cloud API exige Meta Business verificado +
+    paga por conversa (~R$ 0,05–0,15). Reabrir só se um cliente pagante pedir, como
+    recurso do plano Profissional.
+  - **Impressão em rede (9100): descartada.** Exigiria bridge local instalado em cada
+    loja — incompatível com o SaaS "só escanear o QR"; a impressão pelo navegador atende.
 
 ---
 
