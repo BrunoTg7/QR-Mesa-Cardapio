@@ -1,9 +1,9 @@
 # QR Mesa Cardápio — checklist de publicação
 
-Estado atual: **migrado para Supabase e pronto para deploy**. `tsc --noEmit`, `pnpm build` e `pnpm format` passando (oxfmt atualizado para `0.71.0` — a `0.2.0` corrompia literais de tipo de uma linha, apagando `;` e parênteses).
+Estado atual: **migrado para Supabase, banco 100% em produção e assinatura implementada**. `pnpm typecheck`, `pnpm build` e `pnpm format` passando (oxfmt atualizado para `0.71.0` — a `0.2.0` corrompia literais de tipo de uma linha, apagando `;` e parênteses).
 
 Plano completo de produção (Fases 0–6): `docs/superpowers/specs/2026-10-07-producao-100-implementacao.md`.
-Estado do banco verificado em **2026-10-07** por leitura da Data API — ver seção 4.
+Estado do banco verificado em **2026-10-07** com o `supabase/diagnostico_producao.sql`: **todas as migrações aplicadas** (01…15), storage OK, realtime OK, super admin OK — ver seção 4.
 
 ---
 
@@ -115,32 +115,26 @@ npx tsc --noEmit  # typecheck
 
 ### 🔴 Ainda falta (fora do código)
 
-> **Verificado em 2026-10-07** por leitura da Data API (nenhuma escrita no banco): confirmadas
-> como **aplicadas** `01` (tabelas/helpers/RLS), `02`, `03`, `05`, `07`, `08`, `09`, `11`, `12` e
-> `14`; schema `private` **exposto**; as 10 RPCs existem com grants corretos (anon: `create_order`,
-> `open/keep/end/release`, `close_bill`; authenticated: `settle_bill`, `register_payment`,
-> `cancel_open_bill`, `validate_coupon`). As pendências reais são as listadas abaixo —
-> `supabase/diagnostico_producao.sql` confirma tudo em um passo (somente leitura).
+> **Banco 100% em produção — verificado em 2026-10-07** pelo `supabase/diagnostico_producao.sql`
+> (somente leitura) rodado no SQL Editor: **todas as migrações aplicadas** (`01` com storage,
+> `02`, `03`, `04`, `05`, `07`, `08`, `09`, `10`, `11`, `12`, `13` com job `* * * * *` do S9,
+> `14` e `15`), bucket `assets` público, super admin promovido, publicação `supabase_realtime`
+> com `bills`/`payment_transactions`/`subscription_payments`, schema `private` exposto e as 12
+> RPCs com grants corretos por papel (anon só no caminho do QR; authenticated nas do caixa;
+> `register_plan_payment` só service_role). **Nada de SQL a rodar.**
 > As ordens de deploy obrigatórias (S8/S9/`--no-verify-jwt`) estão na tabela de riscos de
 > `docs/superpowers/specs/2026-10-07-producao-100-implementacao.md`.
 
-- [ ] **Rodar `supabase/fix_storage_assets.sql`** — o bucket `assets` do Storage **não existe** no
-  banco de produção (`GET /storage/v1/bucket/assets` → 404; `GET /storage/v1/bucket` → `[]`),
-  então upload de logo/banner/foto de produto (`src/ImageField.tsx`) está quebrado.
-  **Não rode o `01_schema.sql` inteiro de novo**: ele recria `private.handle_new_user()` na versão
-  base e reverteria as melhorias do `02` (identidade) e do `04` (trial). Re-run seguro.
-- [ ] **Conferir e, se faltar, rodar `supabase/04_trial_assinatura.sql`** — estado desconhecido
-  (`trial_ends_at` ilegível por anon). Sem ela o `subscriptionState()` cai no `desconhecido`
-  (fail-open): o painel abre, o banner de trial não aparece e ninguém é bloqueado. Rode **antes**
-  do `05_tema_cardapio.sql` se for recriar a view do zero.
-- [ ] **Conferir e, se faltar, rodar `supabase/10_impressao.sql`** — idem para `print_settings`;
-  sem ela só as preferências da impressora não persistem (default 80mm, sem auto-print).
-- [ ] **Conferir e, se faltar, rodar `supabase/13_pg_cron.sql`** (+ extensão `pg_cron` em
-  Database → Extensions) — sem o job `s9-mesa-ociosa`, só o aparelho fecha a mesa ociosa (D30).
-- [ ] **Conferir o super admin** (SQL do rodapé do `01_schema.sql` — a rota `/admin/login` exige
-  `app_metadata.role = 'super_admin'`) **e a publication realtime** de `bills`/
-  `payment_transactions` (parte 8 da `14`): sem ela o PWA/caixa não recebem "Pagamento
-  confirmado" automático (o botão **Atualizar** continua funcionando).
+- [x] **Storage `assets`** — corrigido em 2026-10-07 (`fix_storage_assets.sql`): bucket público
+      com 5 MB confirmado; upload de logo/banner/foto de produto volta a funcionar no próximo
+      deploy do front.
+- [x] **`supabase/04_trial_assinatura.sql`** — aplicada (`trial_ends_at` presente em `restaurants`).
+- [x] **`supabase/10_impressao.sql`** — aplicada (`print_settings` presente em `restaurants`).
+- [x] **`supabase/13_pg_cron.sql`** — job do S9 agendado de minuto em minuto (fecha mesa ociosa
+      sem pedidos e limpa o PIN).
+- [x] **Super admin promovido** (1 conta) **e publicação realtime** de `bills`/
+      `payment_transactions` (+ `subscription_payments`, da migração 15) — PWA/caixa recebem
+      "Pagamento confirmado" ao vivo.
 - [ ] **Re-deploy das edge functions do S10 com `--no-verify-jwt`** — hoje `pix-charge` e
   `payments-webhook` respondem `sb-error-code: UNAUTHORIZED_NO_AUTH_HEADER` vindo do **gateway**
   (verify-jwt ligado), o que recusa o callback OAuth do Pix e o POST do Mercado Pago:
@@ -153,9 +147,9 @@ npx tsc --noEmit  # typecheck
   (`mp_access_token`, `mp_webhook_secret`, `itau_*`, `inter_*`), preenchida pelo suporte/parceria.
   Quando ligar o Mercado Pago de verdade, registrar o endpoint no painel do MP:
   `https://<ref>.supabase.co/functions/v1/payments-webhook`.
-- [ ] **Rodar `supabase/15_plano_checkout.sql`** (Fase 4 — cobrança da assinatura dos planos,
-  fecha o T7) — cria `subscription_payments`, `private.platform_secrets` e a RPC
-  `private.register_plan_payment`. Depois, no SQL Editor:
+- [x] **`supabase/15_plano_checkout.sql` aplicada** em 2026-10-07 (RPC `register_plan_payment`
+  confirmada no catálogo e `subscription_payments` na publicação realtime) — **falta a
+  configuração e o deploy das funções**:
   ```sql
   insert into private.platform_secrets (id, mp_access_token, mp_webhook_secret)
   values (true, 'APP_USR-...', 'secreta-do-webhook')

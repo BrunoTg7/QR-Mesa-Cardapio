@@ -11,9 +11,12 @@ Gateway da assinatura decidido: **Mercado Pago Checkout Pro / Preapproval**
 
 ## Progresso (atualizar a cada rodada)
 
-- [x] **Fase 0 — scripts prontos**: `supabase/diagnostico_producao.sql` (somente leitura, 8 blocos)
-      e `supabase/fix_storage_assets.sql` (só o trecho de storage — o `01` inteiro não pode ser
-      re-rodado, reverteria `handle_new_user` do `02`/`04`). **Falta: rodar os dois no SQL Editor.**
+- [x] **Fase 0 — banco 100% verificado (2026-10-07)**: `supabase/diagnostico_producao.sql`
+      rodado no SQL Editor confirmou **todas as migrações aplicadas** (`01` com storage,
+      `02`, `03`, `04`, `05`, `07`, `08`, `09`, `10`, `11`, `12`, `13`, `14`, `15`), bucket
+      `assets` público, super admin promovido, realtime completo (`bills`,
+      `payment_transactions`, `subscription_payments`) e grants das 12 RPCs por papel.
+      `fix_storage_assets.sql` já rodado. **Nada de SQL pendente.**
 - [x] **Fase 1 — Git + CI**: repo inicial `f272f43`; `.github/workflows/ci.yml`
       (pnpm 10.34.3 + node 22 → `pnpm typecheck` → `oxfmt --check` → `pnpm build`);
       script `typecheck` no `package.json`; `supabase/.temp/` no `.gitignore`.
@@ -30,8 +33,8 @@ Gateway da assinatura decidido: **Mercado Pago Checkout Pro / Preapproval**
   - front: `startPlanCheckout()` em `src/lib/realdata.ts`, helpers `planLabel`/
     `planPriceLabel` em `src/lib/subscription.ts`, card **Assinatura** em
     `src/Settings.tsx` (aba Conta) e banner de retorno em `/planos` (`src/PublicSite.tsx`)
-  - **Falta**: rodar a 15, publicar as 2 funções, preencher `private.platform_secrets` e
-    registrar `plans-webhook` no painel do MP.
+  - **Falta**: preencher `private.platform_secrets`, publicar as 2 funções e registrar
+    `plans-webhook` no painel do MP (a migração 15 já está aplicada).
 - [ ] **Fase 5 — testes + LGPD**: nada ainda.
 - [ ] **Fase 6 — operação**: nada ainda.
 
@@ -122,19 +125,16 @@ select email from auth.users where raw_app_meta_data ->> 'role' = 'super_admin';
 
 ### Ações
 
-- [ ] **Storage**: re-rodar o bloco `01_schema.sql:632-684` (bucket `assets` + 4 policies —
-      re-run seguro, `on conflict` + `drop policy if exists`). Sem isso upload de imagem
-      continua quebrado.
-- [ ] Se faltar `trial_ends_at` → rodar `04_trial_assinatura.sql`
-      (**antes** de qualquer re-run de view; ela dá os 7 dias de trial e recria o trigger).
-- [ ] Se faltar `print_settings` → rodar `10_impressao.sql`.
-- [ ] Se não houver job `s9-mesa-ociosa` → habilitar extensão `pg_cron`
-      (Database → Extensions) **e** rodar `13_pg_cron.sql` (o `DO` do 12 só agenda com a extensão ativa).
-- [ ] Promover o super admin (SQL comentado no rodapé de `01_schema.sql:687-692`).
-- [ ] Se `bills`/`payment_transactions` fora da publicação → rodar a parte 8 da
-      `14_pagamentos_checkout.sql` (bloco tolerante a erro).
-- [ ] **Atualizar `PUBLICACAO.md`**: o checklist `§4` marca `01/03/05/07/08/09/11/12/14` como
-      pendentes mas elas já rodaram; os pendentes reais são **01-storage, 04, 10, 13**.
+- [x] **Storage**: aplicado em 2026-10-07 via `supabase/fix_storage_assets.sql` (bucket `assets`
+      confirmado público, 5 MB). ⚠️ Nunca re-rodar o `01` inteiro: ele recriaria
+      `private.handle_new_user()` na versão base, revertendo as melhorias do `02`/`04`.
+- [x] `trial_ends_at` presente → `04_trial_assinatura.sql` **já aplicada**.
+- [x] `print_settings` presente → `10_impressao.sql` **já aplicada**.
+- [x] Job `s9-mesa-ociosa` agendado de minuto em minuto → `pg_cron` ativo e `13` **aplicada**.
+- [x] Super admin promovido (1 conta: `bruno2004antoniotg@gmail.com`).
+- [x] `bills`, `payment_transactions` **e** `subscription_payments` na publicação
+      `supabase_realtime` — nada faltando.
+- [x] **`PUBLICACAO.md` §4 atualizado** com o estado real (nada de SQL pendente).
 
 ### Verificação
 
@@ -150,20 +150,16 @@ select jobname from cron.job where jobname = 's9-mesa-ociosa';            -- 1 l
 
 ## Fase 1 — Git + CI
 
-- [ ] `git init` + primeiro commit (mensagem no padrão do repo, ex.: `chore: repo inicial`).
-- [ ] `.gitignore`: já cobre `.env*` (exceto `.env.example`) e `dist/`; **adicionar**
-      `supabase/.temp/` (hoje `linked-project.json` entraria no repo).
-- [ ] `.github/workflows/ci.yml`:
-  - `pnpm install --frozen-lockfile` (toolchain de `.mise.toml`)
-  - `npx tsc --noEmit`
-  - `npx oxfmt --check src vite.config.ts index.html`
-  - `pnpm build`
+- [x] `git init` + primeiro commit (`f272f43`, 2026-10-07) — 107 arquivos, `.env` fora.
+- [x] `.gitignore` ganhou `supabase/.temp/` (o `linked-project.json` fica local).
+- [x] `.github/workflows/ci.yml` criado (2026-10-07): `pnpm typecheck` +
+      `oxfmt --check` + `pnpm build` (toolchain de `.mise.toml`: node 22 + pnpm 10.34.3).
 - [ ] (opcional) branch protection exigindo o job verde.
 
 ### Verificação
 
-- [ ] Push para uma branch abre o workflow **verde**.
-- [ ] `git status` limpo; `git ls-files .env` → vazio.
+- [ ] Push para uma branch abre o workflow **verde** (depende do repositório no GitHub).
+- [x] `git status` limpo; `git ls-files .env` → vazio.
 
 ---
 
