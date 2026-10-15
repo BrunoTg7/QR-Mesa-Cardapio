@@ -1299,53 +1299,65 @@ function Auth({ go, mode, authApi }: { go: Props["go"]; mode: AuthMode; authApi:
 const legal = {
   "/termos": {
     title: "Termos de Uso",
-    subtitle: "Entenda as condições gerais para utilizar a plataforma QR Mesa Cardápio.",
+    subtitle: "Condições gerais para utilizar a plataforma QR Mesa Cardápio.",
     sections: [
       {
         title: "1. Sobre o serviço",
-        text: "O QR Mesa Cardápio oferece uma plataforma de cardápio digital, pedidos por QR Code e gestão de mesas para estabelecimentos. O restaurante é responsável pelos produtos, preços, atendimento e pedidos realizados no local.",
+        text: "O QR Mesa Cardápio é uma plataforma de cardápio digital, pedidos por QR Code e gestão de mesas para estabelecimentos. O restaurante é responsável pelos produtos, preços, disponibilidade dos itens, atendimento e pela execução dos pedidos realizados no local. A plataforma apenas organiza e transmite essas informações.",
       },
       {
         title: "2. Cadastro e acesso",
-        text: "O estabelecimento deve manter informações atualizadas e proteger os acessos de sua equipe. Cada usuário deve receber apenas as permissões necessárias à sua função.",
+        text: "O estabelecimento deve informar dados corretos e manter os acessos de sua equipe protegidos. Cada usuário recebe apenas as permissões da sua função (dono, gerente, cozinha ou caixa), e o responsável pelo cadastro responde pela guarda das credenciais de sua equipe.",
       },
       {
-        title: "3. Planos e pagamentos",
-        text: "Os planos Básico e Profissional são apresentados na página de preços. Condições de cobrança, período de teste, alterações e cancelamento devem ser formalizados no contrato definitivo antes do lançamento comercial.",
+        title: "3. Planos, teste e pagamento",
+        text: "O plano escolhido no cadastro tem período de teste de 7 dias, sem cartão. A partir daí, a assinatura é cobrada mensalmente pelo Mercado Pago: o pagamento é processado pelo próprio gateway e a plataforma não armazena dados de cartão. O cancelamento encerra as cobranças futuras e mantém o acesso até o fim do período já pago.",
       },
       {
         title: "4. Disponibilidade e suporte",
-        text: "A plataforma busca oferecer um serviço confiável. Eventuais compromissos de disponibilidade, suporte e compensação devem constar no contrato de serviço definitivo.",
+        text: "A plataforma é oferecida com esforço de disponibilidade contínua, mas depende de serviços de terceiros (hospedagem, banco de dados e gateway de pagamento). Manutenções programadas serão comunicadas com antecedência quando possível. Compromissos formais de disponibilidade e suporte constam do contrato de prestação de serviço.",
       },
       {
         title: "5. Cancelamento e responsabilidades",
-        text: "O restaurante pode solicitar o cancelamento de acordo com as condições contratadas. A plataforma não é responsável pelo preparo dos alimentos, recebimento presencial ou obrigações fiscais do estabelecimento.",
+        text: "O estabelecimento pode solicitar o cancelamento a qualquer momento, conforme as condições contratadas. A plataforma não se responsabiliza pelo preparo dos alimentos, pelo recebimento presencial, pela entrega, por eventual erro de preço cadastrado pelo estabelecimento ou por obrigações fiscais deste.",
+      },
+      {
+        title: "6. Conteúdo do estabelecimento",
+        text: "Textos, fotos, preços e descrições do cardápio são de responsabilidade do restaurante. É vedado cadastrar conteúdo ilegal, ofensivo ou que viole direitos de terceiros. A plataforma pode remover conteúdo que viole estes termos.",
       },
     ],
   },
   "/privacidade": {
     title: "Política de Privacidade",
-    subtitle: "Transparência sobre as informações utilizadas na experiência digital.",
+    subtitle: "Como os dados são tratados em conformidade com a Lei nº 13.709/2018 (LGPD).",
     sections: [
       {
-        title: "1. Dados utilizados",
-        text: "A experiência do cliente solicita apenas o nome informado para identificar pedidos da mesa. O protótipo também apresenta dados demonstrativos de pedidos e produtos.",
+        title: "1. Controlador dos dados",
+        text: "Para os dados dos clientes finais (pessoas que escaneiam o QR e fazem pedidos), o controlador é o próprio restaurante, que opera o estabelecimento e responde pelo atendimento. A QR Mesa Cardápio atua como operadora, tratando esses dados exclusivamente conforme as instruções do restaurante. Para os dados dos usuários do painel (dono e equipe), a plataforma é controladora.",
       },
       {
-        title: "2. Finalidades",
-        text: "As informações são utilizadas para organizar a comanda, exibir o andamento dos pedidos e ajudar o estabelecimento a prestar o atendimento solicitado.",
+        title: "2. Dados tratados",
+        text: "No cardápio do cliente, coletamos apenas o nome (e, quando informado, o telefone) para identificar o pedido na comanda. A localização GPS é solicitada apenas se o restaurante ativar a régua de segurança, é usada unicamente para confirmar que o pedido veio do local, e não é guardada com precisão — apenas o registro de que foi ou não verificada. No painel, tratamos e-mail, nome, função e registro de acesso da equipe do restaurante.",
       },
       {
-        title: "3. Armazenamento neste protótipo",
-        text: "Esta demonstração guarda informações no armazenamento local do navegador e sincroniza abas do mesmo dispositivo. Não há banco de dados remoto nem autenticação de produção conectados.",
+        title: "3. Finalidades e base legal",
+        text: "Os dados são usados para identificar e preparar o pedido, exibir o andamento da comanda, garantir a segurança antifraude, processar a assinatura e prestar o serviço contratado. A base legal é a execução do contrato e o legítimo interesse na operação do atendimento. Não usamos os dados do cliente final para publicidade própria.",
       },
       {
-        title: "4. Compartilhamento e segurança",
-        text: "Uma implementação de produção deve definir regras de acesso por função, prazos de retenção, medidas de segurança e operadores de dados conforme a LGPD.",
+        title: "4. Compartilhamento e operadores",
+        text: "Compartilhamos dados apenas com os operadores necessários à operação: o Supabase (hospedagem de dados e autenticação) e o Mercado Pago (processamento de pagamentos da assinatura), cada um sob suas próprias políticas de privacidade. Não vendemos nem cedemos dados a terceiros para fins de marketing.",
       },
       {
-        title: "5. Direitos do titular",
-        text: "A política definitiva deverá informar o canal de contato do controlador, os direitos de acesso, correção e eliminação, e o procedimento para solicitações relacionadas aos dados pessoais.",
+        title: "5. Segurança e retenção",
+        text: "Os dados são protegidos por controle de acesso por função, isolamento por estabelecimento e transporte criptografado. As sessões das mesas expiram automaticamente após período de inatividade. Pedidos e registros de pagamento são mantidos enquanto exigido pela operação e pela obrigação fiscal; dados de clientes finais podem ser eliminados a pedido do restaurante que os coletou.",
+      },
+      {
+        title: "6. Direitos do titular (LGPD)",
+        text: "Nos termos da LGPD, o titular pode solicitar confirmação de tratamento, acesso, correção, portabilidade, anonimização ou eliminação dos seus dados, além de revogar o consentimento quando aplicável. Para dados de pedidos, a solicitação deve ser feita ao restaurante (controlador). Para dados da conta de painel, fale com a plataforma pelo canal de suporte informado no contrato.",
+      },
+      {
+        title: "7. Cardápio de demonstração e cookies",
+        text: "O cardápio de demonstração (casa-do-patio) usa conteúdo fixo de exemplo, não coleta nenhum dado pessoal e não envia pedidos a nenhum banco. A plataforma usa apenas o armazenamento local e a sessão do próprio navegador para manter o login e as preferências. Não usamos cookies de publicidade nem rastreamento de terceiros.",
       },
     ],
   },

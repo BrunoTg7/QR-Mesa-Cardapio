@@ -274,17 +274,19 @@ webhook, não manualmente. Nenhum campo de cartão toca o nosso backend (D8 mant
       Testes: `subscription.test.ts` (matriz de estados + planos + trial), `schedule.test.ts`
       (janelas, meia-noite cruzada, lixo do jsonb), `SubscriptionGate.test.tsx` (gate D16).
       Scripts `pnpm test`/`pnpm test:watch`; CI roda `typecheck` → `test` → `format` → `build`.
-- [ ] **LGPD**:
-  - textos jurídicos reais em `/termos` e `/privacidade` (`src/PublicSite.tsx`) — hoje são demo
-  - política de cookies: o app usa só `localStorage`/`sessionStorage` de terceiros = nenhum
-  - canal de contato/exclusão de dados (nome/telefone do cliente da comanda)
-  - dado de sessão da mesa já expira (S9) — documentar
+- [x] **LGPD** — **implementado em 2026-10-15**: `/termos` e `/privacidade`
+      (`src/PublicSite.tsx`) reescritos para o sistema real — papel do controlador
+      (restaurante) x operador (plataforma), dados coletados (nome/telefone do pedido,
+      GPS só como verificação booleana), base legal, operadores (Supabase/Mercado Pago),
+      retenção, direitos do titular, cookies e nota de que o demo `casa-do-patio` não
+      coleta nada. ⚠️ Revisão jurídica recomendada antes do lançamento comercial.
 - [ ] (opcional) Dependabot + Sentry.
 
 ### Verificação
 
 - [x] CI roda `typecheck` + `test` + `format` + `build` (workflow pronto; verde depende do push).
-- [ ] Textos publicados no ar e linkados no rodapé.
+- [x] Textos reescritos e linkados no rodapé da landing (`/termos`, `/privacidade`).
+- [ ] Revisão jurídica dos textos antes da cobrança comercial começar.
 
 ---
 
