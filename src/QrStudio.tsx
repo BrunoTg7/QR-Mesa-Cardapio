@@ -29,7 +29,7 @@ import {
 } from "./lib/qrExport";
 import type { QrStyle, QrDots, QrFrame, QrDisplayFormat, QrPrintSheet, Table } from "./data";
 import { defaultQrStyle, normalizeQrStyle } from "./data";
-import { DEMO_SLUG, menuUrl } from "./lib/routes";
+import { DEMO_SLUG, menuUrl, tableQrSecretPath } from "./lib/routes";
 
 const DISPLAY_OPTIONS: {
   value: QrDisplayFormat;
@@ -214,8 +214,15 @@ export default function QrStudio({
   const genericSlug = qrPrefix.match(/^\/([^/]+)\/mesa\//)?.[1] ?? "";
   const genericValue = genericSlug ? menuUrl(genericSlug) : menuUrl(DEMO_SLUG);
 
+  // S11: URL do QR de cada mesa, com o segredo embutido (`?chave=`). É o que
+  // impede um atacante remoto de abrir a mesa — só quem escaneou tem a chave.
+  const qrSlug = qrPrefix.match(/^\/([^/]+)\/mesa\//)?.[1] ?? DEMO_SLUG;
+  const tableValue = (table: Table) =>
+    `${window.location.origin}${tableQrSecretPath(qrSlug, table.id, table.secret)}`;
+
   // Exportação individual da mesa com suporte a renderização nativa 300 DPI
-  const handleExportTablePng = async (tableId: number) => {
+  const handleExportTablePng = async (table: Table) => {
+    const tableId = table.id;
     const containerId = `qr-card-table-${tableId}`;
     setExportingId(`${containerId}-png`);
     try {
@@ -224,13 +231,13 @@ export default function QrStudio({
       const exportData = {
         restaurantName,
         tableNumber: tableId,
-        value: `${window.location.origin}${qrPrefix}${tableId}`,
+        value: tableValue(table),
         style,
         logoSrc: logoUrl,
         titleCallout: calloutText,
         instruction: "Aponte a câmera do celular para pedir",
         wifiInfo: wifiText,
-        url: `${window.location.origin}${qrPrefix}${tableId}`,
+        url: tableValue(table),
         displayFormat: currentFormat,
       };
       await exportCardPng(cardEl, `qr-mesa-${String(tableId).padStart(2, "0")}.png`, exportData);
@@ -246,7 +253,8 @@ export default function QrStudio({
     }
   };
 
-  const handleExportTablePdf = async (tableId: number) => {
+  const handleExportTablePdf = async (table: Table) => {
+    const tableId = table.id;
     const containerId = `qr-card-table-${tableId}`;
     setExportingId(`${containerId}-pdf`);
     try {
@@ -255,13 +263,13 @@ export default function QrStudio({
       const exportData = {
         restaurantName,
         tableNumber: tableId,
-        value: `${window.location.origin}${qrPrefix}${tableId}`,
+        value: tableValue(table),
         style,
         logoSrc: logoUrl,
         titleCallout: calloutText,
         instruction: "Aponte a câmera do celular para pedir",
         wifiInfo: wifiText,
-        url: `${window.location.origin}${qrPrefix}${tableId}`,
+        url: tableValue(table),
         displayFormat: currentFormat,
       };
       await exportCardPdf(
@@ -823,20 +831,20 @@ export default function QrStudio({
                       <Placemat
                         cardId={tableCardId}
                         style={style}
-                        value={`${window.location.origin}${qrPrefix}${table.id}`}
+                        value={tableValue(table)}
                         width={280}
                         logoSrc={logoUrl}
                         restaurantName={restaurantName}
                         tableNumber={table.id}
                         titleCallout={calloutText}
                         wifiInfo={wifiText}
-                        url={`${window.location.origin}${qrPrefix}${table.id}`}
+                        url={tableValue(table)}
                       >
                         {/* BARRA DE AÇÕES INTEGRADA AO CARD DA MESA */}
                         <div className="w-full mt-2.5 bg-white p-1.5 rounded-xl border border-[#e5e8e2] shadow-xs flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleExportTablePng(table.id)}
+                            onClick={() => handleExportTablePng(table)}
                             disabled={!!exportingId}
                             className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
                             title="Baixar imagem em 300 DPI"
@@ -850,7 +858,7 @@ export default function QrStudio({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleExportTablePdf(table.id)}
+                            onClick={() => handleExportTablePdf(table)}
                             disabled={!!exportingId}
                             className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
                             title={`Baixar PDF nas dimensões (${formatInfo.widthMm} × ${formatInfo.heightMm} mm)`}
@@ -960,13 +968,13 @@ export default function QrStudio({
                 <div key={table.id} className="qr-print-cell">
                   <PrintCard
                     style={style}
-                    value={`${window.location.origin}${qrPrefix}${table.id}`}
+                    value={tableValue(table)}
                     logoSrc={logoUrl}
                     restaurantName={restaurantName}
                     tableNumber={table.id}
                     titleCallout={calloutText}
                     wifiInfo={wifiText}
-                    url={`${window.location.origin}${qrPrefix}${table.id}`}
+                    url={tableValue(table)}
                   />
                 </div>
               ))}

@@ -963,6 +963,8 @@ export default function App() {
   const publicRoute = parsePublicRoute(path);
   const mesaRoute = publicRoute && publicRoute.mode !== "menu" ? publicRoute : null;
   const routeTable = mesaRoute?.mode === "order" ? mesaRoute.table : null;
+  // S11: segredo da mesa vindo do QR (`?chave=`). Só a rota de pedido tem chave.
+  const routeSecret = mesaRoute?.mode === "order" ? mesaRoute.secret : null;
   const isDemoQrVisit = mesaPath || legacyQr || mesaRoute?.slug === DEMO_SLUG;
   const demoTable = routeTable ?? Number(tableRoute?.[1] ?? (legacyQr ? params.get("table") : NaN));
   const routeSlug = mesaRoute?.slug ?? null;
@@ -1410,9 +1412,12 @@ export default function App() {
             if (!publicTable.id) return { ok: false, unavailable: true };
             // S9: sem `pin` o servidor gera. Mandar `''` fazia o SQL ver um
             // valor vazio no `coalesce` e o QR recebia `invalid_pin`.
+            // S11: mandamos o segredo da mesa (do `?chave=` do QR) pra RPC exigir
+            // — é o que impede um atacante remoto de abrir mesa alheia.
             const result = await openTableSession({
               slug: realSlug!,
               tableNumber: publicTable.id,
+              qrSecret: routeSecret ?? publicTable.secret ?? null,
             });
             if (result.unavailable) return { ok: false, unavailable: true };
             if (result.ok && result.pin) {

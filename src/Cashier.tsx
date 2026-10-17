@@ -29,6 +29,7 @@ import {
 } from "./lib/qrExport";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
+import { tableQrSecretPath } from "./lib/routes";
 import {
   DEFAULT_PAYMENT_CONFIG,
   money,
@@ -426,6 +427,13 @@ export default function Cashier({
   }, [method, step]);
   const tableOrders = orders.filter((order) => order.table === selectedTable);
   const drawerTable = tables.find((item) => item.id === selectedTable) ?? null;
+  // S11: URL do QR de uma mesa, com o segredo embutido (`?chave=`) quando a
+  // tabela tem `secret` (banco com a migração 16). O slug sai do `qrPrefix`.
+  const qrSlug = qrPrefix.match(/^\/([^/]+)\/mesa\//)?.[1] ?? "";
+  const tableQrValue = (tableId: number) => {
+    const row = tables.find((item) => item.id === tableId) ?? null;
+    return `${window.location.origin}${tableQrSecretPath(qrSlug, tableId, row?.secret)}`;
+  };
   const people = [...new Set(tableOrders.map((order) => order.name))];
   // Abre/reusa a mesa: zera todo o estado do fluxo (fechar o drawer também
   // passa por aqui — selectedTable vira null).
@@ -879,7 +887,7 @@ export default function Cashier({
               <div className="shrink-0 rounded-lg p-1" style={{ background: style.bg }}>
                 <QrStyled
                   size={76}
-                  value={`${window.location.origin}${qrPrefix}${item.id}`}
+                  value={tableQrValue(item.id)}
                   style={style}
                   logoSrc={style.logo ? logoUrl : null}
                 />
@@ -1024,12 +1032,12 @@ export default function Cashier({
               <div className="qr-print-cell">
                 <PrintCard
                   style={style}
-                  value={`${window.location.origin}${qrPrefix}${printTable}`}
+                  value={tableQrValue(printTable)}
                   logoSrc={style.logo ? logoUrl : null}
                   restaurantName={restaurantName}
                   tableNumber={printTable}
                   titleCallout="Aponte a câmera para ver o cardápio e fazer seu pedido."
-                  url={`${window.location.origin}${qrPrefix}${printTable}`}
+                  url={tableQrValue(printTable)}
                 />
               </div>
             </div>

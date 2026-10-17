@@ -35,22 +35,26 @@ export function isReservedSlug(slug: string): boolean {
 }
 
 export type PublicRoute =
-  | { slug: string; mode: "menu"; table: null }
-  | { slug: string; mode: "mesaList"; table: null }
-  | { slug: string; mode: "order"; table: number };
+  | { slug: string; mode: "menu"; table: null; secret: null }
+  | { slug: string; mode: "mesaList"; table: null; secret: null }
+  | { slug: string; mode: "order"; table: number; secret: string | null };
 
 const ROUTE_RE = /^\/([A-Za-z0-9-]+)(\/.*)?$/;
 
-export function parsePublicRoute(path: string): PublicRoute | null {
-  const match = canonicalPath(path).match(ROUTE_RE);
+export function parsePublicRoute(fullPath: string): PublicRoute | null {
+  // S11: o QR impresso carrega `?chave=<segredo>` na rota de mesa. Separava-
+  // mos a query antes de casar o caminho, pra depois devolver o segredo junto.
+  const [rawPath, rawQuery = ""] = fullPath.split("?", 2);
+  const secret = new URLSearchParams(rawQuery).get("chave")?.trim() || null;
+  const match = canonicalPath(rawPath).match(ROUTE_RE);
   if (!match) return null;
   const slug = match[1].toLowerCase();
   if (RESERVED_SLUGS.has(slug)) return null;
   const suffix = match[2] ?? "";
-  if (suffix === "") return { slug, mode: "menu", table: null };
-  if (suffix === "/mesa") return { slug, mode: "mesaList", table: null };
+  if (suffix === "") return { slug, mode: "menu", table: null, secret: null };
+  if (suffix === "/mesa") return { slug, mode: "mesaList", table: null, secret: null };
   const order = suffix.match(/^\/mesa\/(\d+)$/);
-  if (order) return { slug, mode: "order", table: Number(order[1]) };
+  if (order) return { slug, mode: "order", table: Number(order[1]), secret };
   return null;
 }
 
@@ -64,6 +68,14 @@ export function tableListPath(slug: string): string {
 
 export function tableQrPath(slug: string, table: number): string {
   return `/${slug}/mesa/${table}`;
+}
+
+// S11: URL do QR com o segredo da mesa embutido (`?chave=`). É o endereço que
+// vai impresso no salão — só quem escaneou consegue abrir a mesa (a RPC de
+// `open` exige esta chave). Sem segredo (banco antigo), cai no formato simples.
+export function tableQrSecretPath(slug: string, table: number, secret?: string | null): string {
+  const base = tableQrPath(slug, table);
+  return secret ? `${base}?chave=${encodeURIComponent(secret)}` : base;
 }
 
 export function tableQrPrefix(slug: string): string {

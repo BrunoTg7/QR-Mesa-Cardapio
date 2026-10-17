@@ -251,6 +251,16 @@ declare
   v_item_id uuid;
   v_elem jsonb;
   v_extra jsonb;
+  -- Revisão (S11): preço/nome SEMPRE vêm do catálogo, nunca do payload do
+  -- cliente. Guardamos aqui o que o banco autorizou para cada item.
+  v_product_id uuid;
+  v_extra_id uuid;
+  v_unit_price numeric;
+  v_product_name text;
+  v_extra_price numeric;
+  v_extra_name text;
+  v_qty int;
+  v_catalog_total numeric := 0;
 begin
   select restaurant_id, active into v_restaurant, v_active
     from public.restaurant_tables where id = p_table_id;
@@ -272,14 +282,76 @@ begin
     end if;
   end if;
 
-  -- 3. total do pedido (soma vinda do front) e soma da mesa em 10 minutos.
-  select coalesce(sum(
-           coalesce((item ->> 'unit_price')::numeric, 0)
-           * coalesce((item ->> 'quantity')::int, 0)
-         ), 0)
-    into v_total
-    from jsonb_array_elements(p_items) as item;
+  -- 3. VALIDAÇÃO DE CATÁLOGO (S11): o total e o valor de cada item vêm do
+  --    banco, nunca do payload. Antes o `p_items` trazia `unit_price`/`price`
+  --    livres, então um pedido malicioso pagava R$ 0,01 num produto de R$ 120
+  --    (e ainda burlava a régua de valor alto, que somava o mesmo número
+  --    falsificado). Agora: produto precisa existir, pertencer a este
+  --    restaurante e estar disponível; extras idem. Quantity é travada em
+  --    1..99 pra não inflar total nem estoque.
+  for v_elem in select * from jsonb_array_elements(p_items)
+  loop
+    v_product_id := nullif(v_elem ->> 'product_id', '')::uuid;
+    v_qty := coalesce((v_elem ->> 'quantity')::int, 0);
+    if v_qty < 1 or v_qty > 99 then
+      return jsonb_build_object('ok', false, 'error', 'invalid_item');
+    end if;
 
+    if v_product_id is null then
+      -- Item avulso (sem produto no catálogo): só a equipe logada pode
+      -- criar; cliente do QR não "inventa" item com preço livre.
+      if not v_member then
+        return jsonb_build_object('ok', false, 'error', 'invalid_item');
+      end if;
+      v_unit_price := coalesce((v_elem ->> 'unit_price')::numeric, 0);
+      v_product_name := left(coalesce(v_elem ->> 'name', 'Item'), 200);
+    else
+      select name, price into v_product_name, v_unit_price
+        from public.products
+       where id = v_product_id
+         and restaurant_id = v_restaurant
+         and available;
+      if not found then
+        return jsonb_build_object('ok', false, 'error', 'invalid_item');
+      end if;
+      v_product_name := left(coalesce(v_product_name, 'Item'), 200);
+    end if;
+
+    -- Extras: se vierem, precisam existir/pertencer/estar disponíveis.
+    for v_extra in
+      select * from jsonb_array_elements(
+        case when jsonb_typeof(v_elem -> 'extras') = 'array'
+             then (v_elem -> 'extras') else '[]'::jsonb end)
+    loop
+      v_extra_id := nullif(v_extra ->> 'extra_id', '')::uuid;
+      if v_extra_id is null then
+        if not v_member then
+          return jsonb_build_object('ok', false, 'error', 'invalid_item');
+        end if;
+        v_extra_price := 0;                 -- avulso da equipe não compõe o total
+      else
+        select name, price into v_extra_name, v_extra_price
+          from public.product_extras
+         where id = v_extra_id
+           and restaurant_id = v_restaurant
+           and available;
+        if not found then
+          return jsonb_build_object('ok', false, 'error', 'invalid_item');
+        end if;
+        -- Extra é cobrado à parte (product_extras.price not null) — entra no
+        -- total que alimenta a régua de valor alto, senão dava pra passar do
+        -- limite só de extras.
+        v_catalog_total := v_catalog_total + (v_extra_price * v_qty);
+      end if;
+    end loop;
+
+    v_catalog_total := v_catalog_total + (v_unit_price * v_qty);
+  end loop;
+
+  -- Total autorizado pelo catálogo (alimenta a régua de valor alto adiante).
+  v_total := v_catalog_total;
+
+  -- Soma da mesa em 10 minutos (já vem de order_items gravados = preço real).
   select coalesce(sum(coalesce(oi.unit_price, 0) * coalesce(oi.quantity, 0)), 0)
     into v_recent
     from public.orders o
@@ -326,15 +398,29 @@ begin
 
     for v_elem in select value from jsonb_array_elements(p_items) loop
       v_item_id := gen_random_uuid();
+      v_product_id := nullif(v_elem ->> 'product_id', '')::uuid;
+      v_qty := greatest(coalesce((v_elem ->> 'quantity')::int, 1), 1);
+
+      -- Preço/nome gravados são os do catálogo (S11) — mesmo que o cliente
+      -- mandasse outro valor, o que entra na conta e no KDS é o real.
+      if v_product_id is null then
+        v_product_name := left(coalesce(v_elem ->> 'name', 'Item'), 200);
+        v_unit_price := coalesce((v_elem ->> 'unit_price')::numeric, 0);
+      else
+        select name, price into v_product_name, v_unit_price
+          from public.products
+         where id = v_product_id and restaurant_id = v_restaurant and available;
+      end if;
+
       insert into public.order_items (
         id, order_id, product_id, name, unit_price, quantity, note, doneness
       ) values (
         v_item_id,
         v_order_id,
-        nullif(v_elem ->> 'product_id', '')::uuid,
-        coalesce(nullif(v_elem ->> 'name', ''), 'Item'),
-        coalesce((v_elem ->> 'unit_price')::numeric, 0),
-        greatest(coalesce((v_elem ->> 'quantity')::int, 1), 1),
+        v_product_id,
+        coalesce(v_product_name, 'Item'),
+        coalesce(v_unit_price, 0),
+        v_qty,
         coalesce(v_elem ->> 'note', ''),
         nullif(v_elem ->> 'doneness', '')
       );
@@ -343,12 +429,22 @@ begin
         case when jsonb_typeof(v_elem -> 'extras') = 'array'
              then (v_elem -> 'extras') else '[]'::jsonb end
       ) loop
+        v_extra_id := nullif(v_extra ->> 'extra_id', '')::uuid;
+        if v_extra_id is null then
+          v_extra_name := left(coalesce(v_extra ->> 'name', 'Extra'), 200);
+          v_extra_price := coalesce((v_extra ->> 'price')::numeric, 0);
+        else
+          select name, price into v_extra_name, v_extra_price
+            from public.product_extras
+           where id = v_extra_id and restaurant_id = v_restaurant and available;
+        end if;
+
         insert into public.order_item_extras (order_item_id, extra_id, name, price)
         values (
           v_item_id,
-          nullif(v_extra ->> 'extra_id', '')::uuid,
-          coalesce(nullif(v_extra ->> 'name', ''), 'Extra'),
-          coalesce((v_extra ->> 'price')::numeric, 0)
+          v_extra_id,
+          coalesce(v_extra_name, 'Extra'),
+          coalesce(v_extra_price, 0)
         )
         on conflict (order_item_id, name) do nothing;
       end loop;

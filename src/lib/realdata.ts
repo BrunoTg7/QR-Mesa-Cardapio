@@ -294,6 +294,10 @@ export async function fetchSuggestions(restaurantId: string): Promise<ProductSug
 // publicação é migração primeiro, front depois).
 const TABLE_FIELDS = "id, number, seats, location, active";
 const TABLE_SESSION_FIELDS = `${TABLE_FIELDS}, session_active, session_opened_by, session_opened_at, session_expires_at, session_close_reason`;
+// S11: `qr_secret` só existe depois da migração 16. Se o banco ainda não tem,
+// o `run` abaixo cai no erro e a leitura recai para os campos antigos — o QR
+// sai sem a chave e o `open` entra no modo legado (fail-open, como o gate).
+const TABLE_QR_FIELDS = `${TABLE_SESSION_FIELDS}, qr_secret`;
 
 export async function fetchTables(restaurantId: string): Promise<Table[]> {
   const client = supabase;
@@ -304,7 +308,8 @@ export async function fetchTables(restaurantId: string): Promise<Table[]> {
       .select(fields)
       .eq("restaurant_id", restaurantId)
       .order("number");
-  let { data, error } = await run(TABLE_SESSION_FIELDS);
+  let { data, error } = await run(TABLE_QR_FIELDS);
+  if (error) ({ data, error } = await run(TABLE_SESSION_FIELDS));
   if (error) ({ data } = await run(TABLE_FIELDS));
   return ((data ?? []) as unknown as TableRow[]).map((row) => ({
     uid: row.id,
@@ -313,6 +318,7 @@ export async function fetchTables(restaurantId: string): Promise<Table[]> {
     location: row.location,
     active: row.active,
     session: row.session_active === undefined ? null : sessionOf(row),
+    secret: row.qr_secret ?? null,
   }));
 }
 
@@ -327,6 +333,7 @@ type TableRow = {
   session_opened_at?: string | null;
   session_expires_at?: string | null;
   session_close_reason?: string | null;
+  qr_secret?: string | null;
 };
 
 function sessionOf(row: TableRow): TableSession {
@@ -536,6 +543,9 @@ export async function openTableSession(input: {
   // fazia) fazia o `coalesce(p_pin, ...)` do SQL ver um valor vazio e o QR
   // recebia `invalid_pin` - bug 1 do spec S9.
   pin?: string;
+  // S11: segredo da mesa vindo do QR (`?chave=`). Com a migração 16 no banco,
+  // a RPC exige esta chave para abrir mesa de cliente (fecha o furo de PIN).
+  qrSecret?: string | null;
 }): Promise<SessionResult> {
   if (!supabase) return { ok: false, unavailable: true };
   const { data, error } = await privateRpc<{ ok?: boolean; error?: string; pin?: string }>(
@@ -544,6 +554,7 @@ export async function openTableSession(input: {
       p_slug: input.slug,
       p_table_number: input.tableNumber,
       p_pin: input.pin || null,
+      p_qr_key: input.qrSecret || null,
     },
   );
   if (error)

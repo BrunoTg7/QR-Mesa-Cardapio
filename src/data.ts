@@ -95,6 +95,11 @@ export type Table = {
   // `restaurant_tables`). `null`/ausente = banco sem a migração 11, e aí o
   // gate de PIN fica desligado (fail-open do spec).
   session?: TableSession | null;
+  // S11: segredo por mesa embutido no QR (`?chave=`). Só quem escaneou o
+  // QR impresso consegue abrir a mesa — fecha o furo de um atacante remoto
+  // enumerando mesas via `fetchTables`. Ausente = banco sem a migração 16
+  // (aí o `open` cai no modo legado, sem chave).
+  secret?: string | null;
 };
 export const initialTables: Table[] = Array.from({ length: 15 }, (_, index) => ({
   id: index + 1,
