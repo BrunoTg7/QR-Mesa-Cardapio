@@ -28,7 +28,8 @@ otimização de latência, não fonte da verdade única.
 
 **Entra:** edge function `plans-verify`; helper `verifySubscription()` no front com
 throttle de 60s; ligação nos 3 pontos de dor (gate, retorno do checkout, Settings);
-estado dinâmico no banner de retorno; testes do throttle/mensagens/gate.
+estado dinâmico no banner de retorno; testes do throttle/mensagens/gate;
+**exceção de localhost no `backUrl`** do `plans-checkout` (seção 7).
 
 **Não entra:** job de fundo (pg_cron/pg_net — descartado: assíncrono, intestável sem
 Docker, exatamente o motivo do descarte do pgTAP); migração nova; segredo novo;
@@ -173,8 +174,32 @@ estado autoritativo do MP, ou não faz nada (fail-safe igual ao webhook).
 2. **Commit 2**: este spec.
 3. **Commit 3**: implementação (função + front + testes).
 4. **Deploy**: `supabase functions deploy plans-verify` (verify-jwt **mantido**) — linha
-   nova no `PUBLICACAO.md` junto das demais. A migração `16_qr_segredo_mesa.sql` segue
+   nova no `PUBLICACAO.md` junto das demais; **re-deploy** de `plans-checkout` (mudou o
+   `backUrl`, verify-jwt mantido). A migração `16_qr_segredo_mesa.sql` segue
    sendo aplicada manualmente pelo usuário no SQL Editor (fora do escopo deste spec).
 
 Sem migração nova, sem segredo novo (`private.platform_secrets` já existe e já é lida
 pelo checkout).
+
+## 7. Exceção de localhost no `backUrl` (adição aprovada em 2026-10-17)
+
+**Problema:** o `plans-checkout` valida o retorno com
+`/^https:\/\/[^\s]+\/planos(\?|$)/`. Comprando a partir de `http://localhost:8443`
+(dev server do Vite) o `backUrl` vem `http://…` → a função responde **400 antes de
+criar a preapproval** — o checkout nunca abre em dev, mesmo com deploy e token certos.
+
+**Mudança:** aceitar também `http://localhost:<porta>/planos` (qualquer porta) além do
+`https://` atual. Tudo fora desses dois formatos continua recusado — não é abertura
+genérica para `http://` de domínios arbitrários (o back_url continua sendo a única
+origem do nosso próprio painel/landing).
+
+- Arquivo: `supabase/functions/plans-checkout/index.ts` (regex do `handleStart`).
+- Teste: validação da regex extraída para função pura testável, cobrindo `https` ok,
+  `http://localhost:8443` ok, `http://example.com` rejeitado, URL de outra rota
+  rejeitada.
+- **Ressalva registrada:** em conta de produção o Mercado Pago pode se recusar a
+  redirecionar para `http://`; nesse caso a compra em dev é testável até o pagamento e
+  o retorno só em produção. Descobrir no teste empírico com o token de teste do MP.
+
+Essa mudança é pré-requisito do teste ponta-a-ponta em dev, mas **independente** da
+reconciliação — vai em commit separado (commit 4), depois da implementação principal.
