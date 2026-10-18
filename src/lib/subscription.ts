@@ -103,3 +103,74 @@ export function tableLimit(plan: string): number | null {
 export function tableLimitMessage(limit: number): string {
   return `Seu plano permite até ${limit} mesas ativas. Desative uma mesa para ativar outra.`;
 }
+
+// ---------------------------------------------------------------
+// Reconciliação do Mercado Pago (spec 2026-10-17): o webhook deixa de
+// ser a única fonte — o painel/landing podem consultar o MP sob demanda.
+// Tudo aqui é puro (sem rede, sem storage): a janela de 60s protege a
+// cota da API do MP contra cliques repetidos, e as mensagens são o
+// contrato literal da §4 da spec.
+// ---------------------------------------------------------------
+
+export type VerifyOutcome =
+  | "ativo"
+  | "pendente"
+  | "rejeitado"
+  | "sem-cobranca"
+  | "throttled"
+  | "erro";
+
+export const VERIFY_WINDOW_MS = 60_000;
+
+/**
+ * Pode consultar o MP de novo? `lastAt` nulo = sem histórico; NaN =
+ * storage corrompido (travar o usuário aqui seria pior que perder 1 GET).
+ * Relógio para trás (lastAt > now) bloqueia: nunca libera de imediato
+ * quando o tempo está confuso.
+ */
+export function canVerify(lastAt: number | null, now: number): boolean {
+  if (lastAt === null || !Number.isFinite(lastAt)) return true;
+  return now - lastAt >= VERIFY_WINDOW_MS;
+}
+
+/**
+ * Textos PT-BR do contrato da §4. `httpStatus` só discrimina outcome
+ * "erro" (as 4 linhas de erro da tabela); nos demais outcomes é ignorado.
+ */
+export function verifyMessage(outcome: VerifyOutcome, httpStatus?: number): string {
+  if (outcome === "ativo") return "Pagamento confirmado! Sua assinatura está ativa.";
+  if (outcome === "pendente")
+    return "Pagamento em processamento. A ativação pode levar alguns minutos.";
+  if (outcome === "rejeitado")
+    return "O Mercado Pago não aprovou esta assinatura. Regularize em Planos para religar o acesso.";
+  if (outcome === "sem-cobranca")
+    return "Nenhuma cobrança encontrada para este restaurante. Se você pagou, fale com o suporte.";
+  if (outcome === "throttled") return "Verificação repetida — aguarde um minuto.";
+  if (httpStatus === 502)
+    return "Não foi possível consultar o gateway agora. Tente novamente em instantes.";
+  if (httpStatus === 409)
+    return "A assinatura online ainda está em homologação. Fale com o suporte para ativar seu plano.";
+  if (httpStatus === 401 || httpStatus === 403)
+    return "Sem permissão para verificar esta assinatura.";
+  if (httpStatus === 404) return "A verificação ainda não foi publicada. Fale com o suporte.";
+  return "Não foi possível verificar agora. Tente novamente em instantes.";
+}
+
+/**
+ * `results` do plans-verify → outcome. Função total: lista vazia (shape
+ * `checked:false` não traz results) é `sem-cobranca`; qualquer
+ * authorized/approved vence (modo "all" com uma loja paga já é notícia
+ * boa), depois pendente; o resto é `rejeitado` (cancelled/paused/
+ * rejected/expired/status desconhecido — conservador: não aprovado).
+ */
+export function verifyResultOutcome(statuses: string[]): VerifyOutcome {
+  if (statuses.length === 0) return "sem-cobranca";
+  if (statuses.some((status) => status === "authorized" || status === "approved")) return "ativo";
+  if (statuses.includes("pending")) return "pendente";
+  return "rejeitado";
+}
+
+/** Tom de UI da nota/banner: sucesso só para o que é (ou vai virar) ativo. */
+export function verifyTone(outcome: VerifyOutcome): "success" | "error" {
+  return outcome === "ativo" || outcome === "pendente" ? "success" : "error";
+}
