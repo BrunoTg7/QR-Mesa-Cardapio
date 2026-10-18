@@ -20,7 +20,6 @@ const renderBanner = (extra?: { state?: "vencido" | "suspenso"; note?: string | 
   );
   return { onSubscribe, onVerify };
 };
-
 describe("PlanBlockedBanner", () => {
   it("no estado vencido fala do fim do teste", () => {
     renderBanner({ state: "vencido" });
@@ -32,12 +31,19 @@ describe("PlanBlockedBanner", () => {
     expect(screen.getByText(/assinatura suspensa/i)).toBeInTheDocument();
   });
 
-  it("o Assinar mostra o preço do plano e abre o checkout", async () => {
+  it("o Assinar mostra o preço do plano atual e abre o checkout", async () => {
     const { onSubscribe } = renderBanner();
     // Preço vem de lib/subscription (planPriceLabel), nunca digitado na mão.
     const button = screen.getByRole("button", { name: "Assinar por R$ 49,90/mês" });
     await userEvent.click(button);
-    expect(onSubscribe).toHaveBeenCalledTimes(1);
+    expect(onSubscribe).toHaveBeenCalledWith("basico");
+  });
+
+  it("o segundo botão assina o outro plano (upgrade sem sair do painel)", async () => {
+    const { onSubscribe } = renderBanner();
+    const upgrade = screen.getByRole("button", { name: "Profissional por R$ 89,90/mês" });
+    await userEvent.click(upgrade);
+    expect(onSubscribe).toHaveBeenCalledWith("profissional");
   });
 
   it("durante o checkout o Assinar fica 'Abrindo checkout...' e travado", async () => {

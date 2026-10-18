@@ -1044,13 +1044,13 @@ export default function App() {
     if (!subscriptionBlocked) setVerifyNote(null);
   }, [subscriptionBlocked]);
   // Reativação (spec 2026-10-18): mesmo caminho do card Assinatura do
-  // Settings — o preço vem do servidor (plans-checkout), nunca do corpo;
-  // erro de checkout vira nota no banner de assinatura.
-  const subscribeThenCheckout = async () => {
+  // Settings — o plano vem do botão clicado (banner) e o preço é decidido
+  // no servidor (plans-checkout), nunca pelo corpo; erro vira nota no banner.
+  const subscribeThenCheckout = async (chosen: "basico" | "profissional") => {
     if (!membership) return;
     const result = await startPlanCheckout({
       restaurantId: membership.restaurant.id,
-      plan: membership.restaurant.plan === "profissional" ? "profissional" : "basico",
+      plan: chosen,
     });
     if (result.error) {
       setVerifyNote(result.error);

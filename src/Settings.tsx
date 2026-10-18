@@ -145,14 +145,14 @@ export default function AccountSettings({
     return label;
   })();
 
-  const startCheckout = async () => {
+  const startCheckout = async (chosen?: "basico" | "profissional") => {
     if (!restaurant) return;
     setCheckoutBusy(true);
     setCheckoutError("");
     try {
       const result = await startPlanCheckout({
         restaurantId: restaurant.id,
-        plan: restaurant.plan === "profissional" ? "profissional" : "basico",
+        plan: chosen ?? (restaurant.plan === "profissional" ? "profissional" : "basico"),
       });
       if (result.error) {
         setCheckoutError(result.error);
@@ -454,11 +454,28 @@ export default function AccountSettings({
                 {planPriceLabel(restaurant.plan)}.
               </p>
             ) : canEditRestaurant ? (
-              <button onClick={startCheckout} disabled={checkoutBusy} className="btn-primary">
-                {checkoutBusy
-                  ? "Abrindo checkout..."
-                  : `Assinar por R$ ${planPriceLabel(restaurant.plan)}/mês`}
-              </button>
+              <>
+                <button
+                  onClick={() => startCheckout()}
+                  disabled={checkoutBusy}
+                  className="btn-primary"
+                >
+                  {checkoutBusy
+                    ? "Abrindo checkout..."
+                    : `Assinar por R$ ${planPriceLabel(restaurant.plan)}/mês`}
+                </button>
+                <button
+                  onClick={() =>
+                    startCheckout(restaurant.plan === "profissional" ? "basico" : "profissional")
+                  }
+                  disabled={checkoutBusy}
+                  className="btn-secondary"
+                >
+                  {restaurant.plan === "profissional" ? "Básico" : "Profissional"} por R${" "}
+                  {planPriceLabel(restaurant.plan === "profissional" ? "basico" : "profissional")}
+                  /mês
+                </button>
+              </>
             ) : (
               <p className="text-[12px] text-[#849388]">
                 Somente o dono do restaurante pode assinar o plano.
