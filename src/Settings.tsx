@@ -22,9 +22,20 @@ import {
   updateAccountProfile,
 } from "./lib/auth";
 import type { MfaEnrollment, Restaurant } from "./lib/auth";
-import { slugify, startPlanCheckout, updateRestaurantProfile } from "./lib/realdata";
+import {
+  slugify,
+  startPlanCheckout,
+  updateRestaurantProfile,
+  verifySubscription,
+} from "./lib/realdata";
 import { isReservedSlug, menuUrl } from "./lib/routes";
-import { planLabel, planPriceLabel, subscriptionState, trialDaysLeft } from "./lib/subscription";
+import {
+  planLabel,
+  planPriceLabel,
+  subscriptionState,
+  trialDaysLeft,
+  verifyTone,
+} from "./lib/subscription";
 import { defaultQrStyle } from "./data";
 
 type Tab = "account" | "security" | "restaurant";
@@ -110,6 +121,13 @@ export default function AccountSettings({
   const subState = restaurant ? subscriptionState(restaurant) : null;
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
+  // Reconciliação sob demanda (spec 2026-10-17): quem já pagou e não vê o
+  // efeito não precisa esperar o webhook — o clique consulta o MP agora.
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyNote, setVerifyNote] = useState<{
+    message: string;
+    tone: "success" | "error";
+  } | null>(null);
 
   const subSummary = (() => {
     if (!restaurant) return "";
@@ -141,6 +159,18 @@ export default function AccountSettings({
       if (result.initPoint) window.location.href = result.initPoint;
     } finally {
       setCheckoutBusy(false);
+    }
+  };
+
+  const runVerify = async () => {
+    if (!restaurant) return;
+    setVerifyBusy(true);
+    try {
+      const result = await verifySubscription(restaurant.id);
+      setVerifyNote({ message: result.message, tone: verifyTone(result.outcome) });
+      refreshMembership();
+    } finally {
+      setVerifyBusy(false);
     }
   };
 
@@ -398,6 +428,19 @@ export default function AccountSettings({
             </p>
           )}
 
+          {verifyNote && (
+            <p
+              role="status"
+              className={`mt-4 max-w-[420px] rounded-lg px-3 py-2 text-[12px] ${
+                verifyNote.tone === "success"
+                  ? "bg-[#edf7e9] text-[#3e774a]"
+                  : "bg-[#fff1ed] text-[#ba604d]"
+              }`}
+            >
+              {verifyNote.message}
+            </p>
+          )}
+
           <div className="mt-5 flex flex-wrap items-center gap-3">
             {subState === "ativo" ? (
               <p
@@ -424,6 +467,11 @@ export default function AccountSettings({
             >
               Ver planos
             </button>
+            {subState !== "ativo" && (
+              <button onClick={runVerify} disabled={verifyBusy} className="btn-secondary">
+                {verifyBusy ? "Verificando..." : "Verificar pagamento"}
+              </button>
+            )}
           </div>
         </section>
       )}
