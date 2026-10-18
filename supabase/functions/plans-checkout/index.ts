@@ -15,6 +15,7 @@
 // checkout vai para /planos na Vercel, não para cá.)
 
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { isAllowedCheckoutBackUrl } from "../_shared/backurl.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -133,9 +134,9 @@ async function handleStart(
   const backUrl = typeof body.backUrl === "string" ? body.backUrl : "";
   if (!UUID_RE.test(restaurantId)) return json(400, { error: "Requisição inválida." });
   if (!(plan in PLANS)) return json(400, { error: "Plano inválido." });
-  // Só retorno por HTTPS na própria origem do painel (o /planos da Vercel).
-  if (!/^https:\/\/[^\s]+\/planos(\?|$)/.test(backUrl))
-    return json(400, { error: "Requisição inválida." });
+  // Só retorno por HTTPS no /planos da própria origem do painel (ou
+  // localhost em dev — regra pura compartilhada, testada no front, §7).
+  if (!isAllowedCheckoutBackUrl(backUrl)) return json(400, { error: "Requisição inválida." });
 
   const caller = await requireOwner(authHeader, restaurantId);
   if ("status" in caller) return json(caller.status, { error: caller.error });

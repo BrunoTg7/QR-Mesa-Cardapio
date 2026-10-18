@@ -164,6 +164,9 @@ npx tsc --noEmit  # typecheck
   ```
   Registrar `https://<ref>.supabase.co/functions/v1/plans-webhook` no painel do MP e
   cadastrar o domínio do site como domínio de retorno.
+  **Re-deploy do `plans-checkout`** também quando a regra de `backUrl` mudar
+  (`_shared/backurl.ts`): o dev ganhou exceção de `http://localhost`, produção
+  continua só-HTTPS no `/planos` (spec da reconciliação §7) — verify-jwt mantido.
 - [ ] **`supabase/functions/plans-verify/index.ts` publicada** — reconciliação sob demanda
   (spec 2026-10-17): o gate/banner/Settings consultam o MP quando o webhook não chegou.
   ```bash
