@@ -66,6 +66,7 @@ import {
   updatePrintSettings,
   updateRestaurantBrand,
   updateSecuritySettings,
+  verifySubscription,
   verifyTablePin,
   type PaymentInput,
   type PaymentResult,
@@ -1026,6 +1027,21 @@ export default function App() {
   // `trial` e `desconhecido` (fail-open) deixam o painel abrir normalmente.
   const subscriptionBlocked = subscription === "vencido" || subscription === "suspenso";
   const refreshMembership = () => setMembershipVersion((value) => value + 1);
+  // Reconciliação sob demanda (spec 2026-10-17): o clique no gate/banner
+  // consulta o MP (plans-verify) e só então relê a membership — o webhook
+  // deixa de ser a única fonte. "ativo" não manda nota: a reler destrava o
+  // gate sozinho; os demais outcomes mostram o porquê na tela.
+  const [verifyNote, setVerifyNote] = useState<string | null>(null);
+  const verifyThenRefresh = async (): Promise<void> => {
+    const result = await verifySubscription(membership?.restaurant.id);
+    setVerifyNote(result.outcome === "ativo" ? null : result.message);
+    refreshMembership();
+  };
+  // A nota é prop do gate: quando o bloqueio cai (a membership relida diz
+  // ativo), limpa — senão ela reapareceria na próxima vez que bloquear.
+  useEffect(() => {
+    if (!subscriptionBlocked) setVerifyNote(null);
+  }, [subscriptionBlocked]);
   const trialDays = trialDaysLeft(trialEndsAt);
   // Enquanto o trial está rolando, marca o instante exato do vencimento e
   // força re-render — é o gate (e o banner) que passam a ser desenhados.
@@ -1610,7 +1626,8 @@ export default function App() {
           state={subscription}
           go={go}
           onLogout={logout}
-          onRefresh={refreshMembership}
+          onRefresh={verifyThenRefresh}
+          note={verifyNote}
         />
       );
     return (
@@ -1689,7 +1706,8 @@ export default function App() {
           state={subscription}
           go={go}
           onLogout={logout}
-          onRefresh={refreshMembership}
+          onRefresh={verifyThenRefresh}
+          note={verifyNote}
         />
       );
     if (!allowedSections.includes(section))

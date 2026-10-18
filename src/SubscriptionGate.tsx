@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, CirclePause, Lock, LogOut, QrCode, RefreshCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { PLAN_OPTIONS, planPriceLabel, type SubscriptionState } from "./lib/subscription";
@@ -9,7 +9,11 @@ type Props = {
   state: BlockedState;
   go: (destination: string) => void;
   onLogout: () => void;
-  onRefresh: () => void;
+  // Reconciliação (spec 2026-10-17): o App passa um verifyThenRefresh que
+  // CONSULTA o MP antes de reler a membership — o botão espera a promise,
+  // não um timer. O desfecho chega depois via `note` (ou o gate abre sozinho).
+  onRefresh: () => void | Promise<void>;
+  note?: string | null; // abaixo do botão, quando presente (outcome ≠ ativo)
 };
 
 // Único canal de cobrança do produto (D10/D16 do spec S1): não existe um
@@ -67,13 +71,27 @@ const CONTENT: Record<BlockedState, StateContent> = {
   },
 };
 
-export default function SubscriptionGate({ state, go, onLogout, onRefresh }: Props) {
+export default function SubscriptionGate({ state, go, onLogout, onRefresh, note }: Props) {
   const [checking, setChecking] = useState(false);
-  useEffect(() => {
-    if (!checking) return;
-    const timer = window.setTimeout(() => setChecking(false), 1500);
-    return () => window.clearTimeout(timer);
-  }, [checking]);
+
+  // Espera a PROMISE do verify (rede real do MP via plans-verify) e ainda
+  // garante os 1500ms mínimos de spinner — sem timer fixo: clique rápido em
+  // conexão lenta não "pisca" o botão. Falha não destrava sozinha: o gate
+  // só abre quando a membership (re)lida pelo App diz que destravou.
+  const handleVerify = async () => {
+    setChecking(true);
+    const started = Date.now();
+    try {
+      await onRefresh();
+    } catch {
+      // verifySubscription já devolve outcome "erro"; aqui é a rede caindo
+      // fora do catch — o usuário vê o botão normal de novo e pode repetir.
+    } finally {
+      const remaining = Math.max(0, 1500 - (Date.now() - started));
+      if (remaining > 0) await new Promise((resolve) => window.setTimeout(resolve, remaining));
+      setChecking(false);
+    }
+  };
 
   // Tela cheia de assinatura: só existe para estados bloqueados. Fail-open
   // (desconhecido) e trial ativo nunca chegam aqui — quem decide é o App.
@@ -191,10 +209,7 @@ export default function SubscriptionGate({ state, go, onLogout, onRefresh }: Pro
                 </button>
 
                 <button
-                  onClick={() => {
-                    setChecking(true);
-                    onRefresh();
-                  }}
+                  onClick={handleVerify}
                   disabled={checking}
                   className="btn-secondary mt-3 w-full justify-center disabled:opacity-60"
                 >
@@ -202,6 +217,17 @@ export default function SubscriptionGate({ state, go, onLogout, onRefresh }: Pro
                     {checking ? "Verificando..." : "Já fiz o pagamento"}
                   </span>
                 </button>
+
+                {/* Desfecho da verificação (pendente/rejeitado/erro): "ativo"
+                    não para aqui — a membership relê e o gate abre sozinho. */}
+                {note ? (
+                  <p
+                    role="status"
+                    className="mt-3 text-center text-[12.5px] leading-5 text-[#617460]"
+                  >
+                    {note}
+                  </p>
+                ) : null}
 
                 <p className="mt-4 text-center text-[12.5px] leading-5 text-[#8b988c]">
                   Pagamento via Mercado Pago · a plataforma não armazena dados de cartão
