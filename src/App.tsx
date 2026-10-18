@@ -19,7 +19,7 @@ import MfaGate from "./MfaGate";
 import PlanLimitModal from "./PlanLimitModal";
 import { NotificationsModal, NotificationsPage, unreadCount } from "./Notifications";
 import PlanBlockedBanner from "./PlanBlockedBanner";
-import PublicSite, { UnderConstruction } from "./PublicSite";
+import PublicSite, { UnderConstruction, type LandingPurchase } from "./PublicSite";
 import TablePicker from "./TablePicker";
 import { supabase } from "./lib/backend";
 import {
@@ -1044,20 +1044,35 @@ export default function App() {
     if (!subscriptionBlocked) setVerifyNote(null);
   }, [subscriptionBlocked]);
   // Reativação (spec 2026-10-18): mesmo caminho do card Assinatura do
-  // Settings — o plano vem do botão clicado (banner) e o preço é decidido
-  // no servidor (plans-checkout), nunca pelo corpo; erro vira nota no banner.
-  const subscribeThenCheckout = async (chosen: "basico" | "profissional") => {
-    if (!membership) return;
+  // Settings — o plano vem do botão clicado e o preço é decidido no
+  // servidor (plans-checkout), nunca pelo corpo. O núcleo devolve o erro
+  // para o chamador exibir: no painel vira nota do banner; na landing
+  // /planos o card mostra o alerta (purchase.onSubscribe).
+  const runPlanCheckout = async (chosen: "basico" | "profissional"): Promise<string | null> => {
+    if (!membership)
+      return "Não foi possível identificar sua loja. Recarregue a página e tente de novo.";
     const result = await startPlanCheckout({
       restaurantId: membership.restaurant.id,
       plan: chosen,
     });
-    if (result.error) {
-      setVerifyNote(result.error);
-      return;
-    }
+    if (result.error) return result.error;
     if (result.initPoint) window.location.href = result.initPoint;
+    return null;
   };
+  const subscribeThenCheckout = async (chosen: "basico" | "profissional"): Promise<void> => {
+    const error = await runPlanCheckout(chosen);
+    if (error) setVerifyNote(error);
+  };
+  // Landing /planos (2026-10-18): logado compra pela página de planos pelo
+  // mesmo runPlanCheckout; sem sessão a landing fica como sempre esteve
+  // ("Começar teste gratuito"). Durante o carregamento da membership o
+  // default é dono — o servidor é quem barra membro no plans-checkout.
+  const landingPurchase: LandingPurchase | null = userId
+    ? {
+        canAssinar: (membership?.role ?? "dono") === "dono" && subscription !== "ativo",
+        onSubscribe: runPlanCheckout,
+      }
+    : null;
   const trialDays = trialDaysLeft(trialEndsAt);
   // Enquanto o trial está rolando, marca o instante exato do vencimento e
   // força re-render — é o gate (e o banner) que passam a ser desenhados.
@@ -2255,6 +2270,7 @@ export default function App() {
       go={go}
       products={products}
       authApi={authApi}
+      purchase={landingPurchase}
     />
   );
 }

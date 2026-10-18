@@ -89,3 +89,19 @@ nas duas rotas privadas: `/app/*` e `/app/config`), enquanto `planBlocked`.
   `private.platform_secrets.mp_access_token` — sem isso o `Assinar` responde
   "ainda em homologação" e o `Verificar` responde 404.
 - Migração 16 + regeneração dos QRs (pendência anterior, independente).
+
+## 8. Adição (2026-10-18): compra pela landing /planos
+
+O usuário compra pela página de planos, não pelo banner do painel. Os cards de
+preço (`Plans`, usados na Home e em `/planos`) ganham o estado `purchase`
+(`LandingPurchase`) vindo do `App`:
+
+- **Sessão + dono + assinatura não ativa** → o card vira "Assinar por
+  R$ 49,90/mês" / "Assinar por R$ 89,90/mês" e chama o MESMO `runPlanCheckout`
+  do banner (preço decidido no servidor via `plans-checkout`; erro aparece
+  como `role="alert"` sob o card; em voo, "Abrindo checkout..." travado).
+- **Sessão sem permissão de compra** (membro, ou plano já ativo) → "Ir para o
+  painel" (`/app/cardapio`) — evita assinatura duplicada.
+- **Visitante anônimo** → "Começar teste gratuito" inalterado (cadastro).
+- Testes: `PublicSite.test.tsx` (5 casos: cadastro anônimo, assinar por card,
+  alerta de erro, busy travado, sem permissão → painel).

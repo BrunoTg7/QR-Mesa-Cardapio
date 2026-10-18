@@ -35,11 +35,22 @@ import { DEMO_SLUG, parsePublicRoute, tableListPath, tableQrPath } from "./lib/r
 import PasswordFields from "./PasswordFields";
 import { DEFAULT_THEME, fontLinkHref, themeVars, type ThemeSettings } from "./lib/theme";
 
+// Compra pela landing (2026-10-18): presente só com sessão no App. Com
+// `canAssinar` (dono e assinatura não ativa) os cards de preço viram
+// "Assinar" e usam o MESMO caminho do banner do painel (plans-checkout →
+// init_point do plano do MP); sem permissão levam ao painel, e o visitante
+// anônimo (purchase nulo) continua no "Começar teste gratuito".
+export type LandingPurchase = {
+  canAssinar: boolean;
+  onSubscribe: (plan: "basico" | "profissional") => Promise<string | null>;
+};
+
 interface Props {
   path: string;
   go: (path: string) => void;
   products: Product[];
   authApi: AuthApi;
+  purchase?: LandingPurchase | null;
 }
 interface BrandProps {
   go: Props["go"];
@@ -48,12 +59,23 @@ interface BrandProps {
 interface PlansProps {
   go: Props["go"];
   compact?: boolean;
+  purchase?: Props["purchase"];
 }
 type MenuProps = Pick<Props, "go" | "products">;
 const photo = "/images/restaurant.jpg";
 const menuPath = `/${DEMO_SLUG}`;
-const plans = [
+type LandingPlan = {
+  id: "basico" | "profissional";
+  name: string;
+  price: string;
+  description: string;
+  features: string[];
+  featured: boolean;
+};
+
+const plans: LandingPlan[] = [
   {
+    id: "basico",
     name: "Básico",
     price: "49,90",
     description: "O essencial para começar a atender melhor.",
@@ -66,6 +88,7 @@ const plans = [
     featured: false,
   },
   {
+    id: "profissional",
     name: "Profissional",
     price: "89,90",
     description: "Mais controle para quem quer ir além.",
@@ -104,7 +127,30 @@ function Brand({ go, light = false }: BrandProps) {
   );
 }
 
-function Plans({ go, compact = false }: PlansProps) {
+export function Plans({ go, compact = false, purchase }: PlansProps) {
+  // Checkout por card (2026-10-18): um clique em voo trava os dois cards —
+  // o redirect do init_point do MP acontece em ms; erro fica visível sob o
+  // card clicado até o próximo clique.
+  const [busyPlan, setBusyPlan] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<{ plan: string; message: string } | null>(
+    null,
+  );
+  const subscribe = async (plan: LandingPlan) => {
+    if (!purchase?.canAssinar || busyPlan) return;
+    setBusyPlan(plan.name);
+    setCheckoutError(null);
+    try {
+      const message = await purchase.onSubscribe(plan.id);
+      if (message) setCheckoutError({ plan: plan.name, message });
+    } finally {
+      setBusyPlan(null);
+    }
+  };
+  const onCardClick = (plan: LandingPlan) => {
+    if (purchase?.canAssinar) return void subscribe(plan);
+    if (purchase) return void go("/app/cardapio");
+    return void go(`/cadastro?plano=${plan.id}`);
+  };
   return (
     <section className={`${compact ? "py-20" : "pb-24 pt-10"} bg-[#f8f8f5]`}>
       <div className="mx-auto px-5 md:px-8">
@@ -178,15 +224,36 @@ function Plans({ go, compact = false }: PlansProps) {
                 ))}
               </div>
               <button
-                onClick={() => go(`/cadastro?plano=${plan.name.toLowerCase()}`)}
-                className={`mt-9 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-[12px] font-bold transition-colors ${
+                onClick={() => onCardClick(plan)}
+                disabled={busyPlan !== null}
+                className={`mt-9 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-[12px] font-bold transition-colors disabled:opacity-70 ${
                   plan.featured
                     ? "bg-[#c8f179] text-[#1e4433] hover:bg-[#d9f89f]"
                     : "bg-[#eaf3e4] text-[#245037] hover:bg-[#dbeed2]"
                 }`}
               >
-                Começar teste gratuito <ArrowRight size={16} />
+                {purchase?.canAssinar ? (
+                  busyPlan === plan.name ? (
+                    "Abrindo checkout..."
+                  ) : (
+                    `Assinar por R$ ${plan.price}/mês`
+                  )
+                ) : purchase ? (
+                  "Ir para o painel"
+                ) : (
+                  <>
+                    Começar teste gratuito <ArrowRight size={16} />
+                  </>
+                )}
               </button>
+              {checkoutError?.plan === plan.name && (
+                <p
+                  role="alert"
+                  className="mt-3 rounded-xl border border-[#f0d6c9] bg-[#fff1ed] px-3 py-2 text-center text-[12px] font-semibold text-[#ba604d]"
+                >
+                  {checkoutError.message}
+                </p>
+              )}
             </div>
           ))}
         </div>
@@ -198,7 +265,7 @@ function Plans({ go, compact = false }: PlansProps) {
   );
 }
 
-function Home({ go, products }: MenuProps) {
+function Home({ go, products, purchase }: MenuProps & Pick<Props, "purchase">) {
   return (
     <>
       <section className="relative overflow-hidden bg-[#17382a] text-white">
@@ -349,7 +416,7 @@ function Home({ go, products }: MenuProps) {
           </div>
         </div>
       </section>
-      <Plans go={go} compact />
+      <Plans go={go} purchase={purchase} compact />
       <section className="bg-[#142f23] px-5 py-20 text-center text-white">
         <p className="text-[11px] font-bold tracking-[0.18em] text-[#c8f179]">
           PRONTO PARA COMEÇAR?
@@ -1398,7 +1465,7 @@ function Legal({ path, go }: { path: "/termos" | "/privacidade"; go: Props["go"]
 // "verificando" = chamada em voo; "pronto" = outcome do plans-verify.
 type VerifyBanner = null | { phase: "verificando" } | { phase: "pronto"; outcome: VerifyOutcome };
 
-export default function PublicSite({ path, go, products, authApi }: Props) {
+export default function PublicSite({ path, go, products, authApi, purchase }: Props) {
   const [mobileMenu, setMobileMenu] = useState(false);
   const isAuth =
     path === "/login" ||
@@ -1533,7 +1600,7 @@ export default function PublicSite({ path, go, products, authApi }: Props) {
       </header>
       <main>
         {path === "/" ? (
-          <Home go={go} products={products} />
+          <Home go={go} products={products} purchase={purchase} />
         ) : path === "/planos" ? (
           <>
             <div className="bg-[#1e4433] px-5 py-16 text-center text-white">
@@ -1559,7 +1626,7 @@ export default function PublicSite({ path, go, products, authApi }: Props) {
                 {bannerText}
               </p>
             )}
-            <Plans go={go} />
+            <Plans go={go} purchase={purchase} />
             <div className="mx-auto px-5 pb-20">
               <h2 className="section-title mb-5">Perguntas frequentes</h2>
               {[
