@@ -106,7 +106,8 @@ Mesmo molde de `startPlanCheckout`:
 ### Lógica pura — `src/lib/subscription.ts`
 
 - `canVerify(lastAt: number | null, now: number): boolean` — throttle puro.
-- `verifyMessage(outcome): string` — mapeia outcome → texto mostrado na UI.
+- `verifyMessage(outcome, httpStatus?): string` — mapeia outcome → texto mostrado na UI;
+  o 2º argumento só discrimina as 4 mensagens de erro da seção 4 (tabela).
   Ambos na suite existente de `subscription.test.ts` (sem rede, sem storage).
 
 ### Gatilho 1 — Gate (`SubscriptionGate` + `App`)
@@ -128,7 +129,7 @@ Mesmo molde de `startPlanCheckout`:
   - verificando → "Confirmando seu pagamento com o Mercado Pago…"
   - ativo → "Pagamento confirmado! Sua assinatura está ativa."
   - pendente → "Pagamento em processamento. A ativação pode levar alguns minutos."
-  - sem-cobranca/erro/throttled → texto de erro específico (seção 4).
+  - rejeitado/sem-cobranca/erro/throttled → texto de erro específico (seção 4).
 - Sem sessão → banner estático como hoje (não há como verificar sem JWT).
 
 ### Gatilho 3 — Settings (`Settings.tsx`)
@@ -144,6 +145,7 @@ Mesmo molde de `startPlanCheckout`:
 |---|---|---|---|
 | Verificado e authorized/approved | `200 results[].status` | `ativo` | "Pagamento confirmado! Sua assinatura está ativa." |
 | Verificado e pending | `200 results[].status` | `pendente` | "Pagamento em processamento. A ativação pode levar alguns minutos." |
+| Verificado e cancelled/paused/rejected/expired | `200 results[].status` | `rejeitado` | "O Mercado Pago não aprovou esta assinatura. Regularize em Planos para religar o acesso." |
 | Sem preapproval | `200 checked:false` | `sem-cobranca` | "Nenhuma cobrança encontrada para este restaurante. Se você pagou, fale com o suporte." |
 | MP fora / timeout | `502` | `erro` | "Não foi possível consultar o gateway agora. Tente novamente em instantes." |
 | Sem `mp_access_token` | `409` | `erro` | reusa "ainda em homologação" do checkout |
