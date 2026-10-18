@@ -101,7 +101,10 @@ async function listOwnerRestaurants(
   const scoped = createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: authHeader } },
   });
-  const { data: caller, error } = await scoped.auth.getUser();
+  // Token explícito, igual ao requireOwner: no edge runtime não existe
+  // "sessão salva" no cliente — sem isto o getUser cai em "session missing".
+  const token = authHeader.replace(/^Bearer\s+/i, "");
+  const { data: caller, error } = await scoped.auth.getUser(token);
   if (error || !caller.user) return { status: 401, error: "Sessão inválida." };
 
   const { data: rows, error: listError } = await scoped
