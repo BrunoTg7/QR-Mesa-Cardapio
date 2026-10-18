@@ -73,55 +73,74 @@ async function requireOwner(
   return { user: { id: caller.user.id } };
 }
 
-// Preapproval = recorrência mensal. `external_reference` carrega o
-// restaurant_id para o webhook devolver sem consulta; `metadata` é o plano,
-// porque o webhook lê a linha criada abaixo e o metadata é o fallback.
-async function createPreapproval(
+// (O createPreapproval direto — modelo 2026-10-17 — saiu daqui em
+// 2026-10-18: integrações novas do MP recusam preapproval sem plano.
+// O corpo vivo do checkout é ensureMpPlan, abaixo.)
+
+// ---- Checkout por plano hospedado (2026-10-18) ----------------------------
+// Integrações NOVAS do MP recusam preapproval sem plano (401 "This app can't
+// create preapprovals without a plan") e preapproval COM plano exige
+// card_token (cobrança com cartão na mão). O caminho de checkout hospedado é
+// então o init_point do PRÓPRIO plano: o comprador paga no checkout do MP e
+// o MP cria a assinatura. Um plano POR RESTAURANTE (external_reference =
+// restaurantId) é o que permite ao plans-verify achar a assinatura depois
+// (search por external_reference). Idempotente: plano existente é reusado.
+async function ensureMpPlan(
   accessToken: string,
-  plan: string,
   label: string,
   amount: number,
   restaurantId: string,
-  backUrl: string,
-): Promise<{ id: string; initPoint: string } | { error: string }> {
-  const payload = {
-    reason: `QR Mesa Cardápio — ${label}`,
-    external_reference: restaurantId,
-    back_url: backUrl,
-    auto_return: "approved",
-    transaction_amount: amount,
-    frequency: 1,
-    frequency_type: "months",
-    notification_url: `${SUPABASE_URL}/functions/v1/plans-webhook`,
-    metadata: { restaurant_id: restaurantId, plan },
+): Promise<{ initPoint: string } | { error: string }> {
+  const reason = `QR Mesa Cardápio — ${label}`;
+  const headers = {
+    Authorization: `Bearer ${accessToken}`,
+    "Content-Type": "application/json",
   };
 
-  const post = (body: Record<string, unknown>) =>
-    fetch("https://api.mercadopago.com/preapproval", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-        "X-Idempotency-Key": crypto.randomUUID(),
-      },
-      body: JSON.stringify(body),
-    });
-
-  let response = await post(payload);
-  // Conta do MP sem domínio cadastrado recusa `auto_return`/`back_url`; sem
-  // ele o checkout ainda funciona e o usuário volta pelo link do próprio MP.
-  if (!response.ok) {
-    console.warn(`plans-checkout: MP recusou com auto_return (${response.status}), re-tentando sem`);
-    const { auto_return: _ignored, ...fallback } = payload;
-    response = await post(fallback);
+  // 1) Cache: planos ativos do MP com este reason; o corte por
+  //    external_reference garante o plano DA loja certa.
+  const search = await fetch(
+    `https://api.mercadopago.com/preapproval_plan/search?status=active&q=${encodeURIComponent(label)}`,
+    { headers, signal: AbortSignal.timeout(8000) },
+  ).catch(() => null);
+  if (search?.ok) {
+    const body = await search.json().catch(() => null);
+    const match = (body?.results ?? []).find(
+      (item: { external_reference?: string; reason?: string; init_point?: string }) =>
+        item?.external_reference === restaurantId &&
+        item?.reason === reason &&
+        typeof item?.init_point === "string",
+    );
+    if (match) return { initPoint: String(match.init_point) };
   }
 
-  const body = await response.json().catch(() => null);
-  if (!response.ok || !body?.id || !body?.init_point) {
-    console.error("plans-checkout: Mercado Pago recusou", response.status, JSON.stringify(body));
+  // 2) Plano novo da loja. `back_url` do plano NÃO aceita localhost (o MP
+  //    valida URL pública): o retorno de dev é manual — volta no painel e
+  //    clica "Já fiz o pagamento". Em produção, trocar pelo domínio real do
+  //    site quando existir (PUT /preapproval_plan/{id} atualiza os planos
+  //    já criados).
+  const response = await fetch("https://api.mercadopago.com/preapproval_plan", {
+    method: "POST",
+    headers: { ...headers, "X-Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify({
+      reason,
+      external_reference: restaurantId,
+      back_url: `${SUPABASE_URL}/planos`,
+      auto_recurring: {
+        frequency: 1,
+        frequency_type: "months",
+        transaction_amount: amount,
+        currency_id: "BRL",
+      },
+    }),
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => null);
+  const body = await response?.json().catch(() => null);
+  if (!response?.ok || typeof body?.init_point !== "string") {
+    console.error("plans-checkout: plano recusado", response?.status, JSON.stringify(body));
     return { error: "Falha ao abrir o checkout no gateway." };
   }
-  return { id: String(body.id), initPoint: String(body.init_point) };
+  return { initPoint: body.init_point };
 }
 
 async function handleStart(
@@ -152,23 +171,14 @@ async function handleStart(
     return json(409, { error: "integration_not_configured" });
 
   const { label, amount } = PLANS[plan];
-  const mp = await createPreapproval(secrets.mp_access_token, plan, label, amount, restaurantId, backUrl);
-  if ("error" in mp) return json(502, { error: mp.error });
+  const mpPlan = await ensureMpPlan(secrets.mp_access_token, label, amount, restaurantId);
+  if ("error" in mpPlan) return json(502, { error: mpPlan.error });
 
-  // Linha pendente: o webhook atualiza por mp_preapproval_id (RPC da 15) e é
-  // ela que o Manager lê como histórico. Falha aqui não trava o checkout.
-  const { error: insertError } = await admin.from("subscription_payments").insert({
-    restaurant_id: restaurantId,
-    plan,
-    amount,
-    status: "pending",
-    mp_preapproval_id: mp.id,
-  });
-  if (insertError) {
-    console.error("plans-checkout: insert falhou", insertError.code, insertError.message);
-  }
-
-  return json(200, { ok: true, initPoint: mp.initPoint, preapprovalId: mp.id });
+  // Sem linha pendente: no fluxo por plano a assinatura só nasce no MP quando
+  // o comprador paga (hosted checkout); o histórico entra depois pela RPC
+  // idempotente da 15 (register_plan_payment), chamada pelo plans-verify e
+  // pelo plans-webhook.
+  return json(200, { ok: true, initPoint: mpPlan.initPoint });
 }
 
 Deno.serve(async (req) => {

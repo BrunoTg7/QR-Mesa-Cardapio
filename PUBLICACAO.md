@@ -162,8 +162,15 @@ npx tsc --noEmit  # typecheck
   supabase functions deploy plans-checkout        # MANTER verify-jwt (só o painel chama)
   supabase functions deploy plans-webhook --no-verify-jwt
   ```
-  Registrar `https://<ref>.supabase.co/functions/v1/plans-webhook` no painel do MP e
-  cadastrar o domínio do site como domínio de retorno.
+  Registrar `https://<ref>.supabase.co/functions/v1/plans-webhook` no painel do MP (tema
+  **Assinaturas**) — sem ele a ativação automática não chega; a religação manual continua
+  pelo botão "Já fiz o pagamento". Cadastrar o domínio do site como domínio de retorno.
+  **(2026-10-18)** O checkout virou **plano hospedado** (adiamento §8 da spec da
+  reconciliação): `plans-checkout` cria um `preapproval_plan` POR RESTAURANTE
+  (`external_reference` = restaurantId) e redireciona ao `init_point` do plano. O
+  `back_url` do plano não aceita localhost — quando o domínio de produção existir, rodar
+  `PUT /preapproval_plan/{id}` nos planos criados (ou apagar os planos no painel do MP e
+  deixar o checkout recriar com o domínio novo).
   **Re-deploy do `plans-checkout`** também quando a regra de `backUrl` mudar
   (`_shared/backurl.ts`): o dev ganhou exceção de `http://localhost`, produção
   continua só-HTTPS no `/planos` (spec da reconciliação §7) — verify-jwt mantido.

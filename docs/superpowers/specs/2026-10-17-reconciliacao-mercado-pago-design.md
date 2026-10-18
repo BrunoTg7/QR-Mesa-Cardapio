@@ -205,3 +205,33 @@ origem do nosso próprio painel/landing).
 
 Essa mudança é pré-requisito do teste ponta-a-ponta em dev, mas **independente** da
 reconciliação — vai em commit separado (commit 4), depois da implementação principal.
+
+## 8. Adiamento (2026-10-18): checkout por plano hospedado
+
+O modelo original (preapproval direto com `init_point`) está **bloqueado para
+integrações novas do Mercado Pago**: `POST /preapproval` sem plano responde
+401 `This app can't create preapprovals without a plan`, e com
+`preapproval_plan_id` exige `card_token_id` (cobrança com cartão na mão — docs
+oficiais: "A subscription with an associated plan must always be created with
+your card_token_id"). O caminho hospedado viável é o **`init_point` do próprio
+plano**:
+
+- **`plans-checkout`** (`ensureMpPlan`): cria — ou reusa, via
+  `preapproval_plan/search` — um **plano por restaurante**
+  (`external_reference = restaurantId`, motivo/valor/frequência decididos no
+  servidor, `PLANS`) e devolve o `init_point` do plano. Sem linha pendente em
+  `subscription_payments`: a assinatura nasce no MP quando o comprador paga e o
+  histórico entra pela RPC idempotente da 15.
+- `back_url` do plano **não aceita localhost** (o MP valida URL pública): em dev
+  o retorno é manual (volta no painel e clica "Já fiz o pagamento"); em
+  produção, `PUT /preapproval_plan/{id}` troca pelo domínio real (ou apagar os
+  planos e deixar o checkout recriar).
+- **`plans-verify`**: acha a assinatura por
+  `GET /preapproval/search?external_reference=<restaurantId>` (no fluxo por
+  plano o MP cria a preapproval no pagamento herdando o plano); fallback
+  legado para o id gravado no `subscription_payments` (fluxo 2026-10-17). O
+  plano vem de `restaurants.plan` (fonte server-side do plano escolhido).
+- **`plans-webhook`**: sem mudança — já lê `external_reference` antes do id.
+  A ativação automática exige registrar a URL global de webhooks no painel do
+  MP (tema Assinaturas); enquanto isso, a religação é pelo botão "Já fiz o
+  pagamento" (`plans-verify`).

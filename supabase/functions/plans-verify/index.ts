@@ -61,9 +61,11 @@ const amountOf = (value: unknown): number => {
 type SecretsRow = { mp_access_token: string | null };
 
 type MpPreapproval = {
+  id?: string;
   status?: string;
   transaction_amount?: number;
   next_payment_date?: string | null;
+  external_reference?: string | null;
   metadata?: { plan?: string };
 };
 
@@ -153,33 +155,60 @@ async function handleVerify(
 
   const results: { restaurantId: string; status: string }[] = [];
   for (const id of targets) {
-    // A assinatura corrente é a linha MAIS RECENTE com preapproval (no gate
-    // a loja está bloqueada — essa linha é o que está valendo agora).
+    // Linha mais recente da loja: fonte de plano/valor do fluxo antigo (no
+    // fluxo por plano hospedado ela só nasce na primeira reconciliação).
     const { data: row } = await admin
       .from("subscription_payments")
       .select("plan, amount, mp_preapproval_id")
       .eq("restaurant_id", id)
-      .not("mp_preapproval_id", "is", null)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const preapprovalId = (row as { mp_preapproval_id?: string } | null)?.mp_preapproval_id;
-    if (!preapprovalId) continue;
 
-    // Estado autoritativo vem do GET (igual ao webhook): falha/timeout →
-    // 502 e NENHUM efeito no banco — o cliente tenta de novo.
-    let preapproval: MpPreapproval;
+    // A assinatura vive no MP. No fluxo por plano hospedado (2026-10-18) o
+    // MP cria a preapproval NO PAGAMENTO herdando o plano cujo
+    // external_reference é o restaurantId — o search é o caminho. Sem
+    // resultado, cai no id gravado (fluxo antigo, 2026-10-17).
+    let preapprovalId: string | null = null;
+    let preapproval: MpPreapproval | null = null;
     try {
-      const response = await mpGet(secrets.mp_access_token, `/preapproval/${preapprovalId}`);
+      const response = await mpGet(
+        secrets.mp_access_token,
+        `/preapproval/search?external_reference=${id}&sort=date_created&criteria=desc`,
+      );
       if (!response.ok) {
-        console.error(`plans-verify: GET da preapproval falhou (${response.status})`);
+        console.error(`plans-verify: search falhou (${response.status})`);
         return json(502, { error: "Falha ao consultar o gateway." });
       }
-      preapproval = (await response.json()) as MpPreapproval;
+      const body = (await response.json()) as { results?: MpPreapproval[] };
+      const found = (body.results ?? []).find((item) => item?.id);
+      if (found) {
+        preapprovalId = String(found.id);
+        preapproval = found;
+      }
     } catch (caught) {
-      console.error("plans-verify: GET da preapproval:", caught);
+      console.error("plans-verify: search da preapproval:", caught);
       return json(502, { error: "Falha ao consultar o gateway." });
     }
+
+    // Legado: quem já pagou pelo fluxo antigo tem o id na própria linha.
+    if (!preapprovalId) {
+      const legacyId = (row as { mp_preapproval_id?: string } | null)?.mp_preapproval_id;
+      if (!legacyId) continue;
+      try {
+        const response = await mpGet(secrets.mp_access_token, `/preapproval/${legacyId}`);
+        if (!response.ok) {
+          console.error(`plans-verify: GET da preapproval falhou (${response.status})`);
+          return json(502, { error: "Falha ao consultar o gateway." });
+        }
+        preapproval = (await response.json()) as MpPreapproval;
+        preapprovalId = legacyId;
+      } catch (caught) {
+        console.error("plans-verify: GET da preapproval:", caught);
+        return json(502, { error: "Falha ao consultar o gateway." });
+      }
+    }
+    if (!preapprovalId || !preapproval) continue;
 
     // Espelho do plans-webhook (linhas 184-197): o mesmo vocabulário de
     // status que a RPC 15 entende (authorized/approved → ativo etc.).
@@ -197,9 +226,19 @@ async function handleVerify(
                 ? "expired"
                 : "pending";
 
-    // Plano/valor preferem a própria linha (o cliente nunca manda valor);
-    // metadata do preapproval é o fallback, igual ao webhook.
-    const plan = planOr((row as { plan?: string } | null)?.plan ?? preapproval.metadata?.plan);
+    // Plano/valor: o cliente nunca manda. No fluxo por plano hospedado a
+    // linha e o metadata podem não existir — restaurants.plan é a fonte
+    // (é o plano que o dono escolheu no painel; a RPC alinha o mesmo valor).
+    const { data: restaurantRow } = await admin
+      .from("restaurants")
+      .select("plan")
+      .eq("id", id)
+      .maybeSingle();
+    const plan = planOr(
+      (restaurantRow as { plan?: string } | null)?.plan ??
+        (row as { plan?: string } | null)?.plan ??
+        preapproval.metadata?.plan,
+    );
     const amount = amountOf(
       (row as { amount?: number } | null)?.amount ?? preapproval.transaction_amount,
     );
