@@ -1780,6 +1780,8 @@ export default function App() {
     // no padrão `notify` e recarrega a membership para o valor voltar do
     // banco — aí o papel escolhido sobrevive ao reload (verificação 9).
     const onPrintSettings = async (next: PrintSettings) => {
+      // Modo consulta: configuração do KDS entra na regra de leitura-só.
+      if (subscriptionBlocked) return blockedNotice;
       const error = await updatePrintSettings(restaurant.id, next);
       notify(error);
       if (!error) setMembershipVersion((value) => value + 1);
@@ -2144,6 +2146,7 @@ export default function App() {
                       name={demoName}
                       setName={setDemoName}
                       onOrder={onPanelOrder}
+                      planBlocked={subscriptionBlocked}
                       extras={panel.extras}
                       restaurantName={restaurant.name}
                       accent={restaurant.theme_color}
@@ -2172,6 +2175,7 @@ export default function App() {
                     restaurantId={restaurant.id}
                     paymentConfig={paymentConfig}
                     canDiscount={role === "dono" || role === "gerente"}
+                    planBlocked={subscriptionBlocked}
                     qrPrefix={qrPrefix}
                     restaurantName={restaurant.name}
                     qrStyle={restaurant.qr_style}

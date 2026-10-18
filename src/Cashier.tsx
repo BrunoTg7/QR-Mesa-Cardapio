@@ -336,6 +336,7 @@ export default function Cashier({
   restaurantId,
   paymentConfig,
   canDiscount = false,
+  planBlocked = false,
   tables,
   onTables,
   qrPrefix = "/mesa/",
@@ -367,6 +368,9 @@ export default function Cashier({
   paymentConfig?: PaymentConfig;
   // D7: desconto manual e cupom são de dono/gerente — o caixa não negocia.
   canDiscount?: boolean;
+  // Modo consulta (spec 2026-10-18): assinatura bloqueada — o cadastro de
+  // mesas trava, mas o caixa continua vivo (fechar conta/pedido do salão).
+  planBlocked?: boolean;
   tables: Table[];
   onTables: (tables: Table[]) => void;
   qrPrefix?: string;
@@ -466,6 +470,10 @@ export default function Cashier({
   const limit = tableLimit(plan);
   const atLimit = limit !== null && activeTables >= limit;
   const deleteTable = (item: Table) => {
+    if (planBlocked) {
+      window.alert("Assinatura bloqueada — assine para religar o cadastro de mesas.");
+      return;
+    }
     if (orders.some((order) => order.table === item.id)) {
       window.alert("Mesa com pedidos em andamento. Finalize ou desative antes de excluir.");
       return;
@@ -772,7 +780,9 @@ export default function Cashier({
                     active: true,
                   })
             }
-            className="btn-primary"
+            disabled={planBlocked}
+            title={planBlocked ? "Assinatura bloqueada" : undefined}
+            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Plus size={16} /> Nova mesa
           </button>
@@ -902,13 +912,15 @@ export default function Cashier({
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <button
                     onClick={() => setEditingTable({ ...item })}
-                    className="whitespace-nowrap text-[10px] font-bold text-[#3d7549] hover:underline"
+                    disabled={planBlocked}
+                    className="whitespace-nowrap text-[10px] font-bold text-[#3d7549] hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:no-underline"
                   >
                     Editar
                   </button>
                   <button
                     onClick={() => deleteTable(item)}
-                    className="whitespace-nowrap text-[10px] font-bold text-[#bd6a4d] hover:underline"
+                    disabled={planBlocked}
+                    className="whitespace-nowrap text-[10px] font-bold text-[#bd6a4d] hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:no-underline"
                   >
                     Excluir
                   </button>

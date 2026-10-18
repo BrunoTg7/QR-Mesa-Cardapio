@@ -53,6 +53,9 @@ type Props = {
   name: string;
   setName: (name: string) => void;
   onOrder: (order: Order) => void;
+  // Modo consulta (spec 2026-10-18): preview do painel com assinatura
+  // bloqueada — montar o carrinho pode, o envio trava (cozinha viva é o KDS).
+  planBlocked?: boolean;
   extras?: Extra[];
   restaurantName?: string;
   accent?: string;
@@ -426,6 +429,7 @@ export default function Customer({
   name,
   setName,
   onOrder,
+  planBlocked = false,
   extras,
   restaurantName,
   accent,
@@ -661,6 +665,7 @@ export default function Customer({
   const submitOrder = () => {
     if (!cart.length) return;
     if (gpsBlocked) return;
+    if (planBlocked) return; // modo consulta: o envio trava no botão; cinto e suspensório
     if (!name.trim()) {
       setCartOpen(false);
       setView("identify");
@@ -2052,18 +2057,19 @@ export default function Customer({
               </div>
               <button
                 onClick={submitOrder}
-                disabled={!cart.length || gpsBlocked}
+                disabled={!cart.length || gpsBlocked || planBlocked}
                 className="btn-primary w-full justify-center disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {gpsBlocked ? "Pedido bloqueado" : "Enviar pedido para a cozinha"}{" "}
+                {gpsBlocked || planBlocked ? "Pedido bloqueado" : "Enviar pedido para a cozinha"}{" "}
                 <ArrowRight size={17} />
               </button>
               {/* S8 (D8): só `outside` trava o envio — a casa continua aberta
               para quem negou permissão ou ficou sem sinal de GPS. */}
-              {gpsBlocked ? (
+              {gpsBlocked || planBlocked ? (
                 <p className="mt-3 text-center text-[11px] font-semibold leading-5 text-[#c4674c]">
-                  Você está fora do raio deste restaurante. Se estiver aqui dentro, ative a
-                  localização do aparelho e tente de novo.
+                  {planBlocked
+                    ? "Assinatura bloqueada — assine para religar os pedidos."
+                    : "Você está fora do raio deste restaurante. Se estiver aqui dentro, ative a localização do aparelho e tente de novo."}
                 </p>
               ) : (
                 <p className="mt-3 text-center text-[11px] text-[var(--muted)]">

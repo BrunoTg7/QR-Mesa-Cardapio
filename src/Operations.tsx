@@ -1058,6 +1058,9 @@ export function Manager({
     }))
     .filter((group) => group.items.length > 0);
   const openEdit = (product: Product | "new") => {
+    // Modo consulta (spec 2026-10-18): sem o editor não existe "novo produto"
+    // nem "editar" — os cards continuam legíveis.
+    if (planBlocked) return;
     setEditing(product);
     setSuggestionSearch("");
     setSuggestedIds(
@@ -1140,7 +1143,8 @@ export function Manager({
               setTab("products");
               openEdit("new");
             }}
-            className="btn-primary"
+            disabled={planBlocked}
+            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Plus size={17} /> Novo produto
           </button>
@@ -1302,6 +1306,7 @@ export function Manager({
                                       ? `Pausar ${product.name}`
                                       : `Ativar ${product.name}`
                                   }
+                                  disabled={planBlocked}
                                   onClick={() =>
                                     onProducts(
                                       products.map((p) =>
@@ -1309,7 +1314,7 @@ export function Manager({
                                       ),
                                     )
                                   }
-                                  className="rounded-lg p-2 text-[#8a9a89] hover:bg-[#f2f5ef]"
+                                  className="rounded-lg p-2 text-[#8a9a89] hover:bg-[#f2f5ef] disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   {product.available ? (
                                     <ToggleRight size={21} className="text-[#5c9c60]" />
@@ -1319,18 +1324,20 @@ export function Manager({
                                 </button>
                                 <button
                                   onClick={() => openEdit(product)}
-                                  className="rounded-lg border border-[#e6ebe4] px-3 py-1.5 text-[11px] font-semibold text-[#527457] hover:bg-[#f4f8f1]"
+                                  disabled={planBlocked}
+                                  className="rounded-lg border border-[#e6ebe4] px-3 py-1.5 text-[11px] font-semibold text-[#527457] hover:bg-[#f4f8f1] disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   Editar
                                 </button>
                                 <button
                                   aria-label={`Excluir ${product.name}`}
                                   title="Excluir produto"
+                                  disabled={planBlocked}
                                   onClick={() => {
                                     if (window.confirm(`Excluir ${product.name} do cardápio?`))
                                       onProducts(products.filter((p) => p.id !== product.id));
                                   }}
-                                  className="rounded-lg p-2 text-[#b1bcb0] hover:bg-[#fdf0ed] hover:text-[#c56b59]"
+                                  className="rounded-lg p-2 text-[#b1bcb0] hover:bg-[#fdf0ed] hover:text-[#c56b59] disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   <Trash2 size={16} />
                                 </button>
@@ -1443,21 +1450,26 @@ export function Manager({
                       ) : (
                         <button
                           onClick={() => {
+                            // Modo consulta: não entra no rename inline.
+                            if (planBlocked) return;
                             setEditingCategory(category);
                             setCategoryDraft(category);
                           }}
-                          className="text-[11px] font-semibold text-[#638267] hover:underline"
+                          disabled={planBlocked}
+                          className="text-[11px] font-semibold text-[#638267] hover:underline disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           Editar
                         </button>
                       )}
                       <button
                         aria-label={`Excluir ${category}`}
-                        disabled={products.some((p) => p.category === category)}
+                        disabled={products.some((p) => p.category === category) || planBlocked}
                         title={
-                          products.some((p) => p.category === category)
-                            ? "Mova os produtos antes de excluir"
-                            : "Excluir categoria"
+                          planBlocked
+                            ? "Assinatura bloqueada"
+                            : products.some((p) => p.category === category)
+                              ? "Mova os produtos antes de excluir"
+                              : "Excluir categoria"
                         }
                         onClick={() => onCategories(categories.filter((c) => c !== category))}
                         className="rounded-lg p-2 text-[#b8beb5] hover:bg-[#fdf0ed] hover:text-[#c56b59] disabled:cursor-not-allowed disabled:opacity-40"
@@ -1472,6 +1484,7 @@ export function Manager({
                 className="mt-6 flex max-w-md gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
+                  if (planBlocked) return;
                   if (
                     newCategory.trim() &&
                     !categories.some((c) => c.toLowerCase() === newCategory.trim().toLowerCase())
@@ -1485,10 +1498,15 @@ export function Manager({
                   value={newCategory}
                   onChange={(event) => setNewCategory(event.target.value)}
                   placeholder="Nome da nova categoria"
+                  disabled={planBlocked}
                   className="input-field min-w-0 flex-1"
                   required
                 />
-                <button className="btn-primary" type="submit">
+                <button
+                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  type="submit"
+                  disabled={planBlocked}
+                >
                   <Plus size={16} /> Adicionar
                 </button>
               </form>
@@ -1793,7 +1811,7 @@ export function Manager({
                 <button
                   type="button"
                   onClick={() => void saveSecurity()}
-                  disabled={savingSecurity}
+                  disabled={savingSecurity || planBlocked}
                   className="btn-primary disabled:opacity-70"
                 >
                   {savingSecurity ? "Salvando..." : "Salvar segurança"}
@@ -2087,7 +2105,7 @@ export function Manager({
                     <button
                       type="button"
                       onClick={() => void savePayments()}
-                      disabled={savingPayments}
+                      disabled={savingPayments || planBlocked}
                       className="btn-primary disabled:opacity-70"
                     >
                       {savingPayments ? "Salvando..." : "Salvar pagamentos"}
@@ -2870,7 +2888,11 @@ export function Manager({
                 )}
               </div>
             </div>
-            <button type="submit" className="btn-primary mt-6 w-full justify-center">
+            <button
+              type="submit"
+              disabled={planBlocked}
+              className="btn-primary mt-6 w-full justify-center disabled:cursor-not-allowed disabled:opacity-60"
+            >
               Salvar produto <Check size={16} />
             </button>
           </form>
