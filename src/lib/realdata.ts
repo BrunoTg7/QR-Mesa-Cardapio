@@ -26,7 +26,15 @@ import {
 import { generatePin } from "./security";
 import { normalizeRestaurant, type Restaurant } from "./auth";
 import { normalizeWindows } from "./schedule";
-import { tableLimit, tableLimitMessage, trialEndsIn } from "./subscription";
+import {
+  canVerify,
+  tableLimit,
+  tableLimitMessage,
+  trialEndsIn,
+  verifyMessage,
+  verifyResultOutcome,
+  type VerifyOutcome,
+} from "./subscription";
 import { normalizeTheme, type ThemeSettings } from "./theme";
 
 export type Category = { id: string; name: string; position: number };
@@ -1410,6 +1418,72 @@ export async function startPlanCheckout(input: {
     return { initPoint: raw.initPoint, error: null };
   } catch {
     return { initPoint: null, error: planCheckoutError() };
+  }
+}
+
+// ---------------------------------------------------------------
+// Reconciliação sob demanda (spec 2026-10-17): o webhook é otimização,
+// não mais a única fonte. Um clique no gate/banner/Settings consulta o
+// GET /preapproval/{id} pela edge function plans-verify, que reaplica o
+// estado autoritativo do MP pela MESMA RPC idempotente (migração 15).
+// O throttle é tentativa-base: gravar ANTES do invoke faz qualquer
+// tentativa consumir a janela de 60s, protegendo a cota do MP mesmo
+// quando a chamada falha. localStorage em try/catch (modo privado =
+// fail-open: segue sem janela, nunca trava o usuário).
+// ---------------------------------------------------------------
+
+export type VerifySubscriptionResult = { outcome: VerifyOutcome; message: string };
+
+const verifyKey = (restaurantId?: string) => `verify:${restaurantId ?? "all"}`;
+
+const readVerifyStamp = (key: string): number | null => {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeVerifyStamp = (key: string, at: number): void => {
+  try {
+    window.localStorage.setItem(key, String(at));
+  } catch {
+    // Sem storage (modo privado/quota): segue sem janela — o servidor ainda valida.
+  }
+};
+
+export async function verifySubscription(restaurantId?: string): Promise<VerifySubscriptionResult> {
+  // Sem cliente não há invoke possível; não consome a janela por isso.
+  if (!supabase) return { outcome: "erro", message: verifyMessage("erro") };
+
+  const key = verifyKey(restaurantId);
+  if (!canVerify(readVerifyStamp(key), Date.now()))
+    return { outcome: "throttled", message: verifyMessage("throttled") };
+  writeVerifyStamp(key, Date.now());
+
+  try {
+    const { data, error } = await supabase.functions.invoke("plans-verify", {
+      body: restaurantId ? { restaurantId } : {},
+    });
+    if (error) {
+      // 404 = função ainda não publicada; 409 = plataforma sem token; etc.
+      // (mesmo padrão de startPlanCheckout: o status mora no context.)
+      const status = (error as { context?: { status?: number } }).context?.status;
+      return { outcome: "erro", message: verifyMessage("erro", status) };
+    }
+    const raw = (data ?? {}) as { ok?: boolean; results?: { status?: unknown }[] };
+    if (raw.ok !== true) return { outcome: "erro", message: verifyMessage("erro") };
+    // O shape checked:false não traz results — cai em [] e vira sem-cobranca.
+    const statuses = Array.isArray(raw.results)
+      ? raw.results.map((result) => String(result?.status ?? ""))
+      : [];
+    const outcome = verifyResultOutcome(statuses);
+    return { outcome, message: verifyMessage(outcome) };
+  } catch {
+    return { outcome: "erro", message: verifyMessage("erro") };
   }
 }
 
