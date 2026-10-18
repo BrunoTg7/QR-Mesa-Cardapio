@@ -15,7 +15,7 @@ import {
   UtensilsCrossed,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { money, type Product } from "./data";
 import {
   clearUrlHash,
@@ -28,7 +28,9 @@ import {
   type Restaurant,
 } from "./lib/auth";
 import { usePublicMenu, useSession } from "./lib/hooks";
+import { verifySubscription } from "./lib/realdata";
 import { isOpenNow } from "./lib/schedule";
+import { verifyMessage, verifyTone, type VerifyOutcome } from "./lib/subscription";
 import { DEMO_SLUG, parsePublicRoute, tableListPath, tableQrPath } from "./lib/routes";
 import PasswordFields from "./PasswordFields";
 import { DEFAULT_THEME, fontLinkHref, themeVars, type ThemeSettings } from "./lib/theme";
@@ -1391,6 +1393,11 @@ function Legal({ path, go }: { path: "/termos" | "/privacidade"; go: Props["go"]
   );
 }
 
+// Estado do banner de retorno do checkout: nulo = sem sessão (ou o
+// parâmetro não é um retorno de verdade) → copy estática de sempre;
+// "verificando" = chamada em voo; "pronto" = outcome do plans-verify.
+type VerifyBanner = null | { phase: "verificando" } | { phase: "pronto"; outcome: VerifyOutcome };
+
 export default function PublicSite({ path, go, products, authApi }: Props) {
   const [mobileMenu, setMobileMenu] = useState(false);
   const isAuth =
@@ -1405,6 +1412,42 @@ export default function PublicSite({ path, go, products, authApi }: Props) {
   // O auto_return só dispara depois do pagamento aprovado; sem esse parâmetro
   // a landing fica exatamente como sempre esteve.
   const checkoutReturn = new URLSearchParams(window.location.search).get("assinatura");
+
+  // Reconciliação sob demanda (spec 2026-10-17): com retorno do checkout e
+  // sessão, o banner CONSULTA o plans-verify em vez de prometer "aprovado"
+  // cegamente — o auto_return chega mesmo quando o webhook não processou.
+  // Sem sessão → copy estático de sempre; sem clique não há chamada.
+  const { session, ready: sessionReady } = useSession();
+  const [banner, setBanner] = useState<VerifyBanner>(() =>
+    checkoutReturn === "retorno" ? { phase: "verificando" } : null,
+  );
+  const autoVerifyStarted = useRef(false);
+  useEffect(() => {
+    if (checkoutReturn !== "retorno" || !sessionReady) return;
+    if (!session) {
+      setBanner(null); // sem sessão → texto estático de hoje
+      return;
+    }
+    if (autoVerifyStarted.current) return; // StrictMode/dupla montagem → 1 chamada
+    autoVerifyStarted.current = true;
+    setBanner({ phase: "verificando" });
+    void verifySubscription().then((result) =>
+      // modo "all" (sem restaurantId): o servidor acha as lojas donas do caller
+      setBanner({ phase: "pronto", outcome: result.outcome }),
+    );
+  }, [checkoutReturn, sessionReady, session]);
+
+  // Texto/tom do banner. Null = sem sessão (ou não-retorno): mantém a copy
+  // estática de sempre; "verificando" promete só a espera; "pronto" é o
+  // contrato literal da §4. Tom de erro espelha o checkoutError do Settings.
+  const bannerOutcome = banner?.phase === "pronto" ? banner.outcome : null;
+  const bannerText =
+    banner === null
+      ? "Pagamento aprovado! Sua assinatura está ativa. Se o painel ainda mostrar o teste, recarregue a página."
+      : banner.phase === "verificando"
+        ? "Confirmando seu pagamento com o Mercado Pago…"
+        : verifyMessage(banner.outcome);
+  const bannerIsSuccess = bannerOutcome === null || verifyTone(bannerOutcome) === "success";
 
   // Página do restaurante: header da empresa (logo + nome), sem "Entrar" /
   // "Começar grátis" e sem o footer da plataforma.
@@ -1507,10 +1550,13 @@ export default function PublicSite({ path, go, products, authApi }: Props) {
             {checkoutReturn === "retorno" && (
               <p
                 role="status"
-                className="mx-auto mb-8 max-w-[560px] rounded-xl border border-[#cfe3c3] bg-[#edf7e9] px-4 py-3 text-center text-[13px] font-semibold text-[#3e774a]"
+                className={`mx-auto mb-8 max-w-[560px] rounded-xl border px-4 py-3 text-center text-[13px] font-semibold ${
+                  bannerIsSuccess
+                    ? "border-[#cfe3c3] bg-[#edf7e9] text-[#3e774a]"
+                    : "border-[#f0d6c9] bg-[#fff1ed] text-[#ba604d]"
+                }`}
               >
-                Pagamento aprovado! Sua assinatura está ativa. Se o painel ainda mostrar o teste,
-                recarregue a página.
+                {bannerText}
               </p>
             )}
             <Plans go={go} />
