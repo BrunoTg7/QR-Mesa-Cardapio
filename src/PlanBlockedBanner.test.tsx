@@ -58,9 +58,7 @@ describe("PlanBlockedBanner", () => {
     const busy = screen.getByRole("button", { name: "Abrindo checkout..." });
     expect(busy).toBeDisabled();
     resolveSubscribe();
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /assinar por/i })).toBeEnabled(),
-    );
+    await waitFor(() => expect(screen.getByRole("button", { name: /assinar por/i })).toBeEnabled());
   });
 
   it("'Já fiz o pagamento' dispara a verificação", async () => {
