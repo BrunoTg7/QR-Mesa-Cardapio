@@ -164,6 +164,12 @@ npx tsc --noEmit  # typecheck
   ```
   Registrar `https://<ref>.supabase.co/functions/v1/plans-webhook` no painel do MP e
   cadastrar o domínio do site como domínio de retorno.
+- [ ] **`supabase/functions/plans-verify/index.ts` publicada** — reconciliação sob demanda
+  (spec 2026-10-17): o gate/banner/Settings consultam o MP quando o webhook não chegou.
+  ```bash
+  supabase functions deploy plans-verify   # MANTER verify-jwt (só o painel/landing logados chamam)
+  ```
+  Sem esta função o botão "Verificar pagamento" responde 404 ("ainda não foi publicada").
 - [ ] **Confirmar `.env` de produção** na Vercel: `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` (nunca `service_role`).
 
 ### 🟡 Estrutura
