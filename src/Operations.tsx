@@ -745,6 +745,7 @@ export function Manager({
   selfId,
   qrPrefix = "/mesa/",
   canManageTeam = true,
+  planBlocked = false,
   restaurantName = "",
   logoUrl = "",
   qrStyle,
@@ -768,6 +769,9 @@ export function Manager({
   selfId: string;
   qrPrefix?: string;
   canManageTeam?: boolean;
+  // Modo consulta (spec 2026-10-18): assinatura bloqueada — os mutadores
+  // internos (cupom/equipe) recusam; os demais caminhos já voltam pelo App.
+  planBlocked?: boolean;
   restaurantName?: string;
   logoUrl?: string;
   qrStyle?: QrStyle | null;
@@ -865,6 +869,10 @@ export function Manager({
   const applyCouponToggle = async (coupon: Coupon) => {
     // Ativo/inativo sem modal: save reenvia a linha inteira (o toggle é a
     // única coluna que muda; sem DELETE na tabela, is_active desliga o cupom.
+    if (planBlocked) {
+      window.alert("Assinatura bloqueada — assine para religar o cardápio.");
+      return;
+    }
     const error = await saveCoupon({
       id: coupon.id,
       restaurantId,
@@ -898,6 +906,10 @@ export function Manager({
     });
   const saveCouponDraft = async () => {
     if (!couponDraft) return;
+    if (planBlocked) {
+      window.alert("Assinatura bloqueada — assine para religar o cardápio.");
+      return;
+    }
     const code = couponDraft.code.trim().toUpperCase();
     const value = Number(couponDraft.discountValue);
     if (!code) {

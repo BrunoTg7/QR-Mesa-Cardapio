@@ -119,6 +119,9 @@ export default function AccountSettings({
   // Assinatura (Fase 4 da produção): mesma fonte do gate (membership), só
   // muda quem cobra — antes texto na landing, agora checkout do Mercado Pago.
   const subState = restaurant ? subscriptionState(restaurant) : null;
+  // Modo consulta (spec 2026-10-18): bloqueado → aba Restaurante só leitura;
+  // Conta/Segurança e o card Assinatura continuam vivos (é a saída de compra).
+  const planBlocked = subState === "vencido" || subState === "suspenso";
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   // Reconciliação sob demanda (spec 2026-10-17): quem já pagou e não vê o
@@ -293,7 +296,7 @@ export default function AccountSettings({
 
   const saveRestaurant = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!restaurant || !canEditRestaurant) return;
+    if (!restaurant || !canEditRestaurant || planBlocked) return;
     setRestaurantError("");
     setRestaurantSuccess("");
     const normalized = slugify(placeSlug);
@@ -686,12 +689,21 @@ export default function AccountSettings({
                 Restaurante
               </h2>
               <p className="text-[12px] text-[#849388]">
-                {canEditRestaurant
-                  ? "Aparece no cardápio e no QR Code da mesa"
-                  : "Somente o dono pode editar estes dados"}
+                {planBlocked
+                  ? "Assinatura bloqueada — assine para religar e editar"
+                  : canEditRestaurant
+                    ? "Aparece no cardápio e no QR Code da mesa"
+                    : "Somente o dono pode editar estes dados"}
               </p>
             </div>
           </div>
+
+          {planBlocked && (
+            <p className="mt-4 max-w-[460px] rounded-lg bg-[#fff1ed] px-3 py-2 text-[12px] text-[#ba604d]">
+              Os dados do restaurante ficaram em consulta. Use o banner no topo para assinar e
+              religar a edição.
+            </p>
+          )}
 
           <form onSubmit={saveRestaurant} className="mt-5 max-w-[460px] space-y-1">
             <label className="block text-[12px] font-bold text-[#354e3b]" htmlFor="rest-nome">
@@ -699,7 +711,7 @@ export default function AccountSettings({
               <input
                 id="rest-nome"
                 required
-                disabled={!canEditRestaurant}
+                disabled={!canEditRestaurant || planBlocked}
                 value={placeName}
                 onChange={(event) => setPlaceName(event.target.value)}
                 placeholder="Casa do Pátio"
@@ -712,7 +724,7 @@ export default function AccountSettings({
               <input
                 id="rest-slug"
                 required
-                disabled={!canEditRestaurant}
+                disabled={!canEditRestaurant || planBlocked}
                 value={placeSlug}
                 onChange={(event) => setPlaceSlug(event.target.value)}
                 placeholder="casa-do-patio"
@@ -727,7 +739,7 @@ export default function AccountSettings({
               Cidade
               <input
                 id="rest-cidade"
-                disabled={!canEditRestaurant}
+                disabled={!canEditRestaurant || planBlocked}
                 value={city}
                 onChange={(event) => setCity(event.target.value)}
                 placeholder="São Paulo"
@@ -749,7 +761,7 @@ export default function AccountSettings({
               </p>
             )}
 
-            {canEditRestaurant && (
+            {canEditRestaurant && !planBlocked && (
               <div className="pt-4">
                 <button type="submit" disabled={savingRestaurant} className="btn-primary">
                   {savingRestaurant ? "Salvando..." : "Salvar restaurante"}

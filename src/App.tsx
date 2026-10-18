@@ -18,8 +18,8 @@ import Customer from "./Customer";
 import MfaGate from "./MfaGate";
 import PlanLimitModal from "./PlanLimitModal";
 import { NotificationsModal, NotificationsPage, unreadCount } from "./Notifications";
+import PlanBlockedBanner from "./PlanBlockedBanner";
 import PublicSite, { UnderConstruction } from "./PublicSite";
-import SubscriptionGate from "./SubscriptionGate";
 import TablePicker from "./TablePicker";
 import { supabase } from "./lib/backend";
 import {
@@ -59,6 +59,7 @@ import {
   savePaymentConfig,
   saveProductSuggestions,
   sessionErrorMessage,
+  startPlanCheckout,
   syncCategories,
   syncProducts,
   syncTables,
@@ -1037,11 +1038,26 @@ export default function App() {
     setVerifyNote(result.outcome === "ativo" ? null : result.message);
     refreshMembership();
   };
-  // A nota é prop do gate: quando o bloqueio cai (a membership relida diz
-  // ativo), limpa — senão ela reapareceria na próxima vez que bloquear.
+  // A nota é prop do gate/banner: quando o bloqueio cai (a membership relida
+  // diz ativo), limpa — senão ela reapareceria na próxima vez que bloquear.
   useEffect(() => {
     if (!subscriptionBlocked) setVerifyNote(null);
   }, [subscriptionBlocked]);
+  // Reativação (spec 2026-10-18): mesmo caminho do card Assinatura do
+  // Settings — o preço vem do servidor (plans-checkout), nunca do corpo;
+  // erro de checkout vira nota no banner de assinatura.
+  const subscribeThenCheckout = async () => {
+    if (!membership) return;
+    const result = await startPlanCheckout({
+      restaurantId: membership.restaurant.id,
+      plan: membership.restaurant.plan === "profissional" ? "profissional" : "basico",
+    });
+    if (result.error) {
+      setVerifyNote(result.error);
+      return;
+    }
+    if (result.initPoint) window.location.href = result.initPoint;
+  };
   const trialDays = trialDaysLeft(trialEndsAt);
   // Enquanto o trial está rolando, marca o instante exato do vencimento e
   // força re-render — é o gate (e o banner) que passam a ser desenhados.
@@ -1617,19 +1633,6 @@ export default function App() {
     // Sem isto o AccountSettings monta com restaurant ainda nulo e o estado
     // dos campos fica vazio para sempre (useState lê props só na montagem).
     if (!membershipChecked) return <BootScreen text="Carregando dados da conta..." />;
-    // Mesmo gate do painel: sem ele dava para editar o restaurante pelo
-    // buraco das configurações de conta com assinatura vencida (D5: gate é
-    // tela cheia na mesma URL, não redirect).
-    if (subscriptionBlocked)
-      return (
-        <SubscriptionGate
-          state={subscription}
-          go={go}
-          onLogout={logout}
-          onRefresh={verifyThenRefresh}
-          note={verifyNote}
-        />
-      );
     return (
       <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
         <header className="flex h-[72px] items-center justify-between bg-[#18342d] px-5 text-white md:px-9">
@@ -1667,6 +1670,17 @@ export default function App() {
           </div>
         </header>
         <main className="px-5 py-9 md:px-9">
+          {/* Modo consulta (spec 2026-10-18): o painel abre; o banner explica
+              e é o caminho de reativação — conta e assinatura seguem vivas. */}
+          {(subscription === "vencido" || subscription === "suspenso") && (
+            <PlanBlockedBanner
+              state={subscription}
+              plan={membership?.restaurant.plan ?? "basico"}
+              note={verifyNote}
+              onSubscribe={subscribeThenCheckout}
+              onVerify={verifyThenRefresh}
+            />
+          )}
           <Suspense fallback={<div className="empty-state">Carregando configurações...</div>}>
             <AccountSettings
               email={session.user.email ?? ""}
@@ -1698,18 +1712,6 @@ export default function App() {
       ) : (
         <NoRestaurant onLogout={logout} />
       );
-    // Gate de assinatura antes de qualquer coisa que monte o painel (MFA já
-    // foi avaliado acima) e antes do filtro de seções — a URL não muda (D5).
-    if (subscriptionBlocked)
-      return (
-        <SubscriptionGate
-          state={subscription}
-          go={go}
-          onLogout={logout}
-          onRefresh={verifyThenRefresh}
-          note={verifyNote}
-        />
-      );
     if (!allowedSections.includes(section))
       return <BootScreen text="Sem permissão para acessar esta seção..." />;
     const restaurant = membership.restaurant;
@@ -1726,7 +1728,13 @@ export default function App() {
     const notify = (error: string | null) => {
       if (error) window.alert(`Não foi possível salvar: ${error}`);
     };
+    // Modo consulta (spec 2026-10-18): mutações de produto/config recusadas
+    // com aviso — a saída real é o banner de assinatura no topo do painel.
+    const blockedNotice =
+      "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.";
+    const blockedAlert = () => window.alert(blockedNotice);
     const onPanelOrder = async (order: Order) => {
+      if (subscriptionBlocked) return blockedAlert();
       const table = panel.tables.find((item) => item.id === panelTable);
       if (!table?.uid) {
         window.alert("Mesa não encontrada para registrar o pedido.");
@@ -1830,6 +1838,7 @@ export default function App() {
     // S8: régua anti-fraude do QR (raio + limiar). Mesmo molde do
     // onPrintSettings: salva e recarrega a membership para o valor voltar.
     const onSecuritySettings = async (next: SecuritySettings) => {
+      if (subscriptionBlocked) return blockedNotice; // Manager mostra no erro dele
       const error = await updateSecuritySettings(restaurant.id, next);
       notify(error);
       if (!error) setMembershipVersion((value) => value + 1);
@@ -1839,6 +1848,7 @@ export default function App() {
     // Mesmo molde do onSecuritySettings — salva e sincroniza o estado que o
     // Caixa (e agora o Manager) já lê.
     const onPaymentConfig = async (next: PaymentConfig) => {
+      if (subscriptionBlocked) return blockedNotice; // Manager mostra no erro dele
       const error = await savePaymentConfig({ restaurantId: restaurant.id, config: next });
       notify(error);
       if (!error) setPaymentConfig(next);
@@ -1880,6 +1890,7 @@ export default function App() {
       next: Product[],
       edit?: { productId: string; ids: string[] },
     ) => {
+      if (subscriptionBlocked) return blockedAlert();
       const error = await syncProducts(next, {
         restaurantId: restaurant.id,
         current: panel.products,
@@ -1897,6 +1908,7 @@ export default function App() {
       await panel.reloadProducts();
     };
     const onPanelCategories = async (next: string[]) => {
+      if (subscriptionBlocked) return blockedAlert();
       notify(
         await syncCategories(next, {
           restaurantId: restaurant.id,
@@ -2064,6 +2076,17 @@ export default function App() {
             </div>
           </header>
           <main className="px-5 pb-16 pt-8 md:px-9 md:pt-10">
+            {/* Modo consulta (spec 2026-10-18): assinatura bloqueada não derruba
+                mais o painel — o banner no topo é o caminho de reativação. */}
+            {(subscription === "vencido" || subscription === "suspenso") && (
+              <PlanBlockedBanner
+                state={subscription}
+                plan={restaurant.plan}
+                note={verifyNote}
+                onSubscribe={subscribeThenCheckout}
+                onVerify={verifyThenRefresh}
+              />
+            )}
             {subscription === "trial" && trialDays !== null && (
               <div className="mb-5 flex flex-col gap-3 rounded-xl border border-[#f0e2bd] bg-[#fff8e8] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[12.5px] font-semibold leading-5 text-[#7a5c1e]">
@@ -2099,7 +2122,7 @@ export default function App() {
                     products={panel.products}
                     categories={panel.categories.map((category) => category.name)}
                     tables={panel.tables}
-                    canEdit={role === "dono" || role === "gerente"}
+                    canEdit={(role === "dono" || role === "gerente") && !subscriptionBlocked}
                     go={go}
                     onSaved={() => setMembershipVersion((value) => value + 1)}
                   />
@@ -2174,11 +2197,13 @@ export default function App() {
                     restaurantId={restaurant.id}
                     selfId={session.user.id}
                     qrPrefix={qrPrefix}
-                    canManageTeam={role === "dono"}
+                    canManageTeam={role === "dono" && !subscriptionBlocked}
+                    planBlocked={subscriptionBlocked}
                     restaurantName={restaurant.name}
                     logoUrl={restaurant.logo_url}
                     qrStyle={restaurant.qr_style}
                     onQrStyle={async (style) => {
+                      if (subscriptionBlocked) return blockedAlert();
                       const error = await updateRestaurantBrand({
                         restaurantId: restaurant.id,
                         qrStyle: style,
