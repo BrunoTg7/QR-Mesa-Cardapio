@@ -28,7 +28,7 @@ ativas) e **Profissional R$ 89,90** (ilimitado). Trial de 7 dias sem cartão.
 |---|---|
 | Front | React 19 + TypeScript 5.7 + Vite 8 + Tailwind CSS v4 |
 | Backend/BaaS | Supabase (Postgres + Auth + Realtime + Storage + Edge Functions em Deno) |
-| Pagamentos | Mercado Pago (Pix + Checkout Pro / Preapproval) |
+| Pagamentos | Mercado Pago (Pix + Checkout Pro / Preapproval + checkout transparente na landing) |
 | Deploy | Vercel (front) + Supabase (functions/banco) |
 | Monitoria | Sentry (opcional, via env `VITE_SENTRY_DSN`) |
 | Testes | Vitest + testing-library (jsdom) |
@@ -59,38 +59,48 @@ para quem ainda não cadastrou.
 4. **Caixa** → monta a conta (`bills`), aplica taxa/desconto/gorjeta/cupom e
    registra o pagamento. Pix estático é gerado **localmente** (payload EMV/BRCODE
    montado no front, sem gateway).
-5. **Assinatura** → o dono clica "Assinar" em Configurações → Conta; uma edge
-   function cria uma preapproval no Mercado Pago e devolve a URL do checkout
-   hospedado. O webhook atualiza `restaurants.status` → o gate reage.
+5. **Assinatura** → o dono clica "Assinar" (na landing `/planos` ou em
+   Configurações → Conta). Na **landing** abre um **modal com checkout
+   transparente**: cartão 100% no próprio site via SDK do MP (1x, token →
+   `plans-subscribe` → preapproval `authorized` → RPC ativa na hora) ou
+   Pix/boleto por redirect ao checkout hospedado. No **painel** (banner e
+   Settings) segue o redirect hospedado direto. Webhook e reconciliação
+   (`plans-verify`) atualizam `restaurants.status` → o gate reage. O cadastro
+   começa com 7 dias de trial sem cartão.
 
 ---
 
-## 4. Estado atual (verificado em 2026-10)
+## 4. Estado atual (verificado em 2026-10-26)
 
-**Banco: 100% aplicado.** Migrações `01`…`15` rodadas e conferidas via script de
-diagnóstico somente-leitura (`supabase/diagnostico_producao.sql`): schema, RLS,
-RPCs com grants corretos por papel, storage `assets`, `pg_cron` ativo, publicação
-realtime completa e super admin promovido.
+**Banco: migrações 01…16 aplicadas** (schema, RLS, RPCs por papel, storage
+`assets`, `pg_cron`, publicação realtime e super admin — conferido por script
+somente-leitura). **A 17 (chave pública do MP) está criada no repo e pendente
+de aplicar.**
 
-**Código: pronto e com pipeline verde.** 8 commits; CI (GitHub Actions) roda
-`typecheck` → `test` → `format` → `build`. **69 testes em 7 arquivos** cobrindo a
-lógica que quebra em silêncio: assinatura (matriz de estados + trial), janelas de
-venda, **Pix (CRC16/CCITT-FALSE do BR Code)**, segurança (haversine/GPS + régua
-de risco), tema (normalize + contraste), monitoria (silêncio sem DSN) e o
-componente do gate de assinatura.
+**Código: ~30 commits e pipeline verde.** O CI (GitHub Actions) roda
+`typecheck` → `test` → `format` → `build`; **150 testes** cobrem assinatura
+(matriz de estados + trial), Pix (CRC16/CCITT-FALSE do BR Code), segurança
+(haversine/GPS + régua de risco), tema, seo, **loader do SDK do MP**, **modal
+de checkout transparente** e o gate de assinatura. Repo no GitHub
+(`BrunoTg7/QR-Mesa-Cardapio`, privado) com README, badge de CI e ~30 commits
+pushados.
 
-**LGPD:** `/termos` e `/privacidade` reescritos para o sistema real (papel do
-controlador = restaurante, operador = plataforma, dados coletados, base legal,
-operadores Supabase/Mercado Pago, direitos do titular). Pendente revisão jurídica.
+**Checkout transparente implementado** (modal na landing `/planos`): cartão
+no próprio site, Pix/boleto no redirect hospedado e fallback hospedado se o
+form não montar — **ainda não testado contra o ambiente TEST do MP** (depende
+dos deploys abaixo). **SEO implementado**: meta por rota aplicada em JS,
+`robots.txt` e `sitemap.xml` emitidos no build via plugin do `vite.config.ts`
+(com `SITE_URL`), mesa do QR e 404 `noindex`. **LGPD**: `/termos` e
+`/privacidade` no ar (revisão jurídica pendente).
 
-**O que ainda NÃO foi feito** (tudo depende de credenciais do dono, não de código):
-- Deploy do front na Vercel + domínio próprio.
-- Re-deploy de `pix-charge` e `payments-webhook` com `--no-verify-jwt` (hoje eles
-  são recusados pelo gateway por falta de JWT — Pix dinâmico e webhook estão inoperantes).
-- Publicar `plans-checkout` (mantendo verify-jwt) e `plans-webhook` (no-verify-jwt).
-- Preencher `private.payment_secrets` e `private.platform_secrets` + registrar os
-  webhooks no painel do Mercado Pago.
-- Push para o GitHub.
+**O que ainda NÃO foi feito** (depende de credenciais do dono, não de código):
+- Aplicar a migração 17 e dar deploy de `plans-checkout` e `plans-subscribe`.
+- Preencher `mp_public_key` (TEST) em `private.platform_secrets`.
+- Publicar `pix-charge`, `payments-webhook` e `plans-webhook` com
+  `--no-verify-jwt` e registrar os webhooks no painel do Mercado Pago.
+- Deploy na Vercel (envs `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
+  `SITE_URL`) + Search Console (sitemap/indexação).
+- Troca para token do Mercado Pago de produção.
 
 ---
 
@@ -120,6 +130,14 @@ Registrar isto evita que a revisão aponte como "problema" algo que é intencion
 - **Impressão em rede (porta 9100) foi descartada** e **automação de WhatsApp foi
   adiada**: ambas exigiriam software instalado na loja ou conta Meta verificada —
   incompatíveis com o "só escanear o QR".
+- **Checkout transparente: RPC falhou → resposta `200 activated:false`.** O front
+  cai no `verifySubscription` em vez de 500 — nunca reenviar o token de cartão,
+  que é de uso único (evita uma 2ª assinatura com token queimado).
+- **Modal só na landing** — banner do painel e Settings seguem o redirect
+  hospedado (escopo aprovado); parcelas travadas em 1x (mensalidade não parcela).
+- **SEO via JS + build** — meta por rota aplicada em runtime (o Google executa
+  JS) e `robots.txt`/`sitemap.xml` nascem do `vite.config.ts` como fonte única;
+  cardápio da mesa e 404 são `noindex`.
 
 ---
 
@@ -128,7 +146,9 @@ Registrar isto evita que a revisão aponte como "problema" algo que é intencion
 Estes são os lugares onde eu pediria uma segunda opinião:
 
 1. **Sem testes de integração/E2E.** Só unitários. O fluxo pedido→cozinha→caixa→Pix
-   não tem automatização; é validado manualmente a cada mudança.
+   não tem automatização; é validado manualmente a cada mudança. O novo loop do
+   checkout transparente (402 → retry → verify → fallback) também foi coberto
+   só por teste unitário.
 2. **`subscription.ts` é a fonte da verdade da ativação, mas só tem teste unitário.**
    O gate que bloqueia o cliente (estado `suspenso`) não tem teste de componente
    cobrindo a transição real vinda do banco.
@@ -144,6 +164,10 @@ Estes são os lugares onde eu pediria uma segunda opinião:
    de abuso (cadastro descartável).
 7. **`pg_cron` fecha mesa ociosa, mas é best-effort.** Se a extensão cair ou o job
    sumir, mesas ficam abertas para sempre (há fallback no aparelho, mas depende dele).
+8. **O cartão do checkout transparente ainda não rodou contra o ambiente TEST
+   do Mercado Pago.** O caminho completo (token → preapproval → ativação) depende
+   da migração 17, dos deploys e da `mp_public_key`, que estão pendentes; até lá
+   o modal cai no fallback hospedado por design.
 
 ---
 
@@ -173,6 +197,23 @@ Pode responder todas, ou só as que valerem:
 8. **Está pronto para colocar no ar?** Considerando que banco e código estão prontos
    e só falta deploy/credenciais, o que você bloquearia antes de aceitar o primeiro
    cliente pagante?
+9. **Checkout transparente (novo):** o loop cartão → 402 (retry livre) →
+   `activated:false` (verify até 1x) → verify não resolve (fase "falha", só
+   fallback hospedado) está bem resolvido? Há risco de cobrança duplicada ou
+   assinatura órfã no meio do caminho?
+10. **Idempotência da ativação:** a mesma assinatura pode ser confirmada por três
+    caminhos (RPC dentro do `plans-subscribe`, webhook do MP e `plans-verify` por
+    busca). A chave `mp_preapproval_id` basta para garantir uma linha e uma
+    ativação, mesmo com reenvio do webhook fora de ordem?
+11. **SEO:** meta por rota aplicada em JS + sitemap com lista fixa de rotas
+    (cardápios dinâmicos ficam de fora por enquanto) é suficiente para indexar a
+    landing? O que mais você faria indexar, e há risco em confiar na execução de
+    JS pelo Google?
+12. **Negócio:** Básico R$ 49,90 (até 15 mesas) × Profissional R$ 89,90
+    (ilimitado), trial de 7 dias sem cartão — precificação e limites fazem
+    sentido para restaurantes pequenos? O que você mudaria na oferta?
+13. **Produto/crescimento:** olhando os fluxos do §3, o que você adicionaria ou
+    mudaria primeiro — feature, onboarding do restaurante, material de vendas?
 
 ---
 
