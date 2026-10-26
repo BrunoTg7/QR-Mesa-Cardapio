@@ -4,11 +4,11 @@
 // dispara os callbacks que o SDK dispararia e valida as transições de tela,
 // incluindo o caminho de ativação diferida (RPC falhou/status pendente →
 // verifySubscription) que protege contra o retry gerar 2ª assinatura.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PlanCheckoutModal from "./PlanCheckoutModal";
-import type { MpCardFormConfig } from "./lib/mpSdk";
+import type { MpCardFormConfig, MpCardFormData } from "./lib/mpSdk";
 import { createCardForm, loadMpSdk } from "./lib/mpSdk";
 import { fetchPlanPublicKey, subscribeWithCard, verifySubscription } from "./lib/realdata";
 
@@ -30,7 +30,10 @@ const mockedVerify = vi.mocked(verifySubscription);
 
 let capturedConfig: MpCardFormConfig | null;
 let cardFormData: { token?: string; cardholderEmail?: string };
-let fakeForm: { getCardFormData: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> };
+let fakeForm: {
+  getCardFormData: Mock<() => MpCardFormData>;
+  destroy: Mock<() => void>;
+};
 
 const renderModal = () => {
   const onHosted = vi.fn(async () => null as string | null);
@@ -70,8 +73,8 @@ beforeEach(() => {
   capturedConfig = null;
   cardFormData = { token: "tok-1", cardholderEmail: "dono@exemplo.com" };
   fakeForm = {
-    getCardFormData: vi.fn(() => ({ ...cardFormData })),
-    destroy: vi.fn(),
+    getCardFormData: vi.fn((): MpCardFormData => ({ ...cardFormData })),
+    destroy: vi.fn((): void => {}),
   };
   mockedLoad.mockResolvedValue(undefined);
   mockedKey.mockResolvedValue({ publicKey: "TEST-fake", error: null });
@@ -98,9 +101,7 @@ describe("PlanCheckoutModal", () => {
     await mountForm();
     cardFormData = {};
     await submit();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      /não foi possível ler os dados do cartão/i,
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível ler os dados do cartão/i);
     expect(mockedSubscribe).not.toHaveBeenCalled();
     expect(submitButton()).toBeEnabled();
   });
@@ -130,9 +131,7 @@ describe("PlanCheckoutModal", () => {
       error: "O Mercado Pago recusou o pagamento.",
     });
     await submit();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "O Mercado Pago recusou o pagamento.",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("O Mercado Pago recusou o pagamento.");
     expect(submitButton()).toBeEnabled();
 
     await submit();
@@ -160,9 +159,7 @@ describe("PlanCheckoutModal", () => {
       message: "Pagamento em processamento. A ativação pode levar alguns minutos.",
     });
     await submit();
-    expect(
-      screen.getByText(/pagamento em processamento/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/pagamento em processamento/i)).toBeInTheDocument();
     expect(screen.queryByText(/assinatura ativa/i)).toBeNull();
     expect(onVerified).not.toHaveBeenCalled();
   });
@@ -170,9 +167,7 @@ describe("PlanCheckoutModal", () => {
   it("aba Pix ou boleto usa o checkout hospedado", async () => {
     const { onHosted } = renderModal();
     await userEvent.click(screen.getByRole("button", { name: "Pix ou boleto" }));
-    await userEvent.click(
-      screen.getByRole("button", { name: "Continuar para o Mercado Pago" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Continuar para o Mercado Pago" }));
     await waitFor(() => expect(onHosted).toHaveBeenCalledWith("basico"));
   });
 
@@ -180,9 +175,7 @@ describe("PlanCheckoutModal", () => {
     mockedLoad.mockRejectedValue(new Error("mp_sdk_load_failed"));
     const { onHosted } = renderModal();
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      /não foi possível carregar o formulário/i,
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar o formulário/i);
     await userEvent.click(screen.getByRole("button", { name: "Pagar no Mercado Pago" }));
     expect(onHosted).toHaveBeenCalledWith("basico");
   });

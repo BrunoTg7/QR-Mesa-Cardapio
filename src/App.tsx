@@ -20,6 +20,7 @@ import PlanLimitModal from "./PlanLimitModal";
 import { NotificationsModal, NotificationsPage, unreadCount } from "./Notifications";
 import PlanBlockedBanner from "./PlanBlockedBanner";
 import PublicSite, { UnderConstruction, type LandingPurchase } from "./PublicSite";
+import PlanCheckoutModal from "./PlanCheckoutModal";
 import TablePicker from "./TablePicker";
 import { supabase } from "./lib/backend";
 import {
@@ -1063,14 +1064,28 @@ export default function App() {
     const error = await runPlanCheckout(chosen);
     if (error) setVerifyNote(error);
   };
-  // Landing /planos (2026-10-18): logado compra pela página de planos pelo
-  // mesmo runPlanCheckout; sem sessão a landing fica como sempre esteve
-  // ("Começar teste gratuito"). Durante o carregamento da membership o
-  // default é dono — o servidor é quem barra membro no plans-checkout.
+  // Landing /planos (2026-10-18; checkout transparente 2026-10-23): o card
+  // "Assinar" ABRE o PlanCheckoutModal (renderizado lá embaixo, no return da
+  // landing) — cartão 100% no site, Pix/boleto vira redirect hospedado.
+  // Sem sessão a landing fica como sempre esteve ("Começar teste gratuito").
+  // Durante o carregamento da membership o default é dono — o servidor é
+  // quem barra membro no plans-subscribe/checkout; se a loja ainda não
+  // estiver pronta, o erro volta para o alerta do card (mecanismo já
+  // existente) em vez de abrir um modal que não conseguiria assinar.
+  const [checkoutModalPlan, setCheckoutModalPlan] = useState<"basico" | "profissional" | null>(
+    null,
+  );
   const landingPurchase: LandingPurchase | null = userId
     ? {
         canAssinar: (membership?.role ?? "dono") === "dono" && subscription !== "ativo",
-        onSubscribe: runPlanCheckout,
+        restaurantId: membership?.restaurant.id ?? "",
+        onSubscribe: async (chosen) => {
+          if (!membership)
+            return "Sua loja ainda está carregando. Aguarde um instante e tente de novo.";
+          setCheckoutModalPlan(chosen);
+          return null;
+        },
+        onVerified: refreshMembership,
       }
     : null;
   const trialDays = trialDaysLeft(trialEndsAt);
@@ -2265,12 +2280,26 @@ export default function App() {
   }
 
   return (
-    <PublicSite
-      path={isQrVisit ? "/404" : isUnknownPrivate ? "/pagina-nao-encontrada" : path}
-      go={go}
-      products={products}
-      authApi={authApi}
-      purchase={landingPurchase}
-    />
+    <>
+      <PublicSite
+        path={isQrVisit ? "/404" : isUnknownPrivate ? "/pagina-nao-encontrada" : path}
+        go={go}
+        products={products}
+        authApi={authApi}
+        purchase={landingPurchase}
+      />
+      {/* Checkout transparente (spec 2026-10-23): só a landing abre este
+          modal; a religação pós-assinatura é o onVerified (recarrega a
+          membership sem reload). */}
+      {checkoutModalPlan && membership && (
+        <PlanCheckoutModal
+          plan={checkoutModalPlan}
+          restaurantId={membership.restaurant.id}
+          onHosted={runPlanCheckout}
+          onVerified={refreshMembership}
+          onClose={() => setCheckoutModalPlan(null)}
+        />
+      )}
+    </>
   );
 }

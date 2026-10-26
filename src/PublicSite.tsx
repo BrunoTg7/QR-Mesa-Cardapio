@@ -35,14 +35,20 @@ import { DEMO_SLUG, parsePublicRoute, tableListPath, tableQrPath } from "./lib/r
 import PasswordFields from "./PasswordFields";
 import { DEFAULT_THEME, fontLinkHref, themeVars, type ThemeSettings } from "./lib/theme";
 
-// Compra pela landing (2026-10-18): presente só com sessão no App. Com
-// `canAssinar` (dono e assinatura não ativa) os cards de preço viram
-// "Assinar" e usam o MESMO caminho do banner do painel (plans-checkout →
-// init_point do plano do MP); sem permissão levam ao painel, e o visitante
-// anônimo (purchase nulo) continua no "Começar teste gratuito".
+// Compra pela landing (2026-10-18; checkout transparente 2026-10-23):
+// presente só com sessão no App. Com `canAssinar` (dono e assinatura não
+// ativa) os cards de preço viram "Assinar" e ABREM o PlanCheckoutModal
+// (renderizado pelo App — cartão transparente; Pix/boleto vira redirect);
+// sem permissão levam ao painel, e o visitante anônimo (purchase nulo)
+// continua no "Começar teste gratuito".
 export type LandingPurchase = {
   canAssinar: boolean;
+  /** Loja do dono logado — o modal usa para assinar no Mercado Pago. */
+  restaurantId: string;
+  /** Abre o modal (retorna null) ou devolve o erro para o alerta do card. */
   onSubscribe: (plan: "basico" | "profissional") => Promise<string | null>;
+  /** Recarrega a membership da landing após a assinatura (religa sem reload). */
+  onVerified: () => void;
 };
 
 interface Props {

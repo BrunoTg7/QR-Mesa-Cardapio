@@ -1,7 +1,8 @@
-// Cards de preço da landing (2026-10-18): quem está logado compra pela
-// página de planos pelo MESMO caminho do banner do painel (plans-checkout →
-// init_point do plano do MP); o visitante anônimo segue no "Começar teste
-// gratuito" de sempre. O papel/estado da assinatura vêm do App (purchase).
+// Cards de preço da landing (2026-10-18; checkout transparente 2026-10-23):
+// quem está logado compra pela página de planos ABRINDO o modal de checkout
+// (PlanCheckoutModal, renderizado pelo App); o visitante anônimo segue no
+// "Começar teste gratuito" de sempre. O papel/estado da assinatura vêm do
+// App (purchase) — o contrato é inalterado, só ganhou restaurantId/onVerified.
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,6 +12,14 @@ const go = vi.fn();
 
 const renderPlans = (purchase?: LandingPurchase | null) =>
   render(<Plans go={go} purchase={purchase} />);
+
+const basePurchase = (
+  over: Pick<LandingPurchase, "canAssinar" | "onSubscribe"> & Partial<LandingPurchase>,
+): LandingPurchase => ({
+  restaurantId: "uuid-loja",
+  onVerified: vi.fn(),
+  ...over,
+});
 
 describe("Plans (landing /planos)", () => {
   it("visitante sem purchase mantém 'Começar teste gratuito' indo para o cadastro", async () => {
@@ -23,7 +32,7 @@ describe("Plans (landing /planos)", () => {
 
   it("dono assina pelos dois cards com o preço da landing", async () => {
     const onSubscribe = vi.fn(async () => null);
-    renderPlans({ canAssinar: true, onSubscribe });
+    renderPlans(basePurchase({ canAssinar: true, onSubscribe }));
     await userEvent.click(screen.getByRole("button", { name: "Assinar por R$ 49,90/mês" }));
     expect(onSubscribe).toHaveBeenCalledWith("basico");
     await userEvent.click(screen.getByRole("button", { name: "Assinar por R$ 89,90/mês" }));
@@ -34,7 +43,7 @@ describe("Plans (landing /planos)", () => {
     const onSubscribe = vi.fn(
       async () => "O gateway de pagamento recusou a solicitação. Tente novamente em instantes.",
     );
-    renderPlans({ canAssinar: true, onSubscribe });
+    renderPlans(basePurchase({ canAssinar: true, onSubscribe }));
     await userEvent.click(screen.getByRole("button", { name: "Assinar por R$ 49,90/mês" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/gateway de pagamento recusou/i);
@@ -47,7 +56,7 @@ describe("Plans (landing /planos)", () => {
       resolveSubscribe = resolve;
     });
     const onSubscribe = vi.fn(() => pending);
-    renderPlans({ canAssinar: true, onSubscribe });
+    renderPlans(basePurchase({ canAssinar: true, onSubscribe }));
     await userEvent.click(screen.getByRole("button", { name: "Assinar por R$ 49,90/mês" }));
     const busy = screen.getByRole("button", { name: "Abrindo checkout..." });
     expect(busy).toBeDisabled();
@@ -59,7 +68,7 @@ describe("Plans (landing /planos)", () => {
 
   it("sem permissão de compra (membro ou plano ativo) os cards levam ao painel", async () => {
     const onSubscribe = vi.fn(async () => null);
-    renderPlans({ canAssinar: false, onSubscribe });
+    renderPlans(basePurchase({ canAssinar: false, onSubscribe }));
     const buttons = screen.getAllByRole("button", { name: /ir para o painel/i });
     expect(buttons).toHaveLength(2);
     await userEvent.click(buttons[0]);
