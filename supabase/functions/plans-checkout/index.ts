@@ -1,21 +1,25 @@
 // Cobrança da assinatura da plataforma — Fase 4 do plano de produção (T7).
 //
-// O painel (Configurações → Conta → Assinatura) chama esta função; ela cria
-// uma preapproval (recorrência mensal) no Mercado Pago DA PLATAFORMA e devolve
-// o `init_point` (URL do checkout hospedado) para o navegador redirecionar.
+// Duas actions (POST + JWT obrigatório):
+//   1. { restaurantId, plan, backUrl } — cria/reusa o plano da loja no MP
+//      e devolve o `init_point` do checkout HOSPEDADO para redirecionar;
+//   2. { action: "public-key" } — devolve a public key do SDK usada pelo
+//      checkout TRANSPARENTE (modal da landing, spec 2026-10-23).
 //
-// O token mora em private.platform_secrets (não existe para o front, D8 da 14)
-// e o preço vem daqui, nunca do corpo da requisição: o cliente manda só
-// { restaurantId, plan } e o valor é decidido no servidor.
+// O token e a public key moram em private.platform_secrets (nunca no .env,
+// D8 da 14) e o preço vem do _shared/plans.ts, nunca do corpo da requisição.
 //
-// Papel: só o DONO do restaurante (gerente/caixa não podem endividar a loja).
+// Papel: só o DONO do restaurante pode abrir o checkout (gerente/caixa não
+// podem endividar a loja); a action public-key não move dinheiro e passa
+// só pela sessão (verify-jwt).
 //
 // Deploy: supabase functions deploy plans-checkout
-// (MANTER o verify-jwt ligado: quem chama é o painel logado; o retorno do
+// (MANTER o verify-jwt ligado: quem chama é a landing logada; o retorno do
 // checkout vai para /planos na Vercel, não para cá.)
 
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { isAllowedCheckoutBackUrl } from "../_shared/backurl.ts";
+import { PLANS, ensureMpPlan } from "../_shared/plans.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -35,16 +39,10 @@ const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Fonte única de preço do plano — espelha PublicSite (`plans`) e a coluna
-// restaurants.monthly_price. Se o preço mudar, muda aqui e no rodapé da 15.
-const PLANS: Record<string, { label: string; amount: number }> = {
-  basico: { label: "Plano Básico", amount: 49.9 },
-  profissional: { label: "Plano Profissional", amount: 89.9 },
-};
-
 type SecretsRow = {
   mp_access_token: string | null;
   mp_webhook_secret: string | null;
+  mp_public_key?: string | null;
 };
 
 // O dono é quem assina: a membership vem da policy members_select (cada um
@@ -73,81 +71,32 @@ async function requireOwner(
   return { user: { id: caller.user.id } };
 }
 
-// (O createPreapproval direto — modelo 2026-10-17 — saiu daqui em
-// 2026-10-18: integrações novas do MP recusam preapproval sem plano.
-// O corpo vivo do checkout é ensureMpPlan, abaixo.)
-
-// ---- Checkout por plano hospedado (2026-10-18) ----------------------------
-// Integrações NOVAS do MP recusam preapproval sem plano (401 "This app can't
-// create preapprovals without a plan") e preapproval COM plano exige
-// card_token (cobrança com cartão na mão). O caminho de checkout hospedado é
-// então o init_point do PRÓPRIO plano: o comprador paga no checkout do MP e
-// o MP cria a assinatura. Um plano POR RESTAURANTE (external_reference =
-// restaurantId) é o que permite ao plans-verify achar a assinatura depois
-// (search por external_reference). Idempotente: plano existente é reusado.
-async function ensureMpPlan(
-  accessToken: string,
-  label: string,
-  amount: number,
-  restaurantId: string,
-): Promise<{ initPoint: string } | { error: string }> {
-  const reason = `QR Mesa Cardápio — ${label}`;
-  const headers = {
-    Authorization: `Bearer ${accessToken}`,
-    "Content-Type": "application/json",
-  };
-
-  // 1) Cache: planos ativos do MP com este reason; o corte por
-  //    external_reference garante o plano DA loja certa.
-  const search = await fetch(
-    `https://api.mercadopago.com/preapproval_plan/search?status=active&q=${encodeURIComponent(label)}`,
-    { headers, signal: AbortSignal.timeout(8000) },
-  ).catch(() => null);
-  if (search?.ok) {
-    const body = await search.json().catch(() => null);
-    const match = (body?.results ?? []).find(
-      (item: { external_reference?: string; reason?: string; init_point?: string }) =>
-        item?.external_reference === restaurantId &&
-        item?.reason === reason &&
-        typeof item?.init_point === "string",
-    );
-    if (match) return { initPoint: String(match.init_point) };
-  }
-
-  // 2) Plano novo da loja. `back_url` do plano NÃO aceita localhost (o MP
-  //    valida URL pública): o retorno de dev é manual — volta no painel e
-  //    clica "Já fiz o pagamento". Em produção, trocar pelo domínio real do
-  //    site quando existir (PUT /preapproval_plan/{id} atualiza os planos
-  //    já criados).
-  const response = await fetch("https://api.mercadopago.com/preapproval_plan", {
-    method: "POST",
-    headers: { ...headers, "X-Idempotency-Key": crypto.randomUUID() },
-    body: JSON.stringify({
-      reason,
-      external_reference: restaurantId,
-      back_url: `${SUPABASE_URL}/planos`,
-      auto_recurring: {
-        frequency: 1,
-        frequency_type: "months",
-        transaction_amount: amount,
-        currency_id: "BRL",
-      },
-    }),
-    signal: AbortSignal.timeout(10000),
-  }).catch(() => null);
-  const body = await response?.json().catch(() => null);
-  if (!response?.ok || typeof body?.init_point !== "string") {
-    console.error("plans-checkout: plano recusado", response?.status, JSON.stringify(body));
-    return { error: "Falha ao abrir o checkout no gateway." };
-  }
-  return { initPoint: body.init_point };
-}
+// ensureMpPlan (plano por restaurante, cache por search) saiu para
+// _shared/plans.ts em 2026-10-23: o checkout transparente da landing
+// (plans-subscribe) usa exatamente o mesmo plano — fonte única.
 
 async function handleStart(
   admin: SupabaseClient,
   authHeader: string,
   body: Record<string, unknown>,
 ): Promise<Response> {
+  // Checkout transparente (spec 2026-10-23): a public key do SDK só vai pro
+  // browser de quem está logado (verify-jwt aqui) — mesma regra do access
+  // token, que continua exclusivamente no banco. Vem ANTES das validações de
+  // restaurantId/plan/backUrl: esta action não manda esses campos e não
+  // precisa de requireOwner (a chave é pública; o gate é a sessão).
+  if (body.action === "public-key") {
+    const { data } = await admin
+      .schema("private")
+      .from("platform_secrets")
+      .select("mp_public_key")
+      .eq("id", true)
+      .maybeSingle();
+    const publicKey = (data as { mp_public_key?: string } | null)?.mp_public_key;
+    if (!publicKey) return json(409, { error: "integration_not_configured" });
+    return json(200, { ok: true, publicKey });
+  }
+
   const restaurantId = typeof body.restaurantId === "string" ? body.restaurantId : "";
   const plan = typeof body.plan === "string" ? body.plan.trim().toLowerCase() : "";
   const backUrl = typeof body.backUrl === "string" ? body.backUrl : "";
