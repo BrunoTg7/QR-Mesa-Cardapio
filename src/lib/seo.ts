@@ -93,6 +93,9 @@ export function applyPageMeta(meta: PageMeta): void {
     document.head.appendChild(canonical);
   }
   canonical.href = `${window.location.origin}${window.location.pathname}`;
+  // og:url acompanha o canonical — WhatsApp/LinkedIn compartilham a rota
+  // certa em vez da raiz.
+  upsertMeta("property", "og:url", canonical.href);
   if (meta.robots) upsertMeta("name", "robots", meta.robots);
 }
 

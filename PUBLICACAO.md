@@ -43,8 +43,10 @@ Wordmark: `QR Mesa` na cor de base + `Cardápio` em destaque (`#9ccb5a` / `#c8f1
 
 - [x] `.figma/make/site.json`: `title`, `description`, `language: "pt-BR"`, `robots.index: true`
 - [x] Antes: sem título (caía no default "Figma Make App"), `lang="en"` e `robots.txt` com `Disallow: /` (site **bloqueado** para buscadores).
-- [x] `public/robots.txt` com `User-agent: * / Allow: /`
-- [x] Tags `description`, `og:title`, `og:description` geradas no build.
+- [x] Head completo no build (2026-10-23): `description`, `og:title/description/type/site_name/locale/image/url`, `twitter:card/title/description/image`, `canonical` e `lang="pt-BR"` — `canonical`/`og:url`/`og:image` usam a env **`SITE_URL`** (sem ela saem relativos/faltando).
+- [x] `robots.txt` emitido pelo plugin do `vite.config.ts` (fonte única; `public/robots.txt` removido): `Allow: /` + linha `Sitemap:` quando `SITE_URL` existe.
+- [x] `sitemap.xml` gerado no build com `SITE_URL` (rotas da plataforma: `/`, `/planos`, `/cadastro`, `/login`, `/termos`, `/privacidade`).
+- [x] Meta POR ROTA na SPA (`src/lib/seo.ts`): título/descrição/canonical/`og:url` por página, rotas de mesa do QR e 404 saem `noindex`, cardápio usa o nome do restaurante — o Google executa JS e lê o DOM pós-render.
 
 ### Rotas / Vercel
 
@@ -78,9 +80,12 @@ npx vercel --prod   # deploy de produção
 
 ### Depois do deploy — checklist de verificação
 
-- [ ] Variáveis de ambiente na Vercel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` e `SITE_URL` (faz o `og:image` sair com URL absoluta)
+- [ ] Variáveis de ambiente na Vercel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` e `SITE_URL=https://<dominio>` (faz `og:image`, `canonical`, `og:url` e a linha de `Sitemap` do `robots.txt` saírem com URL absoluta — **sem ela o sitemap não é gerado**)
 - [ ] `https://<dominio>/` abre com o título **QR Mesa Cardápio**
-- [ ] `https://<dominio>/robots.txt` retorna `Allow: /`
+- [ ] `https://<dominio>/robots.txt` retorna `Allow: /` + `Sitemap: https://<dominio>/sitemap.xml`
+- [ ] `https://<dominio>/sitemap.xml` lista as rotas da plataforma
+- [ ] **Google Search Console**: adicionar propriedade do domínio (verificação por DNS ou meta tag), enviar `https://<dominio>/sitemap.xml` em *Sitemaps* e pedir indexação da home e de `/planos`
+- [ ] Testar o *Robots.txt Tester* / *URL Inspection* do Search Console na home: precisa estar **Allowed** e com `canonical` próprio
 - [ ] Abrir em aba anônima `https://<dominio>/mesa/4` (refresh + link do QR) → **não** pode dar 404 (demo)
 - [ ] Abrir `https://<dominio>/cardapio/<slug-real>` e `.../mesa/1` de um restaurante criado no painel
 - [ ] `https://<dominio>/planos` e `/termos` carregam

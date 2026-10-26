@@ -62,7 +62,9 @@ describe("applyPageMeta", () => {
   afterEach(() => {
     document.title = "";
     document.head
-      .querySelectorAll('meta[name="description"], meta[property="og:title"], link[rel="canonical"]')
+      .querySelectorAll(
+        'meta[name="description"], meta[property="og:title"], meta[property="og:url"], link[rel="canonical"]',
+      )
       .forEach((el) => el.remove());
   });
 
@@ -80,11 +82,15 @@ describe("applyPageMeta", () => {
     const descriptions = document.head.querySelectorAll('meta[name="description"]');
     expect(descriptions).toHaveLength(1);
     expect(descriptions[0].getAttribute("content")).toBe("Assine agora");
-    expect(
-      document.head.querySelector('meta[property="og:title"]')?.getAttribute("content"),
-    ).toBe("Planos e preços | QR Mesa Cardápio");
+    expect(document.head.querySelector('meta[property="og:title"]')?.getAttribute("content")).toBe(
+      "Planos e preços | QR Mesa Cardápio",
+    );
     // Canonical ignora a query — /planos?x=1 e /planos não viram 2 páginas.
     expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
+      `${window.location.origin}/planos`,
+    );
+    // og:url acompanha o canonical (card de compartilhamento).
+    expect(document.head.querySelector('meta[property="og:url"]')?.getAttribute("content")).toBe(
       `${window.location.origin}/planos`,
     );
     window.history.pushState({}, "", "/");
@@ -98,9 +104,9 @@ describe("applyPageMeta", () => {
 
     applyPageMeta({ title: "Entrar | QR Mesa Cardápio", description: null });
     expect(document.title).toBe("Entrar | QR Mesa Cardápio");
-    expect(
-      document.head.querySelector('meta[name="description"]')?.getAttribute("content"),
-    ).toBe("do build");
+    expect(document.head.querySelector('meta[name="description"]')?.getAttribute("content")).toBe(
+      "do build",
+    );
   });
 
   it("robots noindex é gravado no head", () => {

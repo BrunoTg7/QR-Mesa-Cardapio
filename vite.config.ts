@@ -71,6 +71,11 @@ type FigmaSiteConfiguration = {
   };
 };
 
+// Páginas da plataforma que entram no sitemap (SEO 2026-10-23). Cardápios de
+// restaurante são dinâmicos (/<slug>) e ficam de fora — entram quando existir
+// geração sob demanda; o Google ainda alcança os QR via links internos.
+const SITEMAP_PATHS = ["/", "/planos", "/cadastro", "/login", "/termos", "/privacidade"];
+
 /** Applies /.figma/make/site.json to the generated document shell. */
 function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
   function sanitizeHtmlValue(value: string | undefined): string {
@@ -96,26 +101,53 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
   const headEnd = config.customScripts?.headEnd ?? "";
   const bodyStart = config.customScripts?.bodyStart ?? "";
   const bodyEnd = config.customScripts?.bodyEnd ?? "";
-  const robotsTxt = config.robots?.index === false ? "User-agent: *\nDisallow: /\n" : "";
+  // robots.txt passou a ser fonte ÚNICA deste plugin (public/robots.txt
+  // removido para não disputar o mesmo caminho no build): Allow + linha de
+  // Sitemap quando o SITE_URL existe (Vercel), Disallow quando o site é
+  // para não indexar. O sitemap só sai com URL absoluta — loc relativo
+  // não é válido no padrão.
+  const noindex = config.robots?.index === false;
+  const robotsTxt = noindex
+    ? "User-agent: *\nDisallow: /\n"
+    : `User-agent: *\nAllow: /\n${siteUrl ? `Sitemap: ${siteUrl}/sitemap.xml\n` : ""}`;
+  const sitemapXml =
+    !noindex && siteUrl
+      ? `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${SITEMAP_PATHS.map(
+          (route) => `  <url><loc>${siteUrl}${route}</loc></url>`,
+        ).join("\n")}\n</urlset>\n`
+      : "";
 
   return {
     name: "figma-site-configuration",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (!robotsTxt || req.url?.split("?")[0] !== "/robots.txt") return next();
-
-        res.setHeader("Content-Type", "text/plain; charset=utf-8");
-        res.end(robotsTxt);
+        const path = req.url?.split("?")[0];
+        if (path === "/robots.txt") {
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          res.end(robotsTxt);
+          return;
+        }
+        if (path === "/sitemap.xml" && sitemapXml) {
+          res.setHeader("Content-Type", "application/xml; charset=utf-8");
+          res.end(sitemapXml);
+          return;
+        }
+        next();
       });
     },
     generateBundle() {
-      if (!robotsTxt) return;
-
       this.emitFile({
         type: "asset",
         fileName: "robots.txt",
         source: robotsTxt,
       });
+      if (sitemapXml) {
+        this.emitFile({
+          type: "asset",
+          fileName: "sitemap.xml",
+          source: sitemapXml,
+        });
+      }
     },
     transformIndexHtml: {
       order: "pre",
@@ -182,6 +214,62 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
               injectTo: "head",
             },
           );
+        }
+
+        // Head de indexação (SEO 2026-10-23): canonical/og:url da raiz no
+        // HTML inicial — o seo.ts ajusta por rota depois que a SPA roteia
+        // (Google executa JS); demais buscas ficam com o valor do build.
+        tags.push({
+          tag: "meta",
+          attrs: { property: "og:type", content: "website" },
+          injectTo: "head",
+        });
+        if (title) {
+          tags.push(
+            {
+              tag: "meta",
+              attrs: { property: "og:site_name", content: title },
+              injectTo: "head",
+            },
+            {
+              tag: "meta",
+              attrs: { name: "twitter:title", content: title },
+              injectTo: "head",
+            },
+          );
+        }
+        tags.push({
+          tag: "meta",
+          attrs: { property: "og:locale", content: language.replace(/-/g, "_") },
+          injectTo: "head",
+        });
+        if (description) {
+          tags.push({
+            tag: "meta",
+            attrs: { name: "twitter:description", content: description },
+            injectTo: "head",
+          });
+        }
+        if (siteUrl) {
+          tags.push(
+            {
+              tag: "link",
+              attrs: { rel: "canonical", href: `${siteUrl}/` },
+              injectTo: "head",
+            },
+            {
+              tag: "meta",
+              attrs: { property: "og:url", content: `${siteUrl}/` },
+              injectTo: "head",
+            },
+          );
+        }
+        if (!socialImage) {
+          tags.push({
+            tag: "meta",
+            attrs: { name: "twitter:card", content: "summary" },
+            injectTo: "head",
+          });
         }
 
         if (googleAnalyticsId) {
