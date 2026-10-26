@@ -1488,9 +1488,11 @@ export async function subscribeWithCard(input: {
       // No erro HTTP a causa em pt-BR vem no corpo (FunctionsHttpError ->
       // context = Response): a recusa real do cartão é a mensagem do
       // servidor; sem corpo legível, cai no mapa de status.
-      const context = (error as {
-        context?: { status?: number; json?: () => Promise<unknown> };
-      }).context;
+      const context = (
+        error as {
+          context?: { status?: number; json?: () => Promise<unknown> };
+        }
+      ).context;
       let serverMessage: string | undefined;
       try {
         const body = (await context?.json?.()) as { error?: unknown } | undefined;

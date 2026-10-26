@@ -145,10 +145,16 @@ export default function PlanCheckoutModal({
             cardNumber: { id: "form-checkout__cardNumber", placeholder: "Número do cartão" },
             expirationDate: { id: "form-checkout__expirationDate", placeholder: "MM/AA" },
             securityCode: { id: "form-checkout__securityCode", placeholder: "CVV" },
-            cardholderName: { id: "form-checkout__cardholderName", placeholder: "Como está no cartão" },
+            cardholderName: {
+              id: "form-checkout__cardholderName",
+              placeholder: "Como está no cartão",
+            },
             email: { id: "form-checkout__email", placeholder: "voce@email.com" },
             identificationType: { id: "form-checkout__identificationType" },
-            identificationNumber: { id: "form-checkout__identificationNumber", placeholder: "000.000.000-00" },
+            identificationNumber: {
+              id: "form-checkout__identificationNumber",
+              placeholder: "000.000.000-00",
+            },
             installments: { id: "form-checkout__installments" },
             issuer: { id: "form-checkout__issuer" },
           },
@@ -217,9 +223,7 @@ export default function PlanCheckoutModal({
         <header className="mb-4 flex items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-stone-800">{planLabel(plan)}</h2>
-            <p className="text-sm text-stone-500">
-              R$ {price}/mês — cancele quando quiser
-            </p>
+            <p className="text-sm text-stone-500">R$ {price}/mês — cancele quando quiser</p>
           </div>
           <button
             type="button"
@@ -284,7 +288,10 @@ export default function PlanCheckoutModal({
             </div>
 
             {erro && (
-              <div role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+              <div
+                role="alert"
+                className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
                 {erro}
               </div>
             )}
@@ -395,9 +402,8 @@ export default function PlanCheckoutModal({
             ) : (
               <div className="space-y-4">
                 <p className="text-sm text-stone-600">
-                  Pix, boleto e outros cartões são concluídos no ambiente seguro do Mercado
-                  Pago. Depois de pagar, você volta para cá e a assinatura é confirmada
-                  sozinha.
+                  Pix, boleto e outros cartões são concluídos no ambiente seguro do Mercado Pago.
+                  Depois de pagar, você volta para cá e a assinatura é confirmada sozinha.
                 </p>
                 <button
                   type="button"
