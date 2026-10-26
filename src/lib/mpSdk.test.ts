@@ -6,7 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SDK_SRC = "https://sdk.mercadopago.com/js/v2";
-const sdkScripts = () => Array.from(document.querySelectorAll(`script[src="${SDK_SRC}"]`));
+const sdkScripts = () =>
+  Array.from(document.querySelectorAll<HTMLScriptElement>(`script[src="${SDK_SRC}"]`));
 
 const loadModule = async () => {
   vi.resetModules();

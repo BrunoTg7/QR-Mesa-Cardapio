@@ -1422,6 +1422,94 @@ export async function startPlanCheckout(input: {
 }
 
 // ---------------------------------------------------------------
+// Checkout transparente (spec 2026-10-23): o modal da landing tokeniza o
+// cartão no browser (SDK oficial) e a edge function plans-subscribe cria a
+// assinatura e religa na hora. A public key do SDK segue a MESMA regra do
+// access token: vem do servidor (plans-checkout { action: "public-key" },
+// verify-jwt) — nada de credencial do MP no .env.
+// ---------------------------------------------------------------
+
+export async function fetchPlanPublicKey(): Promise<{
+  publicKey: string | null;
+  error: string | null;
+}> {
+  if (!supabase) return { publicKey: null, error: "Serviço não configurado. Fale com o suporte." };
+  try {
+    const { data, error } = await supabase.functions.invoke("plans-checkout", {
+      body: { action: "public-key" },
+    });
+    if (error) {
+      const status = (error as { context?: { status?: number } }).context?.status;
+      return { publicKey: null, error: planCheckoutError(status) };
+    }
+    const raw = (data ?? {}) as Record<string, unknown>;
+    if (raw.ok !== true || typeof raw.publicKey !== "string")
+      return { publicKey: null, error: planCheckoutError() };
+    return { publicKey: raw.publicKey, error: null };
+  } catch {
+    return { publicKey: null, error: planCheckoutError() };
+  }
+}
+
+const PLAN_SUBSCRIBE_STATUS_MESSAGES: Record<number, string> = {
+  402: "O Mercado Pago recusou o pagamento. Confira os dados do cartão.",
+  403: "Somente o dono do restaurante pode assinar o plano.",
+  404: "A assinatura online ainda não foi publicada. Fale com o suporte.",
+  409: "A assinatura online ainda está em homologação. Fale com o suporte para ativar seu plano.",
+  502: "O gateway de pagamento não respondeu. Tente novamente em instantes.",
+};
+
+const subscribePlanError = (status?: number, serverMessage?: string): string =>
+  serverMessage ||
+  (status && PLAN_SUBSCRIBE_STATUS_MESSAGES[status]) ||
+  "Não foi possível concluir a assinatura. Tente novamente em instantes.";
+
+export async function subscribeWithCard(input: {
+  restaurantId: string;
+  plan: "basico" | "profissional";
+  cardTokenId: string;
+  holderEmail?: string;
+}): Promise<{ activated: boolean; error: string | null }> {
+  const fail = (status?: number, serverMessage?: string) => ({
+    activated: false,
+    error: subscribePlanError(status, serverMessage),
+  });
+  if (!supabase) return fail(undefined, "Serviço não configurado. Fale com o suporte.");
+  try {
+    const { data, error } = await supabase.functions.invoke("plans-subscribe", {
+      body: {
+        restaurantId: input.restaurantId,
+        plan: input.plan,
+        cardTokenId: input.cardTokenId,
+        ...(input.holderEmail ? { holderEmail: input.holderEmail } : {}),
+      },
+    });
+    if (error) {
+      // No erro HTTP a causa em pt-BR vem no corpo (FunctionsHttpError ->
+      // context = Response): a recusa real do cartão é a mensagem do
+      // servidor; sem corpo legível, cai no mapa de status.
+      const context = (error as {
+        context?: { status?: number; json?: () => Promise<unknown> };
+      }).context;
+      let serverMessage: string | undefined;
+      try {
+        const body = (await context?.json?.()) as { error?: unknown } | undefined;
+        if (typeof body?.error === "string") serverMessage = body.error;
+      } catch {
+        // corpo não-JSON (relay/timeout): mapa de status resolve.
+      }
+      return fail(context?.status, serverMessage);
+    }
+    const raw = (data ?? {}) as Record<string, unknown>;
+    if (raw.ok !== true)
+      return fail(undefined, typeof raw.error === "string" ? raw.error : undefined);
+    return { activated: raw.activated === true, error: null };
+  } catch {
+    return fail();
+  }
+}
+
+// ---------------------------------------------------------------
 // Reconciliação sob demanda (spec 2026-10-17): o webhook é otimização,
 // não mais a única fonte. Um clique no gate/banner/Settings consulta o
 // GET /preapproval/{id} pela edge function plans-verify, que reaplica o
