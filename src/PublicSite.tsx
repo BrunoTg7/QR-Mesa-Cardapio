@@ -30,6 +30,7 @@ import {
 import { usePublicMenu, useSession } from "./lib/hooks";
 import { verifySubscription } from "./lib/realdata";
 import { isOpenNow } from "./lib/schedule";
+import { usePageMeta } from "./lib/seo";
 import { verifyMessage, verifyTone, type VerifyOutcome } from "./lib/subscription";
 import { DEMO_SLUG, parsePublicRoute, tableListPath, tableQrPath } from "./lib/routes";
 import PasswordFields from "./PasswordFields";
@@ -770,6 +771,9 @@ function RestaurantHeader({
 function RestaurantPage({ slug, go }: { slug: string; go: Props["go"] }) {
   const menu = usePublicMenu(slug);
   const restaurant = menu.restaurant;
+  // Título/descrição por restaurante no <head> (SEO 2026-10-23); rota de
+  // mesa vira noindex. Só aplica quando o nome já carregou.
+  usePageMeta(`/${slug}`, restaurant?.name ?? null);
   const accent = restaurant?.theme_color || "#1e4433";
   const style = restaurant?.theme;
   const scrollToMenu = () =>
@@ -1473,6 +1477,10 @@ type VerifyBanner = null | { phase: "verificando" } | { phase: "pronto"; outcome
 
 export default function PublicSite({ path, go, products, authApi, purchase }: Props) {
   const [mobileMenu, setMobileMenu] = useState(false);
+  // Título/canonical por rota da plataforma (SEO 2026-10-23). Rotas de
+  // restaurante ficam com o RestaurantPage (nome real); rota desconhecida
+  // devolve null e o head do build permanece.
+  usePageMeta(path);
   const isAuth =
     path === "/login" ||
     path === "/cadastro" ||
