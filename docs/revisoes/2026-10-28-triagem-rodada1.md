@@ -22,7 +22,7 @@
 
 | Prio | Achado | Evidência / detalhe |
 |---|---|---|
-| **P0** | **Nenhuma suíte de teste de RLS** — o isolamento multi-tenant não é provado por teste automatizado (os 150 testes são Vitest do front). | ausência confirmada: não existe pgTAP/SQL de policies no repo. |
+| **P0** | **Nenhuma suíte de teste de RLS** — o isolamento multi-tenant não é provado por teste automatizado (os 150 testes são Vitest do front). | ~~ausência confirmada~~ → **RESOLVIDO (2026-10-28)**: suíte pgTAP em `supabase/tests/` (9 arquivos, 63 asserções), `pnpm test:db` local + job `db-tests` no CI. |
 | **P0** | **Chave Pix editável por GERENTE, sem auditoria.** A policy de update de `restaurant_payment_configs` aceita `dono` **ou** `gerente`; não há log de quem trocou a chave. (SELECT anônimo é de propósito — o PWA do cliente gera o QR, D9/D20.) | `14_pagamentos_checkout.sql:82-86` (update = dono/gerente), `:60-62` (anon select documentado). |
 | **P0** | **Checkout transparente nunca rodou contra o sandbox do MP** — depende dos deploys pendentes (migração 17, `plans-checkout`/`plans-subscribe`, `mp_public_key`). Ciclo completo (aprovado/recusado/pendente/reenvio de webhook) antes de cobrar de verdade. | estado operacional; checklist em `PUBLICACAO.md`. |
 | **P1** | **Fail-open sem alerta e sem prazo** — o ramo "coluna ausente/desconhecido" abre o painel (por design, testado), mas **não dispara nenhum evento** (a infra de `monitoring.ts` existe e não é chamada nesse ramo) e não há grace/tempo-limite. | `src/lib/subscription.ts:22` (contrato do fail-open); `src/lib/monitoring.ts` (chamado em outro lugar). |
@@ -44,7 +44,7 @@ revisão jurídica de `/termos` e `/privacidade`, WhatsApp de suporte.
 A revisora bloquearia 7 coisas; verificado o código, a fila real é:
 
 1. ~~Validação de assinatura dos webhooks~~ → **JÁ ESTÁ FEITO** (só falta operacional: registrar o webhook e preencher `mp_webhook_secret`).
-2. **Suíte de teste de RLS** (P0, único bloqueador técnico de código puro confirmado).
+2. ~~Suíte de teste de RLS~~ → **FEITO** (2026-10-28): 63 asserções pgTAP em `supabase/tests/`, `pnpm test:db` local + job `db-tests` no CI.
 3. ~~`mp_preapproval_id UNIQUE`~~ → **JÁ ESTÁ FEITO**; falta o **ciclo no sandbox do MP** (pendência de credencial).
 4. **Pix**: restringir edição da chave a `dono` (+ trilho de auditoria) e revisar wording "pago"×"QR para pagar" (P0).
 5. **Rate limit por IP/global** no `create_order` (P1).
@@ -55,3 +55,16 @@ A revisora bloquearia 7 coisas; verificado o código, a fila real é:
 
 Cada item confirmado da §2 que o dono aprovar vira plano em
 `docs/superpowers/plans/` (fluxo superpowers) — começando pelo P0 da RLS.
+
+## 6. Achado e corrigido durante a implementação da suíte
+
+- **PWA (anon) tomava 42501 ao gerar o QR Pix estático**: a policy
+  `payment_configs_select` (`14_pagamentos_checkout.sql:66-75`) correlaciona a
+  mesa ativa por `restaurant_tables.restaurant_id`, mas a migração `16:58-62`
+  estreitou a grant do anon em `restaurant_tables` e deixou `restaurant_id` de
+  fora — a subconsulta da policy morria com "permission denied for table
+  restaurant_tables". Corrigido pela migração
+  `18_grant_restaurante_id_mesa_anon.sql` (a coluna não é segredo: o menu
+  público já expõe o restaurant_id via products/categories; `qr_secret`
+  continua fora da grant). Revelado pelo teste
+  `supabase/tests/07_pagamento_config.sql`.

@@ -1,6 +1,6 @@
 # Suíte de testes de RLS multi-tenant — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Provar por teste automatizado (pgTAP) que o isolamento multi-tenant por RLS vale para as 8 tabelas de núcleo, rodando em CI a cada push.
 
@@ -46,12 +46,12 @@
 - Produces: comando `pnpm test:db` = `node scripts/db-test.mjs`, cwd = raiz do repo; **exit 0** só se migrações + `supabase test db` passarem; stdout/stderr herdados (sem bufferar log). Este é o mesmo comando que a Task 6 roda no CI.
 - Produz também: `supabase/config.toml` (o CLI passa a achar o projeto; compatível com `db query --linked`, que guarda estado em `supabase/.temp/`).
 
-- [ ] **Step 1: Criar o `config.toml` da stack local**
+- [x] **Step 1: Criar o `config.toml` da stack local**
 
 Run: `npx supabase init`
 Expected: cria `supabase/config.toml` (o diretório já existe com os `.sql` — se o CLI recusar por conter arquivos, criar `supabase/config.toml` mínimo com `project_id = "qrmesacardapio"` e confirmar com `npx supabase status` que o CLI aceita).
 
-- [ ] **Step 2: Escrever o teste smoke (futuro vermelho→verde do runner)**
+- [x] **Step 2: Escrever o teste smoke (futuro vermelho→verde do runner)**
 
 `supabase/tests/00_smoke.sql`:
 
@@ -64,7 +64,7 @@ select finish();
 rollback;
 ```
 
-- [ ] **Step 3: Escrever `scripts/db-test.mjs`**
+- [x] **Step 3: Escrever `scripts/db-test.mjs`**
 
 Comportamento exato (módulos nativos: `node:child_process`, `node:fs`, `node:path`):
 
@@ -74,12 +74,12 @@ Comportamento exato (módulos nativos: `node:child_process`, `node:fs`, `node:pa
 4. Migrações: `fs.readdirSync("supabase")`, filtra `^\d{2}_.+\.sql$`, ordena lexical, e para cada uma envia o conteúdo por **stdin** de `docker exec -i <container> psql -U postgres -v ON_ERROR_STOP=1 -q -f -` (`spawnSync`, `shell:true`); código ≠ 0 → imprime qual arquivo falhou e sai com o mesmo código.
 5. `supabase test db` (stdio herdado) → exit com o código dele; se 0, imprime `[db-test] OK`.
 
-- [ ] **Step 4: Rodar o runner de ponta a ponta**
+- [x] **Step 4: Rodar o runner de ponta a ponta**
 
 Run: `pnpm test:db`
 Expected: sobe a stack se preciso, aplica 17 migrações sem erro, `supabase test db` imprime TAP com `1..1` / `ok` do smoke e o processo termina **exit 0** com `[db-test] OK`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/config.toml supabase/tests/00_smoke.sql scripts/db-test.mjs package.json
@@ -100,7 +100,7 @@ git commit -m "test(rls): runner db-test.mjs + stack local + smoke pgTAP"
 
 Seed de cada arquivo: `auth.users` (donoA, donoB, gerenteA, cozinhaA, caixaA, outsider), `restaurants` A (`owner_id`=donoA) e B (`owner_id`=donoB), memberships A (dono/gerente/cozinha/caixa) e B (donoB).
 
-- [ ] **Step 1: Escrever `01_restaurants.sql` com as 9 asserções**
+- [x] **Step 1: Escrever `01_restaurants.sql` com as 9 asserções**
 
 `select plan(9)` com (police: `01_schema.sql:325-351`):
 
@@ -114,12 +114,12 @@ Seed de cada arquivo: `auth.users` (donoA, donoB, gerenteA, cozinhaA, caixaA, ou
 8. cruzado — `donoA` `delete` em B remove 0 linhas;
 9. — `anon` `insert` em `restaurants` → `throws_ok('42501')`.
 
-- [ ] **Step 2: Rodar e triar**
+- [x] **Step 2: Rodar e triar**
 
 Run: `pnpm test:db`
 Expected: PASS. Se falhar: asserção positiva → conferir policy e ajustar o teste; asserção cruzada → bug real (fix em commit separado, depois deste).
 
-- [ ] **Step 3: Escrever `02_members.sql` com as 7 asserções**
+- [x] **Step 3: Escrever `02_members.sql` com as 7 asserções**
 
 `select plan(7)` com (policy: `01_schema.sql:370-392`):
 
@@ -131,11 +131,11 @@ Expected: PASS. Se falhar: asserção positiva → conferir policy e ajustar o t
 6. cruzado — `gerenteA` `update` no papel de um membro de A altera 0 linhas (escrita é só dono, `01:386`);
 7. positivo — `donoA` `update` no papel de um membro de A altera 1 linha.
 
-- [ ] **Step 4: Rodar e triar** (mesma regra do Step 2)
+- [x] **Step 4: Rodar e triar** (mesma regra do Step 2)
 
 Run: `pnpm test:db` → Expected: PASS (16 asserções contando a Task 2 inteira).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/tests/01_restaurants.sql supabase/tests/02_members.sql
@@ -153,7 +153,7 @@ git commit -m "test(rls): isolamento de restaurants e restaurant_members"
 **Interfaces:**
 - Consumes: padrão seed da Task 2; acrescenta ao seed: categorias e produtos (A: um `available=true` e um `available=false`; B: um indisponível), mesa A ativa, mesa B ativa e mesa B inativa, pedidos nelas.
 
-- [ ] **Step 1: Escrever `03_cardapio.sql` com as 8 asserções**
+- [x] **Step 1: Escrever `03_cardapio.sql` com as 8 asserções**
 
 `select plan(8)` com (policies: `01_schema.sql:418-458`):
 
@@ -166,11 +166,11 @@ git commit -m "test(rls): isolamento de restaurants e restaurant_members"
 7. positivo — `gerenteA` `insert` categoria em A → `lives_ok`;
 8. cruzado — `donoB` `update` produto de A altera 0 linhas.
 
-- [ ] **Step 2: Rodar e triar** (regra global)
+- [x] **Step 2: Rodar e triar** (regra global)
 
 Run: `pnpm test:db` → Expected: PASS.
 
-- [ ] **Step 3: Escrever `04_orders.sql` com as 9 asserções**
+- [x] **Step 3: Escrever `04_orders.sql` com as 9 asserções**
 
 `select plan(9)` com (policies: `01_schema.sql:489-515` — leia os comentários `01:482-487`):
 
@@ -186,11 +186,11 @@ Run: `pnpm test:db` → Expected: PASS.
 
 (Seed: pedido de A na mesa ativa; pedido de A na mesa inativa; pedido de B na mesa inativa — todos com `status='received'`.)
 
-- [ ] **Step 4: Rodar e triar** (regra global)
+- [x] **Step 4: Rodar e triar** (regra global)
 
 Run: `pnpm test:db` → Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/tests/03_cardapio.sql supabase/tests/04_orders.sql
@@ -208,7 +208,7 @@ git commit -m "test(rls): isolamento de cardapio (categorias/produtos) e pedidos
 **Interfaces:**
 - Consumes: padrão seed das tasks anteriores; acrescenta: conta (bill) de A, transação de pagamento de A (seed feita **fora** dos blocos de impersonação, direto como usuário padrão da transação), linha em `subscription_payments` de A (mesma forma).
 
-- [ ] **Step 1: Escrever `05_caixa.sql` com as 10 asserções**
+- [x] **Step 1: Escrever `05_caixa.sql` com as 10 asserções**
 
 `select plan(9)` com (policies: `01_schema.sql:549-562` e `14_pagamentos_checkout.sql:236-241`):
 
@@ -225,11 +225,11 @@ git commit -m "test(rls): isolamento de cardapio (categorias/produtos) e pedidos
 
 (Logo: `select plan(10)` neste arquivo.)
 
-- [ ] **Step 2: Rodar e triar** (regra global)
+- [x] **Step 2: Rodar e triar** (regra global)
 
 Run: `pnpm test:db` → Expected: PASS.
 
-- [ ] **Step 3: Escrever `06_assinatura.sql` com as 5 asserções**
+- [x] **Step 3: Escrever `06_assinatura.sql` com as 5 asserções**
 
 `select plan(5)` com (policy: `15_plano_checkout.sql:66-72`):
 
@@ -239,11 +239,11 @@ Run: `pnpm test:db` → Expected: PASS.
 4. — `authenticated` (qualquer) `insert` → `throws_ok('42501')` (escrita revogada, `15:71`);
 5. — `anon` `select` → `throws_ok('42501')` (revoke all, `15:70`).
 
-- [ ] **Step 4: Rodar e triar** (regra global)
+- [x] **Step 4: Rodar e triar** (regra global)
 
 Run: `pnpm test:db` → Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/tests/05_caixa.sql supabase/tests/06_assinatura.sql
@@ -261,7 +261,7 @@ git commit -m "test(rls): isolamento de caixa/pagamentos e assinatura"
 **Interfaces:**
 - Consumes: padrão seed; seed especial: **B sem mesas ativas** (só mesa inativa) — é o que permite testar a borda `exists(mesa ativa)` da policy.
 
-- [ ] **Step 1: Escrever `07_pagamento_config.sql` com as 7 asserções**
+- [x] **Step 1: Escrever `07_pagamento_config.sql` com as 7 asserções**
 
 `select plan(7)` com (policies: `14_pagamentos_checkout.sql:66-86`):
 
@@ -273,11 +273,11 @@ git commit -m "test(rls): isolamento de caixa/pagamentos e assinatura"
 6. cruzado — `cozinhaA` `update` em A altera 0 linhas;
 7. cruzado — `donoB` `update` em A altera 0 linhas.
 
-- [ ] **Step 2: Rodar e triar** (regra global)
+- [x] **Step 2: Rodar e triar** (regra global)
 
 Run: `pnpm test:db` → Expected: PASS.
 
-- [ ] **Step 3: Escrever `08_table_pins.sql` com as 6 asserções**
+- [x] **Step 3: Escrever `08_table_pins.sql` com as 6 asserções**
 
 `select plan(6)` com (policies: `11_seguranca_comanda.sql:134-153`; confira também os `grant`/`revoke` logo após a policy antes de fixar a asserção de `anon`):
 
@@ -288,11 +288,11 @@ Run: `pnpm test:db` → Expected: PASS.
 5. cruzado — `donoB` `update` de PIN de A altera 0 linhas (`for all` + `is_member`, `11:145-153`);
 6. positivo — `donoA` `update` de PIN de A altera 1 linha.
 
-- [ ] **Step 4: Rodar e triar** (regra global)
+- [x] **Step 4: Rodar e triar** (regra global)
 
 Run: `pnpm test:db` → Expected: PASS — **suíte completa: 8 arquivos de cobertura + smoke, ~50 asserções.**
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/tests/07_pagamento_config.sql supabase/tests/08_table_pins.sql
@@ -310,7 +310,7 @@ git commit -m "test(rls): isolamento de config de pagamento e PINs de mesa"
 **Interfaces:**
 - Consumes: `node scripts/db-test.mjs` da Task 1 (mesmo comando, sem args, sem env).
 
-- [ ] **Step 1: Adicionar o job ao workflow**
+- [x] **Step 1: Adicionar o job ao workflow**
 
 Bloco exato a somar ao nível de `jobs:` (paralelo ao `build`, que permanece idêntico):
 
@@ -332,21 +332,21 @@ Bloco exato a somar ao nível de `jobs:` (paralelo ao `build`, que permanece id�
 
 Sem `pnpm install` (sem dependências), sem secrets.
 
-- [ ] **Step 2: Validar o caminho do CI localmente**
+- [x] **Step 2: Validar o caminho do CI localmente**
 
 Run: `node scripts/db-test.mjs`
 Expected: exit 0, `[db-test] OK` (é exatamente o passo do job).
 
-- [ ] **Step 3: Nota no AGENTS.md**
+- [x] **Step 3: Nota no AGENTS.md**
 
 Adicionar na seção de comandos: `pnpm test:db` — suíte de RLS (pgTAP); exige Docker com a stack local (o CI roda o mesmo `node scripts/db-test.mjs`).
 
-- [ ] **Step 4: Pipeline completo antes do push**
+- [x] **Step 4: Pipeline completo antes do push**
 
 Run: `pnpm format && pnpm typecheck && pnpm test && pnpm build`
 Expected: tudo verde.
 
-- [ ] **Step 5: Commit e push**
+- [x] **Step 5: Commit e push**
 
 ```bash
 git add .github/workflows/ci.yml AGENTS.md
@@ -354,7 +354,7 @@ git commit -m "ci: job db-tests com suíte RLS (pgTAP + supabase local)"
 git push
 ```
 
-- [ ] **Step 6: Conferir o Actions**
+- [x] **Step 6: Conferir o Actions**
 
 Abrir `https://github.com/BrunoTg7/QR-Mesa-Cardapio/actions` e confirmar os **dois jobs verdes** (`build` e `db-tests`) no commit do push. Se `db-tests` falhar: ler o log do `supabase start`/psql (Review Focus 1 e 5), corrigir, repetir Steps 4–6.
 
@@ -362,12 +362,12 @@ Abrir `https://github.com/BrunoTg7/QR-Mesa-Cardapio/actions` e confirmar os **do
 
 ### Task 7: Fechamento
 
-- [ ] **Step 1: Estado final**
+- [x] **Step 1: Estado final**
 
 Run: `git status -sb` (só `.env.example` modificado, nunca commitado) + `git log --oneline -6`.
 Expected: working tree limpa além do `.env.example`; commits das 7 tasks empurrados.
 
-- [ ] **Step 2: Atualizar a triagem**
+- [x] **Step 2: Atualizar a triagem**
 
 Marcar em `docs/revisoes/2026-10-28-triagem-rodada1.md` o item P0 "suíte de testes de RLS" como **RESOLVIDO** (com o commit), commitar e pushar.
 
