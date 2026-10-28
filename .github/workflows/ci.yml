@@ -52,7 +52,9 @@ jobs:
         with:
           node-version: 22
 
-      - uses: supabase/action-setup@v1
+      - uses: supabase/setup-cli@v3
+        with:
+          version: latest
 
       - name: Suíte RLS (pgTAP via stack local)
         run: node scripts/db-test.mjs
