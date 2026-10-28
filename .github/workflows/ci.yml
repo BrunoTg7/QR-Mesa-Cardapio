@@ -39,3 +39,20 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  # Suíte de RLS multi-tenant (pgTAP): stack local do Supabase com banco
+  # fresco + migrações soltas + supabase/tests/. Sem secrets (só Docker,
+  # que já vem no runner).
+  db-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: supabase/action-setup@v1
+
+      - name: Suíte RLS (pgTAP via stack local)
+        run: node scripts/db-test.mjs
