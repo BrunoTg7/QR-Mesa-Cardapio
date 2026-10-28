@@ -1,0 +1,16 @@
+-- 18_grant_restaurante_id_mesa_anon.sql — corrige a leitura anon da config
+-- de Pix (bug latente revelado pela suíte RLS: supabase/tests/07).
+--
+-- Problema: a policy payment_configs_select (14:66-75) correlaciona a mesa
+-- ativa via restaurant_tables.restaurant_id, mas a migração 16:58-62 estreitou
+-- a grant do anon em restaurant_tables para colunas-chave e deixou
+-- restaurant_id de fora. Resultado: o PWA do cliente (anon) tomava
+-- 42501 "permission denied for table restaurant_tables" ao gerar o QR Pix
+-- estático no aparelho (D9/D20), em vez de ler a chave.
+--
+-- restaurant_id não é segredo: products/categories/bills já têm grant full
+-- para anon (o menu é público por restaurante). qr_secret e as colunas de
+-- sessão continuam fora da grant — só a coluna de correlação entra.
+--
+-- Idempotente: pode rodar mais de uma vez.
+grant select (restaurant_id) on public.restaurant_tables to anon;
