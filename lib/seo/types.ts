@@ -29,6 +29,7 @@ export interface ProductSeoInput {
   stockQty: number | null;
   available: boolean;
   windows: ProductWindow[];
+  url?: string;
 }
 
 export interface ProductWindow {

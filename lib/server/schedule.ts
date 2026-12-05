@@ -3,8 +3,10 @@ import type { ProductWindow } from "@/lib/seo/types";
 export function isProductOpen(product: { windows: ProductWindow[]; available: boolean }, now = new Date()): boolean {
   if (!product.available) return false;
   if (!Array.isArray(product.windows) || product.windows.length === 0) return true;
-  const minutes = now.getUTCHours() * 60 + now.getUTCMinutes() - 180;
-  const today = (now.getUTCDay() + 6) % 7;
+  // Convert UTC to America/Sao_Paulo (UTC-3) by subtracting 3 hours
+  const localNow = new Date(now.getTime() - 3 * 60 * 60 * 1000);
+  const minutes = localNow.getUTCHours() * 60 + localNow.getUTCMinutes();
+  const today = localNow.getUTCDay();
   const yesterday = (today + 6) % 7;
   for (const w of product.windows) {
     if (!Array.isArray(w.days)) continue;

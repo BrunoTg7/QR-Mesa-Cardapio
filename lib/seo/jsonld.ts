@@ -61,7 +61,7 @@ export function buildRestaurantJsonLd(input: RestaurantSeoInput): object {
 
 export function buildProductJsonLd(input: ProductSeoInput): object {
   const siteUrl = getSiteUrl();
-  const productUrl = `${siteUrl}/${input.id}`;
+  const productUrl = input.url || `${siteUrl}/${input.id}`;
   const isOpen = isProductOpen(input);
   const availability = availabilityForProduct(input.stockQty, isOpen);
   return {
