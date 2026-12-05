@@ -56,7 +56,7 @@ async function getPublicProductUncached(slug: string, productId: string): Promis
   const product = await fetchProductByIdAndRestaurant(productId, restaurant.id);
   if (!product) return null;
   return {
-    restaurant: { id: restaurant.id, slug: restaurant.slug, name: restaurant.name },
+    restaurant: { id: restaurant.id, slug: restaurant.slug, name: restaurant.name, city: restaurant.city, themeColor: restaurant.theme_color },
     product: {
       id: product.id,
       name: product.name,

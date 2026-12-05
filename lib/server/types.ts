@@ -12,7 +12,10 @@ export interface PublicMenuData {
 }
 
 export interface PublicProductData {
-  restaurant: { id: string; slug: string; name: string };
+  restaurant: {
+    id: string; slug: string; name: string; city: string | null;
+    themeColor?: string;
+  };
   product: SeoProduct;
 }
 
