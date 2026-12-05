@@ -17,7 +17,7 @@ A migração completa da aplicação será feita por fases. O painel privado per
 
 ### Objetivos
 
-- Migrar landing, planos, cadastro/login, páginas públicas de restaurantes e páginas públicas de produto para Next.js App Router.
+- Migrar landing, planos, autenticação (cadastro, login e recuperação de senha), páginas legais, páginas públicas de restaurantes e páginas públicas de produto para Next.js App Router.
 - Gerar no servidor títulos, descrições, canonical, Open Graph, Twitter Cards e JSON-LD.
 - Gerar `robots.txt` e `sitemap.xml` com URLs absolutas e apenas rotas indexáveis.
 - Expor preço e disponibilidade de produtos em `Product` + `Offer`.
@@ -63,7 +63,8 @@ Implementada nesta entrega:
 
 - landing `/`;
 - planos `/planos`;
-- cadastro `/cadastro` e login `/login`;
+- cadastro `/cadastro`, login `/login`, recuperação `/esqueci-senha` e redefinição `/redefinir-senha`;
+- páginas legais `/termos` e `/privacidade`;
 - páginas públicas de restaurante `/<slug>`;
 - páginas públicas de produto `/<slug>/produto/<product-id>`;
 - `robots.txt`, `sitemap.xml`, Open Graph, JSON-LD e Merchant Center;
@@ -181,7 +182,7 @@ A regra será derivada da mesma lista de rotas reservadas usada pela aplicação
 
 `app/sitemap.ts` produzirá, sob demanda, um sitemap com:
 
-- rotas públicas indexáveis da plataforma;
+- rotas públicas indexáveis da plataforma: `/`, `/planos`, `/cadastro`, `/termos` e `/privacidade`;
 - cada restaurante publicado, usando seu slug canônico;
 - cada produto público, usando `/<slug>/produto/<product-id>`;
 - `lastmod` real de restaurantes e produtos;
@@ -317,7 +318,7 @@ pnpm format
 
 1. Instalar Next.js, React DOM compatível, `@supabase/ssr` e os scripts de App Router.
 2. Configurar `SITE_URL` ou fallback Vercel.
-3. Implantar landing, planos e autenticação.
+3. Implantar landing, planos, autenticação e páginas legais.
 4. Implantar as rotas SSR `/<slug>` e `/<slug>/produto/<product-id>`.
 5. Aplicar a migração `24_seo_vitrine.sql` no banco.
 6. Implantar robots, sitemap, JSON-LD e feed.
@@ -328,7 +329,7 @@ pnpm format
 
 ## 16. Critérios de aceite
 
-- `/`, `/planos` e cardápios publicados retornam conteúdo principal no HTML inicial.
+- `/`, `/planos`, `/cadastro`, `/termos`, `/privacidade` e cardápios publicados retornam conteúdo principal no HTML inicial.
 - Cada rota indexável possui title, description, canonical e Open Graph únicos e absolutos.
 - `robots.txt` bloqueia rotas privadas e aponta para o sitemap absoluto.
 - `sitemap.xml` contém a plataforma, todos os restaurantes publicados e seus produtos públicos, sem rotas privadas ou de mesa.
