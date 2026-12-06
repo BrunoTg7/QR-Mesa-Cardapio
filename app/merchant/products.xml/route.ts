@@ -2,6 +2,20 @@ import { createServerClient } from "@/lib/supabase/server";
 import { generateMerchantFeed, MerchantProduct } from "@/lib/seo/merchant-feed";
 import { NextResponse } from "next/server";
 
+interface ProductRow {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  image: string;
+  category_id: string;
+  stock_qty: number | null;
+  available: boolean;
+  schedule: unknown;
+  updated_at: string;
+  category: { name: string } | { name: string }[] | null;
+}
+
 async function fetchMerchantProducts(): Promise<MerchantProduct[]> {
   const supabase = await createServerClient();
   const { data: restaurants, error: re } = await supabase
@@ -14,22 +28,23 @@ async function fetchMerchantProducts(): Promise<MerchantProduct[]> {
     const { data: products, error: pe } = await supabase
       .from("products")
       .select(
-        "id, name, description, price, image, category, stock_qty, available, schedule, updated_at",
+        "id, name, description, price, image, category_id, stock_qty, available, schedule, updated_at, category:categories(name)",
       )
       .eq("restaurant_id", r.id)
       .eq("available", true);
     if (pe) throw new Error(pe.message);
-    for (const p of products ?? []) {
+    for (const p of (products ?? []) as ProductRow[]) {
+      const categoryName = Array.isArray(p.category) ? p.category[0]?.name : p.category?.name ?? "";
       allProducts.push({
         id: p.id,
         name: p.name,
         description: p.description,
         price: p.price,
-        category: p.category,
+        category: categoryName,
         image: p.image,
         stockQty: p.stock_qty ?? null,
         available: p.available,
-        windows: p.schedule ?? [],
+        windows: p.schedule as MerchantProduct["windows"],
         updatedAt: p.updated_at,
         restaurantSlug: r.slug,
         restaurantName: r.name,
