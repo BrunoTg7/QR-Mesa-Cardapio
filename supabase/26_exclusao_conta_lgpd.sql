@@ -13,7 +13,9 @@
 --   3. RPC `private.close_restaurant_account` → o apagado server-side:
 --      409 `has_team` (equipe) e 409 `subscription_active` (assinatura
 --      ativa) ANTES de mexer em qualquer coisa; depois anonimiza a loja,
---      apaga o operacional e RETÉM o financeiro anonimizado;
+--      apaga o operacional e RETÉM o financeiro anonimizado — inclusive
+--      texto livre (obs. do pedido, pagador, BR Code, caixa), varredura
+--      de dado pessoal pedida pelo dono em 06/12/2026;
 --   4. `private.purge_expired_accounts` + job pg_cron → no fim do prazo,
 --      apaga de verdade (cascade leva o financeiro retido);
 --   5. RLS: túmulo invisível para dono/equipe; dono não tem mais DELETE
@@ -199,14 +201,40 @@ begin
 
   -- 3.5 FINANCEIRO RETIDO e anonimizado (prazo em private.retention_policy;
   --     created_by/closed_by viram null sozinhos quando o auth user for
-  --     apagado — FK on delete set null)
+  --     apagado — FK on delete set null). Varredura de dado pessoal além
+  --     de nome/telefone (pedido do dono em 06/12/2026): texto livre do
+  --     cliente, pagador, BR Code do Pix e texto do caixa também morrem.
   update public.orders
      set customer_name  = 'Cliente',
          customer_phone = null
    where restaurant_id = p_restaurant_id;
 
+  -- observações de texto livre do cliente no pedido
+  update public.order_items
+     set note = ''
+   where order_id in (select id from public.orders
+                       where restaurant_id = p_restaurant_id);
+
   update public.bills
      set customer_name = null
+   where restaurant_id = p_restaurant_id;
+
+  -- pagador (scope 'pessoa') e BR Code/QR do Pix: o payload embute o
+  -- merchant name do titular da conta — a prova da transação é
+  -- external_id + valores, não o QR
+  update public.payment_transactions
+     set customer_name = null,
+         qr_payload    = null,
+         qr_image      = null
+   where restaurant_id = p_restaurant_id;
+
+  -- caixa: observações da sessão e motivo de sangria/suprimento
+  update public.cash_sessions
+     set notes = null
+   where restaurant_id = p_restaurant_id;
+
+  update public.cash_movements
+     set reason = ''
    where restaurant_id = p_restaurant_id;
 
   return jsonb_build_object('ok', true, 'restaurantId', p_restaurant_id);
