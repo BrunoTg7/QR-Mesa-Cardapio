@@ -1,7 +1,8 @@
 -- 04_orders.sql — isolamento de pedidos (spec §4, linha 4).
 -- Policies: 01_schema.sql:489-515 + D15 (11:175 revoga insert direto:
 --   anon E authenticated — só a RPC private.create_order escreve).
---   select = membro OU mesa ativa (QR do cliente vê status)
+--   select = só membro (migração 20: o QR do cliente lê a própria mesa
+--            pela RPC private.table_orders com o qr_secret)
 --   update = só membro (cozinha/caixa)
 --   RPC    = gate de sessão/PIN (11:276-283) e catálogo por tenant (S11)
 begin;
@@ -86,7 +87,9 @@ reset role;
 set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
--- anon (cliente do QR): vê pedidos de mesa ATIVA, não vê de inativa
+-- anon (cliente do QR): NÃO lê pedidos direto — nem da mesa ativa.
+-- A leitura do aparelho virou a RPC private.table_orders com o
+-- qr_secret (migração 20 / auditoria 2026-10-29, item D-6).
 -- ---------------------------------------------------------------
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
@@ -94,8 +97,8 @@ set local request.jwt.claims to '{"role":"anon"}';
 select is(
   (select count(*) from public.orders
     where id = '04000000-0000-4000-8000-0000000000a1'),
-  1::bigint,
-  'anon vê o pedido da mesa ativa (status do QR, 01:493-496)'
+  0::bigint,
+  'anon não lê pedido direto, nem de mesa ativa (leitura via RPC, migração 20)'
 );
 
 select is(

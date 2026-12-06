@@ -174,7 +174,10 @@ reset role;
 set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
--- anon: leitura QR de mesa ativa (14:1054-1059) — positivo por design
+-- anon: NÃO lê transações de mesa ativa — a política QR de leitura
+-- (14:1054-1059) foi removida pela migração 20 (auditoria 2026-10-29,
+-- item D-6). O aparelho do cliente confirma pagamento pela RPC
+-- private.table_bill com o qr_secret da própria mesa.
 -- ---------------------------------------------------------------
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
@@ -182,8 +185,8 @@ set local request.jwt.claims to '{"role":"anon"}';
 select is(
   (select count(*) from public.payment_transactions
     where id = '99000000-0000-4000-8000-00000000000a'),
-  1::bigint,
-  'anon lê a transação da mesa ativa (QR do cliente)'
+  0::bigint,
+  'anon não lê transações direto — leitura da mesa via RPC (migração 20)'
 );
 
 reset role;
