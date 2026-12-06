@@ -37,8 +37,14 @@ jobs:
       - name: Format check
         run: npx oxfmt --check src vite.config.ts vitest.config.ts index.html
 
-      - name: Build
+      - name: Build (Vite SPA)
         run: pnpm build
+      - name: Build (Next.js vitrine)
+        run: pnpm build:next
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          SITE_URL: ${{ secrets.SITE_URL }}
 
   # Suíte de RLS multi-tenant (pgTAP): stack local do Supabase com banco
   # fresco + migrações soltas + supabase/tests/. Sem secrets (só Docker,

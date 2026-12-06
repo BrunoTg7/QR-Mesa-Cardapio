@@ -32,9 +32,39 @@ describe("pageMeta", () => {
     expect(meta?.description).toContain("Casa do Pátio");
   });
 
-  it("rota de mesa do QR sai como noindex (não deve indexar)", () => {
+  it("rota de mesa do QR (novo formato) sai como noindex", () => {
     const meta = pageMeta("/casa-do-patio/mesa/4", "Casa do Pátio");
     expect(meta?.robots).toBe("noindex, nofollow");
+  });
+
+  it("rota de mesa do QR (formato legado) sai como noindex", () => {
+    const meta = pageMeta("/mesa/4");
+    expect(meta?.robots).toBe("noindex, nofollow");
+  });
+
+  it("rota /app/* sai como noindex", () => {
+    expect(pageMeta("/app/cardapio")?.robots).toBe("noindex, nofollow");
+    expect(pageMeta("/app")?.robots).toBe("noindex, nofollow");
+  });
+
+  it("rota /super-admin sai como noindex", () => {
+    expect(pageMeta("/super-admin")?.robots).toBe("noindex, nofollow");
+  });
+
+  it("login tem noindex, follow", () => {
+    const meta = pageMeta("/login");
+    expect(meta?.robots).toBe("noindex, follow");
+    expect(meta?.description).toBeNull();
+  });
+
+  it("cadastro tem noindex, follow", () => {
+    const meta = pageMeta("/cadastro");
+    expect(meta?.robots).toBe("noindex, follow");
+  });
+
+  it("esqueci-senha e redefinir-senha têm noindex, follow", () => {
+    expect(pageMeta("/esqueci-senha")?.robots).toBe("noindex, follow");
+    expect(pageMeta("/redefinir-senha")?.robots).toBe("noindex, follow");
   });
 
   it("404 também sai como noindex", () => {
@@ -63,7 +93,7 @@ describe("applyPageMeta", () => {
     document.title = "";
     document.head
       .querySelectorAll(
-        'meta[name="description"], meta[property="og:title"], meta[property="og:url"], link[rel="canonical"]',
+        'meta[name="description"], meta[property="og:title"], meta[property="og:url"], link[rel="canonical"], meta[name="robots"]',
       )
       .forEach((el) => el.remove());
   });
@@ -115,5 +145,23 @@ describe("applyPageMeta", () => {
       "noindex, nofollow",
     );
     document.head.querySelector('meta[name="robots"]')?.remove();
+  });
+
+  it("robots index follow é gravado quando não há noindex", () => {
+    applyPageMeta({ title: "Test", description: "Desc" });
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "index, follow",
+    );
+  });
+
+  it("navegar de noindex para indexável escreve index follow", () => {
+    applyPageMeta({ title: "NoIndex Page", description: null, robots: "noindex, nofollow" });
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "noindex, nofollow",
+    );
+    applyPageMeta({ title: "Index Page", description: "Desc" });
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "index, follow",
+    );
   });
 });

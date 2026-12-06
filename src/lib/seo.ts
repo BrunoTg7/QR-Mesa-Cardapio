@@ -23,8 +23,9 @@ export type PageMeta = {
   robots?: string;
 };
 
-// QR de mesa e páginas de erro: fora do índice.
-const NOINDEX_RE = /\/mesa(\/\d+)?$/;
+// QR de mesa (legado /mesa/N e novo /slug/mesa/N), painel e super-admin: fora do índice.
+// /login, /cadastro, /esqueci-senha, /redefinir-senha são indexáveis (com noindex, follow no switch).
+const NOINDEX_RE = /^\/(mesa\/\d+|[^/]+\/mesa\/\d+|app(\/.*)?|super-admin(\/.*)?)(\/|$)/;
 
 export function pageMeta(path: string, restaurantName?: string | null): PageMeta | null {
   const clean = path.split("?", 1)[0] ?? "/";
@@ -49,12 +50,13 @@ export function pageMeta(path: string, restaurantName?: string | null): PageMeta
         title: `Criar conta grátis | ${SITE}`,
         description:
           "Crie a conta do seu restaurante em minutos: cardápio digital por QR Code com 7 dias de teste grátis, sem cartão de crédito.",
+        robots: "noindex, follow",
       };
     case "/login":
-      return { title: `Entrar | ${SITE}`, description: null };
+      return { title: `Entrar | ${SITE}`, description: null, robots: "noindex, follow" };
     case "/esqueci-senha":
     case "/redefinir-senha":
-      return { title: `Recuperar senha | ${SITE}`, description: null };
+      return { title: `Recuperar senha | ${SITE}`, description: null, robots: "noindex, follow" };
     case "/termos":
       return { title: `Termos de uso | ${SITE}`, description: null };
     case "/privacidade":
@@ -96,7 +98,9 @@ export function applyPageMeta(meta: PageMeta): void {
   // og:url acompanha o canonical — WhatsApp/LinkedIn compartilham a rota
   // certa em vez da raiz.
   upsertMeta("property", "og:url", canonical.href);
-  if (meta.robots) upsertMeta("name", "robots", meta.robots);
+  // Sempre escreve robots (index, follow ou noindex) para evitar persistência
+  // de noindex ao navegar de rota bloqueada para indexável.
+  upsertMeta("name", "robots", meta.robots ?? "index, follow");
 }
 
 // Aplica o meta da rota atual; noindex é reaplicado, mas nunca é removido
