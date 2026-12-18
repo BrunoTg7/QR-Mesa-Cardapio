@@ -1220,7 +1220,6 @@ function Auth({ go, mode, authApi }: { go: Props["go"]; mode: AuthMode; authApi:
     <div className="min-h-[calc(100vh-76px)] bg-[#f7f8f4]">
       <div className="mx-auto grid items-stretch px-5  md:px-16 py-10 lg:grid-cols-2 lg:gap-14 lg:pb-16">
         <div className="flex flex-col justify-center">
-         
           <p className="eyebrow">{copy.eyebrow}</p>
           <h1 className="mt-3 font-['Manrope'] text-[36px] font-extrabold leading-tight tracking-[-0.055em] text-[#1e3d2c] sm:text-[43px]">
             {copy.title}
