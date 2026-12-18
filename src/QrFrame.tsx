@@ -1,9 +1,11 @@
 import { Utensils, Wifi } from "lucide-react";
-import React from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { QrStyled } from "./QrStyled";
 import type { QrDisplayFormat, QrStyle } from "./data";
+import { qrFontStack } from "./data";
 import { DISPLAY_FORMAT_DIMENSIONS } from "./lib/qrExport";
-import { getQrRatio, getQrVisual } from "./lib/qrTheme";
+import { getQrMm } from "./lib/qrTheme";
+import { frameTextColors, isDarkFrame, isNeonFrame, isVintageFrame } from "./lib/qrFrames";
 
 type FrameBackgroundProps = {
   frame: QrStyle["frame"];
@@ -361,6 +363,369 @@ export function FrameBackground({ frame, fg }: FrameBackgroundProps) {
       );
     }
 
+    // 9. MINIMALISTA DARK
+    case "minimalista-dark": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "#141414" }}
+        >
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(255,255,255,0.14)" }}
+          />
+          <div
+            className="absolute top-3 left-3 w-5 h-5 pointer-events-none"
+            style={{
+              borderLeft: "2px solid rgba(255,255,255,0.45)",
+              borderTop: "2px solid rgba(255,255,255,0.45)",
+              borderTopLeftRadius: "6px",
+            }}
+          />
+        </div>
+      );
+    }
+
+    // 10. GRADIENTE SUAVE
+    case "gradiente-suave": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "linear-gradient(135deg, #fbc2eb 0%, #a6c1ee 100%)" }}
+        >
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(255,255,255,0.75)" }}
+          />
+        </div>
+      );
+    }
+
+    // 11. GEOMÉTRICO MODERNO
+    case "geometrico": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "#f4f4f2" }}
+        >
+          <svg
+            viewBox="0 0 200 280"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full"
+            style={{ color: fg || "#2d5a3f" }}
+          >
+            <g
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeOpacity="0.22"
+              strokeLinejoin="round"
+            >
+              <path d="M 0 62 L 56 0 L 110 84 Z" />
+              <circle cx="164" cy="50" r="22" />
+              <path d="M 124 280 L 172 174 L 200 246 Z" />
+            </g>
+          </svg>
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(0,0,0,0.10)" }}
+          />
+        </div>
+      );
+    }
+
+    // 12. MARBLE ELEGANTE
+    case "marble": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "#f7f7f5" }}
+        >
+          <svg
+            viewBox="0 0 200 280"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full"
+          >
+            <g fill="none" stroke="#cfd2ce" strokeWidth="0.9" strokeOpacity="0.55">
+              <path d="M -10 48 C 40 26, 74 70, 130 44 S 190 26, 210 40" />
+              <path d="M -10 98 C 46 78, 82 116, 140 92 S 196 76, 210 88" />
+              <path d="M -10 150 C 42 132, 80 166, 138 144 S 194 128, 210 142" />
+              <path d="M -10 204 C 48 186, 86 218, 142 198 S 196 182, 210 196" />
+              <path d="M -10 252 C 44 236, 88 266, 146 248 S 198 232, 210 244" />
+            </g>
+          </svg>
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(212,175,55,0.75)" }}
+          />
+        </div>
+      );
+    }
+
+    // 13. PAPER CRAFT
+    case "paper-craft": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "#f4f1e8" }}
+        >
+          <svg
+            viewBox="0 0 200 280"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full"
+          >
+            <path
+              d="M 0 0 L 200 0 L 200 5 C 160 9, 120 2, 80 7 C 40 11, 20 4, 0 8 Z"
+              fill="#e9e4d6"
+            />
+            <path
+              d="M 0 280 L 200 280 L 200 272 C 150 276, 110 268, 70 274 C 34 279, 14 271, 0 275 Z"
+              fill="#e9e4d6"
+            />
+            <g stroke="#9c947e" strokeWidth="0.5" strokeOpacity="0.25">
+              {Array.from({ length: 26 }, (_, i) => (
+                <line
+                  key={i}
+                  x1={(i * 37) % 200}
+                  y1={(i * 53) % 280}
+                  x2={((i * 37) % 200) + 6}
+                  y2={((i * 53) % 280) + 2}
+                />
+              ))}
+            </g>
+          </svg>
+        </div>
+      );
+    }
+
+    // 14. GLASSMORPHISM
+    case "glassmorphism": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "#eef1f6" }}
+        >
+          <div
+            className="absolute rounded-full blur-2xl"
+            style={{
+              width: "52%",
+              height: "42%",
+              left: "-6%",
+              top: "4%",
+              background: "rgba(255,138,180,0.55)",
+            }}
+          />
+          <div
+            className="absolute rounded-full blur-2xl"
+            style={{
+              width: "48%",
+              height: "38%",
+              right: "-8%",
+              top: "12%",
+              background: "rgba(120,180,255,0.5)",
+            }}
+          />
+          <div
+            className="absolute rounded-full blur-2xl"
+            style={{
+              width: "56%",
+              height: "44%",
+              left: "24%",
+              bottom: "-10%",
+              background: "rgba(170,140,255,0.45)",
+            }}
+          />
+          <div className="absolute inset-0" style={{ background: "rgba(255,255,255,0.42)" }} />
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(255,255,255,0.85)" }}
+          />
+        </div>
+      );
+    }
+
+    // 15. NEON GRADIENT
+    case "neon-gradient": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{
+            background: "linear-gradient(135deg, #ff00cc 0%, #8a2be2 55%, #3333ff 100%)",
+          }}
+        >
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{
+              border: "1px solid rgba(255,255,255,0.55)",
+              boxShadow: "0 0 18px rgba(255,0,204,0.55)",
+            }}
+          />
+        </div>
+      );
+    }
+
+    // 16. WATERCOLOR
+    case "watercolor": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "#f2fafd" }}
+        >
+          <div
+            className="absolute rounded-full blur-3xl"
+            style={{
+              width: "55%",
+              height: "38%",
+              left: "6%",
+              top: "10%",
+              background: "rgba(120,200,235,0.42)",
+            }}
+          />
+          <div
+            className="absolute rounded-full blur-3xl"
+            style={{
+              width: "46%",
+              height: "34%",
+              right: "2%",
+              top: "28%",
+              background: "rgba(150,220,190,0.4)",
+            }}
+          />
+          <div
+            className="absolute rounded-full blur-3xl"
+            style={{
+              width: "52%",
+              height: "36%",
+              left: "22%",
+              bottom: "4%",
+              background: "rgba(245,220,140,0.35)",
+            }}
+          />
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(90,130,150,0.25)" }}
+          />
+        </div>
+      );
+    }
+
+    // 17. INDUSTRIAL
+    case "industrial": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "#3a3a3a" }}
+        >
+          <svg
+            viewBox="0 0 200 280"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full"
+          >
+            <g fill="#ffffff" opacity="0.07">
+              {Array.from({ length: 18 }, (_, i) => (
+                <rect key={i} x="0" y={i * 16} width="200" height="2" />
+              ))}
+            </g>
+          </svg>
+          <div className="absolute top-3 left-3 w-2 h-2 rounded-full bg-black/50" />
+          <div className="absolute top-3 right-3 w-2 h-2 rounded-full bg-black/50" />
+          <div className="absolute bottom-3 left-3 w-2 h-2 rounded-full bg-black/50" />
+          <div className="absolute bottom-3 right-3 w-2 h-2 rounded-full bg-black/50" />
+          <div
+            className="absolute bottom-0 left-0 right-0 h-2.5"
+            style={{
+              background: "repeating-linear-gradient(115deg, #e0b23c 0 8px, #3a3a3a 8px 16px)",
+              opacity: 0.8,
+            }}
+          />
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(255,255,255,0.14)" }}
+          />
+        </div>
+      );
+    }
+
+    // 18. VINTAGE PAPER
+    case "vintage-paper": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "#e8dcc4" }}
+        >
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(ellipse at center, rgba(120,70,30,0) 45%, rgba(120,70,30,0.38) 100%)",
+            }}
+          />
+          <svg
+            viewBox="0 0 200 280"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full"
+          >
+            <g fill="#8a5a2b" opacity="0.18">
+              {Array.from({ length: 14 }, (_, i) => (
+                <circle key={i} cx={(i * 37) % 200} cy={(i * 61) % 280} r={1 + (i % 3) * 0.7} />
+              ))}
+            </g>
+          </svg>
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(122,78,34,0.55)" }}
+          />
+        </div>
+      );
+    }
+
+    // 19. HOLOGRÁFICO
+    case "holografico": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{
+            background: "linear-gradient(135deg, #ff6ec4 0%, #7873f5 50%, #4fd8ff 100%)",
+          }}
+        >
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(135deg, rgba(255,255,255,0) 35%, rgba(255,255,255,0.32) 50%, rgba(255,255,255,0) 65%)",
+            }}
+          />
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(255,255,255,0.65)" }}
+          />
+        </div>
+      );
+    }
+
+    // 20. MINIMAL LINE
+    case "minimal-line": {
+      return (
+        <div
+          className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden"
+          style={{ background: "#ffffff" }}
+        >
+          <div
+            className="absolute inset-2.5 rounded-xl pointer-events-none"
+            style={{ border: "1px solid rgba(0,0,0,0.16)" }}
+          />
+          <div
+            className="absolute inset-4 rounded-lg pointer-events-none"
+            style={{
+              border: "1px solid rgba(0,0,0,0.10)",
+              color: fg,
+              borderColor: `${fg}33`,
+            }}
+          />
+        </div>
+      );
+    }
+
     default:
       return null;
   }
@@ -384,6 +749,8 @@ export type PlacematProps = {
   value: string;
   width?: number;
   size?: number;
+  /** Largura MÁXIMA do cartão na tela (px). O modal usa 460 para ampliar. */
+  maxWidth?: number;
   logoSrc?: string | null;
   restaurantName?: string;
   tableNumber?: number;
@@ -401,6 +768,7 @@ export function Placemat({
   value,
   width,
   size,
+  maxWidth,
   logoSrc,
   restaurantName = "QR Mesa",
   tableNumber,
@@ -415,131 +783,179 @@ export function Placemat({
   const displayFormat: QrDisplayFormat = style.displayFormat || "tstand";
   const dims = DISPLAY_FORMAT_DIMENSIONS[displayFormat] || DISPLAY_FORMAT_DIMENSIONS.tstand;
 
-  const cardWidth = Math.max(220, Math.min(300, width || size || 265));
+  // Usa a largura do container (pai flex com items-center) ou fallback.
+  // O pai deve ter largura definida (ex: max-w-[310px] no grid).
+  // Se não houver width/size, usa 280 como base de referência.
+  const baseWidth = width || size || 280;
+  const cardWidth = Math.max(220, Math.min(520, baseWidth));
+  // Teto de largura do CARTÃO (não do QR): o modal amplia além dos 310px.
+  const cardMaxWidth = Math.max(220, Math.min(640, maxWidth ?? 310));
   const isSquare = displayFormat === "quadrado";
   const isCompact = displayFormat === "compacto";
+  const isA5 = displayFormat === "a5";
+  // Densidade por suporte: o 8×12 é pequeno — não cabe a frase de chamada
+  // ("sem precisar daquilo tudo"). O A5 é a folha completa: mostra tudo.
+  const showCallout = !isSquare && !isCompact;
+  const maxTextLines = isA5 ? 3 : 2;
 
-  const isDarkFrame =
-    style.frame === "neon" ||
-    style.frame === "solido" ||
-    style.frame === "madeira" ||
-    style.frame === "tropical" ||
-    style.frame === "dourado";
-  const isVintage = style.frame === "vintage";
-  const isNeon = style.frame === "neon";
+  // Fator de escala: 1.0 em 280px (base de design). Tudo escala linearmente.
+  const k = cardWidth / 280;
 
-  const headerTextColor = isNeon
-    ? "#00f0ff"
-    : isDarkFrame
-      ? "#ffffff"
-      : isVintage
-        ? "#5c3814"
-        : style.fg;
+  const isDark = isDarkFrame(style.frame);
+  const isVintage = isVintageFrame(style.frame);
+  const isNeon = isNeonFrame(style.frame);
+  const tone = frameTextColors(style.frame, style.fg);
+  const fontStack = qrFontStack(style.font);
 
-  const subTextColor = isNeon
-    ? "#ff007f"
-    : isDarkFrame
-      ? "rgba(255, 255, 255, 0.90)"
-      : isVintage
-        ? "#734e29"
-        : "#415143";
+  const headerTextColor = tone.primary;
+  const subTextColor = tone.secondary;
 
   // Respiro interno: nas molduras decorativas o conteúdo recua para não
   // ficar por cima dos filetes, arabescos e cantoneiras do design.
   const hasDecor = style.frame !== "nenhuma";
   const isOrnate = style.frame === "floral" || style.frame === "vintage";
   const extraX = !hasDecor ? 0 : isOrnate ? 12 : 6;
-  const padX = 16 + extraX;
-  const padTop = 16 + (hasDecor ? (isOrnate ? 12 : 6) : 0);
-  const padBottom = 16 + (hasDecor ? (isOrnate ? 12 : 8) : 0);
-  const headerPadTop = hasDecor ? 14 : 24;
+  // Escala paddings com k para caber em qualquer largura
+  const padX = Math.round((16 + extraX) * k);
+  const padTop = Math.round((16 + (hasDecor ? (isOrnate ? 12 : 6) : 0)) * k);
+  const padBottom = Math.round((16 + (hasDecor ? (isOrnate ? 12 : 8) : 0)) * k);
+  const headerPadTop = Math.round((hasDecor ? 14 : 24) * k);
   const hairline = isNeon
     ? "rgba(0, 240, 255, 0.35)"
-    : isDarkFrame
+    : isDark
       ? "rgba(255, 255, 255, 0.22)"
       : "rgba(0, 0, 0, 0.12)";
 
-  // Dimensão equilibrada do QR Code (proporcional ao cartão e ao suporte físico)
-  const k = cardWidth / 300;
-  const qrDisplaySize = Math.max(72, Math.round(cardWidth * getQrRatio(displayFormat)));
+  // Ajustes finos do dono: tamanho do QR (85%–120%) e deslocamento vertical
+  // (em % da faixa central entre cabeçalho e rodapé).
+  const qrScaleFactor = (style.qrScale ?? 100) / 100;
+  const qrOffsetPct = style.qrOffsetY ?? 0;
 
-  const visual = getQrVisual(style);
-  const panelRadius = Math.round(visual.panelRadius * k);
-  const panelPad = (visual.panelPadding + visual.quietBoost) * k;
-  const ringWidth = visual.panelRing ? 3 * k : 0;
+  // O QR fica SOZINHO na faixa central: sem "área" branca/redonda ao redor.
+  // O próprio QR Code já tem o quiet zone (4 módulos) que garante a leitura
+  // e o fundo do código (style.bg) — nada de moldura/pending sobrando.
 
-  // Painel do QR: aplica o tema visual completo (aro, borda, brilho e respiro)
-  const qrPanelInner = (
-    <div
-      style={{
-        boxSizing: "border-box",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: style.bg || "#ffffff",
-        borderRadius: panelRadius,
-        border: visual.panelBorder,
-        padding: panelPad,
-        boxShadow: isNeon
-          ? "0 0 18px rgba(0, 240, 255, 0.45)"
-          : visual.panelGlow || "0 4px 14px rgba(0,0,0,0.07)",
-      }}
-    >
-      <QrStyled
-        value={value}
-        size={qrDisplaySize}
-        style={style}
-        logoSrc={style.logo ? logoSrc : undefined}
-        className="qr-placemat-qr block"
-      />
-    </div>
+  // Espaço REALMENTE disponível para o QR na faixa central (medido no DOM).
+  // Sem isso, nome de casa longo ou Wi-Fioccupied empurravam o rodapé para
+  // fora do cartão (texto cortado / badge sumindo).
+  const [avail, setAvail] = useState<{ w: number; h: number } | null>(null);
+  const midRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = midRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      // jsdom (testes) devolve 0 — nesse caso ignoramos a medição.
+      if (rect.width <= 20 || rect.height <= 20) return;
+      setAvail((prev) =>
+        prev && Math.abs(prev.w - rect.width) < 0.5 && Math.abs(prev.h - rect.height) < 0.5
+          ? prev
+          : { w: rect.width, h: rect.height },
+      );
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
+    }
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Dimensão do QR Code: medida FÍSICA (mm) do suporte — a mesma da
+  // exportação (lib/qrExport.ts). Assim o QR ocupa a faixa central do
+  // cartão sem sobra enorme e nunca invade o texto.
+  const cardHeight = cardWidth / (dims.widthMm / dims.heightMm);
+  const bandHeight =
+    cardHeight -
+    (dims.headerMm / dims.widthMm) * cardWidth -
+    (dims.footerMm / dims.widthMm) * cardWidth;
+  const plannedQr = (getQrMm(displayFormat) / dims.widthMm) * cardWidth * qrScaleFactor;
+  // Limite REAL: o que sobra entre cabeçalho e rodapé (faixa central) e o
+  // deslocamento vertical escolhido pelo dono.
+  const offsetPx = avail ? (Math.abs(qrOffsetPct) / 100) * avail.h : 0;
+  const limitH = avail ? avail.h - offsetPx : Infinity;
+  const limitW = avail ? avail.w : Infinity;
+  const qrDisplaySize = Math.max(
+    56,
+    Math.round(Math.min(plannedQr, bandHeight * 0.92, limitH, limitW)),
   );
 
-  const qrPanel = visual.panelRing ? (
-    <div
-      style={{
-        boxSizing: "border-box",
-        display: "flex",
-        background: visual.panelRing,
-        borderRadius: panelRadius + ringWidth,
-        padding: ringWidth,
-        boxShadow: isNeon ? "0 0 18px rgba(0, 240, 255, 0.45)" : visual.panelGlow || undefined,
-      }}
-    >
-      {qrPanelInner}
-    </div>
-  ) : (
-    qrPanelInner
+  // O QR fica SOZINHO na faixa central: sem "área" branca/redonda ao redor.
+  // O próprio QR Code já tem o quiet zone (4 módulos) que garante a leitura
+  // e o fundo do código (style.bg) — nada de moldura/pending sobrando.
+  const qrBlock = (
+    <QrStyled
+      value={value}
+      size={qrDisplaySize}
+      style={style}
+      logoSrc={style.logo ? logoSrc : undefined}
+      className="qr-placemat-qr block"
+    />
   );
 
-  // Formatação amigável e bonita do link (sem protocolo feio e sem porta)
+  // Escalas tipográficas e de espaçamento proporcionais a k
+  const headerFontSize = Math.max(10, Math.round(12 * k));
+  const tableBadgeFontSize = Math.max(9, Math.round(10.5 * k));
+  const cardapioBadgeFontSize = Math.max(8, Math.round(9.5 * k));
+  const footerFontSize = Math.max(8, Math.round(10 * k));
+  const wifiFontSize = Math.max(7, Math.round(8.5 * k));
+  const linkFontSize = Math.max(7, Math.round(8 * k));
+  const gap = Math.round(2 * k);
+  const badgePadX = Math.round(2.5 * k);
+  const badgePadY = Math.round(0.5 * k);
+  const cardapioPadX = Math.round(2 * k);
+  const cardapioPadY = Math.round(0.5 * k);
+
+  const headerFontSizeV = Math.max(11, Math.round(13.5 * k));
+  const titleFontSizeV = Math.max(9, Math.round(10 * k));
+  const tableBadgeFontSizeV = Math.max(10, Math.round(11.5 * k));
+  const footerFontSizeV = Math.max(9, Math.round(10 * k));
+  const wifiFontSizeV = Math.max(7, Math.round(8.5 * k));
+  const linkFontSizeV = Math.max(7, Math.round(8.5 * k));
+  const footerPadBottomV = Math.round(8 * k);
+
+  // Formatação amigável e bonita do link (sem protocolo feio e sem porta).
+  // IMPORTANTE: a query string é removida (o segredo `?chave=...` NUNCA é
+  // impresso no cartão — quem quer montar o QR por fora usa o link limpo).
   const cleanLink = url
     ? url
         .replace(/^https?:\/\//i, "")
         .replace(/^localhost:\d+/i, "qrmesacardapio.com.br")
         .replace(/^\d+\.\d+\.\d+\.\d+(:\d+)?/i, "qrmesacardapio.com.br")
+        .replace(/\?.*$/, "")
+        .replace(/#.*$/, "")
         .replace(/\/$/, "")
     : null;
 
   // Quebra em no máximo 2 linhas para links longos (em vez de cortar no meio)
-  const twoLineClamp: React.CSSProperties = {
+  const clamp2: React.CSSProperties = {
     display: "-webkit-box",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 2,
     overflow: "hidden",
     wordBreak: "break-word",
+  };
+  const twoLineClamp: React.CSSProperties = { ...clamp2, textAlign: "center" };
+  // A folha A5 tem espaço para a frase completa (3 linhas); os demais, 2.
+  const textClamp: React.CSSProperties = {
+    ...clamp2,
+    WebkitLineClamp: maxTextLines,
     textAlign: "center",
   };
 
   return (
     <figure
-      className={`qr-placemat-wrapper flex flex-col items-center w-full max-w-[310px] mx-auto ${className || ""}`}
+      className={`qr-placemat-wrapper flex flex-col items-center w-full mx-auto min-w-0 overflow-hidden ${className || ""}`}
+      style={{ maxWidth: `${cardMaxWidth}px` }}
       data-qr-card
       id={cardId}
     >
       {/* O CARD DE MESA (Placemat que vira PNG e PDF) */}
       <div
-        className="qr-placemat relative overflow-hidden rounded-2xl flex flex-col justify-between select-none shadow-md transition-shadow hover:shadow-lg w-full"
+        className="qr-placemat relative overflow-hidden rounded-2xl flex flex-col justify-between select-none shadow-md transition-shadow hover:shadow-lg w-full min-w-0"
         style={{
           // O <figure> é flex column com items-center: sem width explícito o
           // cartão encolhia para o max-content (~210px) e o conteúdo (que foi
@@ -549,6 +965,11 @@ export function Placemat({
           // Proporção física exata. O minHeight antigo (290px no 10x10) forçava
           // 280×290 e cortava 3,6mm do fundo do cartão na impressão/exportação.
           aspectRatio: dims.ratio,
+          // minHeight:0 — como o cartão é item flex, o padrão `min-height:auto`
+          // deixava ele CRESCER além da proporção física quando o conteúdo
+          // era grande. Com 0 a altura é sempre a do suporte (10×15, A5...) e
+          // o QR se ajusta à faixa central (nada é cortado).
+          minHeight: 0,
           boxSizing: "border-box",
           backgroundColor: style.frame === "nenhuma" ? "#ffffff" : undefined,
           border: style.frame === "nenhuma" ? "1px solid #dfe5dc" : undefined,
@@ -560,12 +981,20 @@ export function Placemat({
         {isSquare ? (
           <div
             className="relative z-10 w-full h-full flex flex-col justify-between"
-            style={{ boxSizing: "border-box", padding: `${padTop}px ${padX}px ${padBottom}px` }}
+            style={{
+              boxSizing: "border-box",
+              padding: `${padTop}px ${padX}px ${padBottom}px`,
+              fontFamily: fontStack,
+            }}
           >
             {/* Topo Compacto: Nome e Badge da Mesa lado a lado */}
             <header
-              className="flex items-center justify-between gap-2 pb-1.5 shrink-0"
-              style={{ borderBottom: `1px solid ${hairline}` }}
+              className="flex items-center justify-between shrink-0"
+              style={{
+                borderBottom: `1px solid ${hairline}`,
+                paddingBottom: `${Math.round(1.5 * k)}px`,
+                gap: `${gap}px`,
+              }}
             >
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 {style.logo && logoSrc ? (
@@ -576,11 +1005,15 @@ export function Placemat({
                     <img src={logoSrc} alt="" className="w-full h-full object-contain" />
                   </div>
                 ) : (
-                  <Utensils size={13} style={{ color: headerTextColor }} className="shrink-0" />
+                  <Utensils
+                    size={Math.round(13 * k)}
+                    style={{ color: headerTextColor }}
+                    className="shrink-0"
+                  />
                 )}
                 <span
-                  className="text-[12px] font-black truncate tracking-tight"
-                  style={{ color: headerTextColor }}
+                  className="font-black tracking-tight leading-tight"
+                  style={{ color: headerTextColor, fontSize: `${headerFontSize}px`, ...clamp2 }}
                 >
                   {restaurantName || "QR Mesa"}
                 </span>
@@ -589,30 +1022,35 @@ export function Placemat({
               {/* NÚMERO DA MESA EM EVIDÊNCIA NO TOPO */}
               {tableNumber !== undefined ? (
                 <div
-                  className="px-2.5 py-0.5 rounded-full text-[10.5px] font-black shrink-0 shadow-xs"
+                  className="rounded-full font-black shrink-0 shadow-xs"
                   style={{
                     backgroundColor: isNeon
                       ? "#00f0ff"
-                      : isDarkFrame
+                      : isDark
                         ? "rgba(255,255,255,0.25)"
                         : isVintage
                           ? "#7a4e22"
                           : style.fg,
                     color: isNeon ? "#050711" : "#ffffff",
+                    padding: `${badgePadY}px ${badgePadX}px`,
+                    fontSize: `${tableBadgeFontSize}px`,
                   }}
                 >
                   MESA {String(tableNumber).padStart(2, "0")}
                 </div>
               ) : (
                 <span
-                  className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0"
+                  className="font-bold uppercase tracking-wider shrink-0"
                   style={{
                     backgroundColor: isNeon
                       ? "#ff007f"
-                      : isDarkFrame
+                      : isDark
                         ? "rgba(255,255,255,0.2)"
                         : "#eef4ec",
-                    color: isNeon ? "#ffffff" : isDarkFrame ? "#ffffff" : style.fg,
+                    color: isNeon ? "#ffffff" : isDark ? "#ffffff" : style.fg,
+                    padding: `${cardapioPadY}px ${cardapioPadX}px`,
+                    fontSize: `${cardapioBadgeFontSize}px`,
+                    borderRadius: "9999px",
                   }}
                 >
                   Cardápio
@@ -621,28 +1059,39 @@ export function Placemat({
             </header>
 
             {/* Centro: QR Code com cor de fundo personalizada (style.bg) e respiro anti-colisão */}
-            <div className="flex-1 flex flex-col items-center justify-center my-1.5 shrink-0">
-              {qrPanel}
+            <div
+              ref={midRef}
+              className="flex-1 min-h-0 flex flex-col items-center justify-center my-1.5"
+              style={{ position: "relative", top: `${qrOffsetPct}%` }}
+            >
+              {qrBlock}
             </div>
 
             {/* Rodapé Compacto sem encavalar com visual limpo */}
             <footer
               className="text-center pt-1.5 shrink-0 flex flex-col items-center gap-1"
-              style={{ borderTop: `1px solid ${hairline}` }}
+              style={{ borderTop: `1px solid ${hairline}`, gap: `${gap}px` }}
             >
               <p
-                className="text-[10px] font-bold tracking-tight leading-tight truncate max-w-[95%]"
-                style={{ color: subTextColor }}
+                className="font-bold tracking-tight max-w-[95%] leading-tight"
+                style={{
+                  color: subTextColor,
+                  fontSize: `${footerFontSize}px`,
+                  lineHeight: 1.2,
+                  ...textClamp,
+                }}
               >
                 {instruction}
               </p>
 
               {wifiInfo && (
                 <span
-                  className="px-2 py-0.5 rounded-lg text-[8.5px] font-medium max-w-[95%] leading-tight"
+                  className="rounded-lg font-medium max-w-[95%] leading-tight"
                   style={{
-                    backgroundColor: isDarkFrame ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.05)",
+                    backgroundColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.05)",
                     color: subTextColor,
+                    fontSize: `${wifiFontSize}px`,
+                    padding: `${badgePadY}px ${badgePadX}px`,
                     ...twoLineClamp,
                   }}
                 >
@@ -652,10 +1101,12 @@ export function Placemat({
 
               {!wifiInfo && cleanLink && (
                 <span
-                  className="px-2 py-0.5 rounded-lg text-[8px] font-medium tracking-tight max-w-[95%] opacity-85 leading-tight"
+                  className="rounded-lg font-medium tracking-tight max-w-[95%] opacity-85 leading-tight"
                   style={{
-                    backgroundColor: isDarkFrame ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.04)",
+                    backgroundColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.04)",
                     color: subTextColor,
+                    fontSize: `${linkFontSize}px`,
+                    padding: `${badgePadY}px ${badgePadX}px`,
                     ...twoLineClamp,
                   }}
                 >
@@ -668,7 +1119,11 @@ export function Placemat({
           /* ================= LAYOUT 2: FORMATO VERTICAL (10x15 A6, 8x12 L, 15x21 A5) ================= */
           <div
             className="relative z-10 w-full h-full flex flex-col justify-between"
-            style={{ boxSizing: "border-box", padding: `${padTop}px ${padX}px ${padBottom}px` }}
+            style={{
+              boxSizing: "border-box",
+              padding: `${padTop}px ${padX}px ${padBottom}px`,
+              fontFamily: fontStack,
+            }}
           >
             {/* Topo (Cabeçalho com logo/ícone e nome) */}
             <header
@@ -677,8 +1132,9 @@ export function Placemat({
             >
               {style.logo && logoSrc ? (
                 <div
-                  className="w-8.5 h-8.5 mb-1 rounded-full overflow-hidden bg-white shadow-xs flex items-center justify-center p-0.5 border border-black/5"
+                  className="mb-1 rounded-full overflow-hidden bg-white shadow-xs flex items-center justify-center p-0.5 border border-black/5"
                   data-qr-logo
+                  style={{ width: `${Math.round(8.5 * k)}px`, height: `${Math.round(8.5 * k)}px` }}
                 >
                   <img
                     src={logoSrc}
@@ -688,76 +1144,94 @@ export function Placemat({
                 </div>
               ) : (
                 <div
-                  className="w-7 h-7 mb-1 rounded-full flex items-center justify-center shadow-xs"
+                  className="mb-1 rounded-full flex items-center justify-center shadow-xs"
                   style={{
+                    width: `${Math.round(7 * k)}px`,
+                    height: `${Math.round(7 * k)}px`,
                     backgroundColor: isNeon
                       ? "rgba(0,240,255,0.15)"
-                      : isDarkFrame
+                      : isDark
                         ? "rgba(255,255,255,0.18)"
                         : isVintage
                           ? "rgba(122,78,34,0.12)"
                           : "#eef4ec",
                     color: isNeon
                       ? "#00f0ff"
-                      : isDarkFrame
+                      : isDark
                         ? "#ffffff"
                         : isVintage
                           ? "#7a4e22"
                           : style.fg,
                   }}
                 >
-                  <Utensils size={12} />
+                  <Utensils size={Math.round(12 * k)} />
                 </div>
               )}
 
               <h3
-                className="text-[13.5px] font-extrabold tracking-tight truncate max-w-[92%] leading-tight"
-                style={{ color: headerTextColor }}
+                className="font-extrabold tracking-tight max-w-[92%] leading-tight"
+                style={{
+                  color: headerTextColor,
+                  fontSize: `${headerFontSizeV}px`,
+                  ...twoLineClamp,
+                }}
               >
                 {restaurantName || "QR Mesa"}
               </h3>
 
-              <p
-                className="text-[10px] font-medium mt-0.5 opacity-90 truncate max-w-[92%]"
-                style={{ color: subTextColor }}
-              >
-                {titleCallout}
-              </p>
+              {showCallout && (
+                <p
+                  className="font-medium mt-0.5 opacity-90 max-w-[92%] leading-tight"
+                  style={{ color: subTextColor, fontSize: `${titleFontSizeV}px`, ...twoLineClamp }}
+                >
+                  {titleCallout}
+                </p>
+              )}
             </header>
-
             {/* Centro: QR Code com cor de fundo personalizada (style.bg) e Quiet Zone */}
-            <div className="flex-1 flex flex-col items-center justify-center my-1 shrink-0">
-              {qrPanel}
+            <div
+              ref={midRef}
+              className="flex-1 min-h-0 flex flex-col items-center justify-center my-1"
+              style={{ position: "relative", top: `${qrOffsetPct}%` }}
+            >
+              {qrBlock}
             </div>
 
             {/* Rodapé: NÚMERO DA MESA EM DESTAQUE E TEXTOS BEM ESPAÇADOS */}
-            <footer className="flex flex-col items-center text-center pb-8 shrink-0 gap-1">
+            <footer
+              className="flex flex-col items-center text-center shrink-0 gap-1"
+              style={{ paddingBottom: `${footerPadBottomV}px`, gap: `${gap}px` }}
+            >
               {tableNumber !== undefined ? (
                 <div
-                  className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11.5px] font-black shadow-xs uppercase tracking-wide"
+                  className="inline-flex items-center gap-1.5 rounded-full font-black shadow-xs uppercase tracking-wide"
                   style={{
                     backgroundColor: isNeon
                       ? "#00f0ff"
-                      : isDarkFrame
+                      : isDark
                         ? "rgba(255,255,255,0.22)"
                         : isVintage
                           ? "#7a4e22"
                           : style.fg,
                     color: isNeon ? "#050711" : "#ffffff",
+                    padding: `${badgePadY}px ${badgePadX}px`,
+                    fontSize: `${tableBadgeFontSizeV}px`,
                   }}
                 >
                   <span>MESA {String(tableNumber).padStart(2, "0")}</span>
                 </div>
               ) : (
                 <div
-                  className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[10px] font-bold shadow-xs uppercase tracking-wider"
+                  className="inline-flex items-center gap-1.5 rounded-full font-bold shadow-xs uppercase tracking-wider"
                   style={{
                     backgroundColor: isNeon
                       ? "#ff007f"
-                      : isDarkFrame
+                      : isDark
                         ? "rgba(255,255,255,0.2)"
                         : style.fg,
                     color: "#ffffff",
+                    padding: `${badgePadY}px ${badgePadX}px`,
+                    fontSize: `${cardapioBadgeFontSize}px`,
                   }}
                 >
                   <span>Cardápio Oficial</span>
@@ -765,31 +1239,35 @@ export function Placemat({
               )}
 
               <p
-                className="text-[10px] font-semibold tracking-tight truncate max-w-[90%] leading-tight"
-                style={{ color: subTextColor }}
+                className="font-semibold tracking-tight max-w-[90%] leading-tight"
+                style={{ color: subTextColor, fontSize: `${footerFontSizeV}px`, ...textClamp }}
               >
                 {instruction}
               </p>
 
               {wifiInfo && (
                 <span
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[8.5px] font-medium max-w-[92%] leading-tight mt-0.5"
+                  className="inline-flex items-center gap-1 rounded-lg font-medium max-w-[92%] leading-tight"
                   style={{
-                    backgroundColor: isDarkFrame ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.06)",
+                    backgroundColor: isDark ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.06)",
                     color: subTextColor,
+                    fontSize: `${wifiFontSizeV}px`,
+                    padding: `${badgePadY}px ${badgePadX}px`,
                   }}
                 >
-                  <Wifi size={8.5} className="shrink-0" />
+                  <Wifi size={Math.round(8.5 * k)} className="shrink-0" />
                   <span style={{ ...twoLineClamp, minWidth: 0 }}>{wifiInfo}</span>
                 </span>
               )}
 
               {!wifiInfo && cleanLink && (
                 <span
-                  className="px-2.5 py-0.5 rounded-lg text-[8.5px] font-medium opacity-85 max-w-[92%] leading-tight"
+                  className="rounded-lg font-medium opacity-85 max-w-[92%] leading-tight"
                   style={{
-                    backgroundColor: isDarkFrame ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.05)",
+                    backgroundColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.05)",
                     color: subTextColor,
+                    fontSize: `${linkFontSizeV}px`,
+                    padding: `${badgePadY}px ${badgePadX}px`,
                     ...twoLineClamp,
                   }}
                 >

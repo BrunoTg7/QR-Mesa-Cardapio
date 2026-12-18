@@ -1,78 +1,30 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
+  BarChart3,
   Bell,
   BookOpen,
   ChefHat,
   ChevronDown,
-  CircleHelp,
   CreditCard,
   LogOut,
   Menu,
   Palette,
+  Receipt,
   Settings,
   Settings2,
   Store,
+  Utensils,
   X,
 } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Customer from "./Customer";
+import WaiterCallBanner from "./WaiterCallBanner";
 import MfaGate from "./MfaGate";
-import PlanLimitModal from "./PlanLimitModal";
 import { NotificationsModal, NotificationsPage, unreadCount } from "./Notifications";
 import PlanBlockedBanner from "./PlanBlockedBanner";
-import PublicSite, { UnderConstruction, type LandingPurchase } from "./PublicSite";
 import PlanCheckoutModal from "./PlanCheckoutModal";
+import PlanLimitModal from "./PlanLimitModal";
+import PublicSite, { UnderConstruction, type LandingPurchase } from "./PublicSite";
 import TablePicker from "./TablePicker";
-import { supabase } from "./lib/backend";
-import {
-  activeMfaFactor,
-  authApi,
-  fetchMembership,
-  getPendingMfa,
-  isSuperAdmin,
-  signOut,
-  type Membership,
-} from "./lib/auth";
-import { subscriptionState, trialDaysLeft } from "./lib/subscription";
-import { normalizeTheme, type ThemeSettings } from "./lib/theme";
-import { assessOrderRisk, checkGps, generatePin } from "./lib/security";
-import {
-  canonicalPath,
-  DEMO_SLUG,
-  menuUrl,
-  parsePublicRoute,
-  tableQrPath,
-  tableQrPrefix,
-} from "./lib/routes";
-import { usePanelData, usePublicMenu, useSession, useTableOrders } from "./lib/hooks";
-import {
-  closeBill,
-  cancelOpenBill,
-  confirmOrder,
-  createOrder,
-  endTableSession,
-  fetchPaymentConfig,
-  fetchTablePins,
-  keepTableSession,
-  openTableSession,
-  registerPayment,
-  regenerateTablePin,
-  releaseTableSession,
-  savePaymentConfig,
-  saveProductSuggestions,
-  sessionErrorMessage,
-  startPlanCheckout,
-  syncCategories,
-  syncProducts,
-  syncTables,
-  updateOrderStatus,
-  updatePrintSettings,
-  updateRestaurantBrand,
-  updateSecuritySettings,
-  verifySubscription,
-  verifyTablePin,
-  type PaymentInput,
-  type PaymentResult,
-} from "./lib/realdata";
 import {
   DEFAULT_DEMO_SECURITY,
   DEFAULT_PAYMENT_CONFIG,
@@ -83,12 +35,11 @@ import {
   initialProducts,
   initialSuggestions,
   initialTables,
-  normalizeDemoSecurity,
   normalizeSecuritySettings,
   orderTotal,
   SECTION_IDS,
+  type CatalogExtra,
   type DemoSecurity,
-  type Extra,
   type GpsSimulation,
   type GpsState,
   type Order,
@@ -103,15 +54,80 @@ import {
   type TableSession,
   type TableSessionCloseReason,
 } from "./data";
+import {
+  activeMfaFactor,
+  authApi,
+  fetchMembership,
+  getPendingMfa,
+  isSuperAdmin,
+  signOut,
+  type Membership,
+} from "./lib/auth";
+import { supabase } from "./lib/backend";
+import { friendlyError, toast } from "./lib/toast";
+import { usePanelData, usePublicMenu, useSession, useTableOrders } from "./lib/hooks";
+import {
+  attendWaiterCall,
+  cancelOpenBill,
+  closeBill,
+  confirmOrder,
+  createOrder,
+  createWaiterCall,
+  endTableSession,
+  fetchPaymentConfig,
+  fetchTablePins,
+  keepTableSession,
+  openTableSession,
+  regenerateTablePin,
+  registerPayment,
+  releaseTableSession,
+  savePaymentConfig,
+  saveProductExtras,
+  saveProductSuggestions,
+  sessionErrorMessage,
+  startPlanCheckout,
+  syncCategories,
+  syncProducts,
+  syncTables,
+  updateOrderStatus,
+  updatePrintSettings,
+  updateRestaurantBrand,
+  updateSecuritySettings,
+  verifySubscription,
+  verifyTablePin,
+  type PaymentInput,
+  type PaymentResult,
+  type WaiterCallCreateResult,
+  type WaiterCallType,
+  updateDeliveryOrderStatus,
+  fetchPrintSettings,
+} from "./lib/realdata";
+import {
+  canonicalPath,
+  DEMO_SLUG,
+  menuUrl,
+  parsePublicRoute,
+  tableQrPath,
+  tableQrPrefix,
+} from "./lib/routes";
+import { assessOrderRisk, checkGps, generatePin } from "./lib/security";
+import { planStatusLabel, subscriptionState, trialDaysLeft } from "./lib/subscription";
+import { type ThemeSettings } from "./lib/theme";
+// Fase 1 (item 2): rota pública da TV — import direto (fora do Suspense do
+// painel; o componente é pequeno e não tem estado compartilhado).
+import TvOrders from "./TvOrders";
 
 const Kitchen = lazy(() => import("./Operations").then((module) => ({ default: module.Kitchen })));
 const Cashier = lazy(() => import("./Cashier"));
+const Closing = lazy(() => import("./Closing"));
+const Finance = lazy(() => import("./Finance"));
 const Manager = lazy(() => import("./Operations").then((module) => ({ default: module.Manager })));
 const SuperAdmin = lazy(() =>
   import("./Operations").then((module) => ({ default: module.SuperAdmin })),
 );
 const AccountSettings = lazy(() => import("./Settings"));
 const MenuStudio = lazy(() => import("./MenuStudio"));
+const Garcom = lazy(() => import("./Garcom"));
 
 const navigation: {
   id: Section;
@@ -139,10 +155,28 @@ const navigation: {
     group: "OPERAÇÃO",
   },
   {
+    id: "garcom",
+    label: "Pedidos do garçom",
+    icon: Utensils,
+    group: "OPERAÇÃO",
+  },
+  {
+    id: "fechamento",
+    label: "Fechamento & pagamentos",
+    icon: Receipt,
+    group: "OPERAÇÃO",
+  },
+  {
     id: "notificacoes",
     label: "Notificações",
     icon: Bell,
     group: "OPERAÇÃO",
+  },
+  {
+    id: "financeiro",
+    label: "Financeiro & análise",
+    icon: BarChart3,
+    group: "GESTÃO",
   },
   {
     id: "manager",
@@ -162,8 +196,19 @@ const allowedByRole = (role: Role): Section[] =>
   role === "cozinha"
     ? ["kitchen", "notificacoes"]
     : role === "caixa"
-      ? ["cashier", "notificacoes"]
-      : ["cardapio", "customer", "kitchen", "cashier", "notificacoes", "manager"];
+      ? ["cashier", "fechamento", "notificacoes"]
+      : role === "garcom"
+        ? ["garcom", "notificacoes"]
+        : [
+            "cardapio",
+            "customer",
+            "kitchen",
+            "cashier",
+            "fechamento",
+            "financeiro",
+            "notificacoes",
+            "manager",
+          ];
 
 const roleLabel = (role: Role) =>
   ({
@@ -171,6 +216,7 @@ const roleLabel = (role: Role) =>
     gerente: "Gerente",
     cozinha: "Cozinha",
     caixa: "Caixa",
+    garcom: "Garçom",
   })[role];
 
 function BootScreen({ text }: { text: string }) {
@@ -474,6 +520,7 @@ function QrCustomer({
   tablePin = null,
   tableUid = null,
   restaurantId = null,
+  qrKey = null,
 }: {
   table: number;
   // Namespace da chave salva: demo e cada restaurante não compartilham nome.
@@ -483,7 +530,7 @@ function QrCustomer({
   // Evita apagar o nome enquanto os pedidos da mesa ainda estão carregando.
   ordersReady?: boolean;
   onOrder: (order: Order, context: OrderContext) => void;
-  extras?: Extra[];
+  extras?: CatalogExtra[];
   restaurantName?: string;
   accent?: string;
   style?: ThemeSettings;
@@ -514,6 +561,9 @@ function QrCustomer({
   // Demo não passa → o botão "Pagar com Pix" não aparece.
   tableUid?: string | null;
   restaurantId?: string | null;
+  // D-6 (migração 20): segredo do QR da mesa — o PWA manda junto nas leituras
+  // de pedidos/conta (RPC table_orders/table_bill). Demo não passa.
+  qrKey?: string | null;
 }) {
   const [stored, setGuest] = useStoredState<Guest | null>(
     `mesa-guest-${restaurantKey}-${table}`,
@@ -877,6 +927,19 @@ function QrCustomer({
   const handleOrder = (order: Order) =>
     onOrder(order, { pin: devicePin ?? "", gpsUnverified: gpsState !== "inside" });
 
+  // Fase 1 (item 3): chamar garçom / pedir a conta pelo cardápio. O PIN do
+  // aparelho + segredo do QR provam a mesa — mesma régua dupla do pedido
+  // (RPC waiter_call_create, migração 29). Sem uid da mesa (demo) devolve
+  // indisponível; na prática quem decide se o botão existe é o `available`
+  // do hook de leitura no Customer.
+  const handleWaiterCall = useCallback(
+    (type: WaiterCallType) => {
+      if (!tableUid) return Promise.resolve<WaiterCallCreateResult>({ kind: "unavailable" });
+      return createWaiterCall({ tableUid, qrKey, type, pin: devicePin });
+    },
+    [tableUid, qrKey, devicePin],
+  );
+
   // Fechar a conta do demo também solta a mesa: o próximo aparelho volta para
   // o "abrir comanda" e este limpa o PIN da aba (D5).
   const handleCloseBill = () => {
@@ -925,6 +988,8 @@ function QrCustomer({
       comandaPin={sharePin ?? undefined}
       tableUid={tableUid}
       restaurantId={restaurantId}
+      qrKey={qrKey}
+      onWaiterCall={handleWaiterCall}
       onOpenTable={openTable}
       onVerifyPin={verifyPin}
       gps={{ required: requireGps, state: gpsState }}
@@ -959,6 +1024,8 @@ export default function App() {
 
   const params = new URLSearchParams(window.location.search);
   const tableRoute = path.match(/^\/mesa\/(\d+)\/?$/);
+  // Fase 1 (item 2): TV de pedidos /tv/<token> — leitura pública sem login.
+  const tvRoute = path.match(/^\/tv\/([A-Za-z0-9_-]+)\/?$/);
   // "/mesa" (e qualquer "/mesa/..." inválido): cliente sem mesa escolhida.
   const mesaPath = path === "/mesa" || path.startsWith("/mesa/");
   const legacyQr = path === "/" && params.has("table");
@@ -972,9 +1039,9 @@ export default function App() {
   const demoTable = routeTable ?? Number(tableRoute?.[1] ?? (legacyQr ? params.get("table") : NaN));
   const routeSlug = mesaRoute?.slug ?? null;
   const realSlug = routeSlug && routeSlug !== DEMO_SLUG ? routeSlug : null;
-  const isPanelRoute =
-    path === "/app" ||
-    /^\/app\/(cardapio|customer|kitchen|cashier|notificacoes|manager)$/.test(path);
+  // A lista de seções vive em `SECTION_IDS`; manter aqui um regex fixo fazia
+  // rotas novas (ex.: "/app/fechamento") caírem no 404 do site público.
+  const isPanelRoute = path === "/app" || SECTION_IDS.some((id) => path === `/app/${id}`);
   const isSuperRoute = path === "/super-admin";
   const isConfigRoute = path === "/app/config";
   const isQrVisit = isDemoQrVisit || mesaRoute !== null;
@@ -1034,6 +1101,10 @@ export default function App() {
   // deixa de ser a única fonte. "ativo" não manda nota: a reler destrava o
   // gate sozinho; os demais outcomes mostram o porquê na tela.
   const [verifyNote, setVerifyNote] = useState<string | null>(null);
+  // Dispensa do banner de assinatura (a pedido do dono, 2026-10-28): só em
+  // memória — F5 limpa e ele volta. Compartilhado pelas duas renders
+  // (painel e configurações) para fechar de uma vez.
+  const [planBannerDismissed, setPlanBannerDismissed] = useState(false);
   const verifyThenRefresh = async (): Promise<void> => {
     const result = await verifySubscription(membership?.restaurant.id);
     setVerifyNote(result.outcome === "ativo" ? null : result.message);
@@ -1060,9 +1131,15 @@ export default function App() {
     if (result.initPoint) window.location.href = result.initPoint;
     return null;
   };
+  // Assinar pelo banner do painel abre o MESMO checkout transparente da
+  // landing (2026-10-28, pedido do dono): cartão dentro do site; Pix/boleto
+  // e o fallback hospedado saem pelo onHosted do modal (runPlanCheckout).
   const subscribeThenCheckout = async (chosen: "basico" | "profissional"): Promise<void> => {
-    const error = await runPlanCheckout(chosen);
-    if (error) setVerifyNote(error);
+    if (!membership) {
+      setVerifyNote("Não foi possível identificar sua loja. Recarregue a página e tente de novo.");
+      return;
+    }
+    setCheckoutModalPlan(chosen);
   };
   // Landing /planos (2026-10-18; checkout transparente 2026-10-23): o card
   // "Assinar" ABRE o PlanCheckoutModal (renderizado lá embaixo, no return da
@@ -1088,6 +1165,19 @@ export default function App() {
         onVerified: refreshMembership,
       }
     : null;
+  // Checkout transparente compartilhado (2026-10-28): um único nó, renderizado
+  // nos returns de settings, painel e landing — banner e Settings passaram a
+  // abrir o modal em vez do redirect hospedado.
+  const planCheckoutNode =
+    checkoutModalPlan && membership ? (
+      <PlanCheckoutModal
+        plan={checkoutModalPlan}
+        restaurantId={membership.restaurant.id}
+        onHosted={runPlanCheckout}
+        onVerified={refreshMembership}
+        onClose={() => setCheckoutModalPlan(null)}
+      />
+    ) : null;
   const trialDays = trialDaysLeft(trialEndsAt);
   // Enquanto o trial está rolando, marca o instante exato do vencimento e
   // força re-render — é o gate (e o banner) que passam a ser desenhados.
@@ -1140,7 +1230,9 @@ export default function App() {
     realSlug && routeTable !== null
       ? (menu.tables.find((item) => item.id === routeTable && item.active) ?? null)
       : null;
-  const publicOrders = useTableOrders(publicTable?.uid ?? null);
+  // D-6 (migração 20): o qrKey da mesa acompanha o polling — é a prova que a
+  // RPC table_orders exige para o aparelho do cliente ler a própria comanda.
+  const publicOrders = useTableOrders(publicTable?.uid ?? null, publicTable?.secret ?? null);
 
   // PIN da mesa no QR para a equipe logada: `table_pins` só devolve linhas
   // para membros do restaurante (RLS da migração 11), então o visitante
@@ -1208,6 +1300,17 @@ export default function App() {
   }, [authReady, session]);
 
   const panel = usePanelData(isPanelRoute && membership ? membership.restaurant.id : null);
+
+  // Fase 1 (item 3): atender a chamada do banner. Otimista — a linha some
+  // na hora (o clique é do salão, a rede é lenta) — e se o update falhar a
+  // releitura reconcilia e a chamada volta.
+  const handleAttendWaiterCall = useCallback(
+    async (id: string) => {
+      panel.dismissWaiterCall(id);
+      if (!(await attendWaiterCall(id))) panel.reloadWaiterCalls();
+    },
+    [panel.dismissWaiterCall, panel.reloadWaiterCalls],
+  );
 
   // S10: config de pagamentos da loja (taxa, Pix estático, gorjeta) — usada
   // pelo drawer do Caixa (Fase 2) e pela aba Pagamentos (Fase 5). Banco sem
@@ -1362,16 +1465,30 @@ export default function App() {
     setReadNotifications((previous) => (previous.includes(id) ? previous : [...previous, id]));
   const markAllRead = () => setReadNotifications(panel.orders.map((order) => order.id));
 
+  // Fase 1 (item 2): a TV vem antes de tudo — sem sessão, sem redirecionar
+  // para /login, sem o404 de rota pública. O token é o próprio acesso.
+  if (tvRoute) return <TvOrders token={tvRoute[1]} />;
+
   if (isDemoQrVisit)
     return (
       <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
         <header className="sticky top-0 z-30 flex h-[66px] items-center justify-between border-b border-[#e9eae5] bg-white px-5 sm:px-8">
-          <span className="text-[19px] font-extrabold tracking-[-0.05em] text-[#204a34]">
-            QR Mesa <span className="text-[#8dbf4c]">Cardápio</span>
-          </span>
+          <a href="/">
+            <span className="flex items-center gap-2.5">
+              <img
+                src="/images/logo.webp"
+                alt=""
+                aria-hidden="true"
+                className="h-8 w-8 shrink-0 object-contain"
+              />
+              <span className="text-[20px] font-extrabold tracking-[-0.05em]">
+                QR Mesa <span className="text-[#c8f179]">Cardápio</span>
+              </span>
+            </span>
+          </a>
           <span className="text-[12px] font-bold text-[#334b39]">Casa do Pátio</span>
         </header>
-        <main className="px-5 pb-16 pt-7 sm:px-8">
+        <main id="conteudo" tabIndex={-1} className="px-5 pb-16 pt-7 sm:px-8">
           {/* S8: sandbox do demo — liga/desliga a régua de localização e o
           limiar de alto valor. Só existe nesta rota (D do spec). */}
           <DemoSandbox value={demoSecurity} onChange={setDemoSecurity} />
@@ -1450,7 +1567,7 @@ export default function App() {
             </span>
             <span className="text-[12px] font-bold text-[#334b39]">{restaurant.name}</span>
           </header>
-          <main>
+          <main id="conteudo" tabIndex={-1}>
             <UnderConstruction restaurant={restaurant} go={go} />
           </main>
         </div>
@@ -1523,7 +1640,7 @@ export default function App() {
         return (
           <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
             {header}
-            <main className="px-5 pb-16 pt-7 sm:px-8">
+            <main id="conteudo" tabIndex={-1} className="px-5 pb-16 pt-7 sm:px-8">
               <QrCustomer
                 key={publicTable.id}
                 table={publicTable.id}
@@ -1545,6 +1662,10 @@ export default function App() {
                 // Fase 4 (S10): fluxo de pagamento Pix no PWA do cliente.
                 tableUid={publicTable.uid ?? null}
                 restaurantId={restaurant.id}
+                // D-6 (migração 20): segredo do QR que prova ser a própria mesa
+                // nas leituras RPC (pedidos/conta). Vale o do banco; o da URL é
+                // o fallback para o raro banco sem qr_secret preenchido.
+                qrKey={publicTable.secret ?? routeSecret ?? null}
                 onOrder={async (order, context) => {
                   const error = await createOrder({
                     restaurantId: restaurant.id,
@@ -1557,7 +1678,8 @@ export default function App() {
                     pin: context.pin,
                     gpsUnverified: context.gpsUnverified === true,
                   });
-                  if (error) window.alert(`Não foi possível enviar o pedido: ${error}`);
+                  if (error)
+                    toast(friendlyError(error, "Não foi possível enviar o pedido."), "error");
                   await publicOrders.reload();
                 }}
                 // S6: QR real passa onRate para gravar a avaliação no banco
@@ -1581,7 +1703,7 @@ export default function App() {
       return (
         <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
           {header}
-          <main className="px-5 pb-16 pt-7 sm:px-8">
+          <main id="conteudo" tabIndex={-1} className="px-5 pb-16 pt-7 sm:px-8">
             <TablePicker
               restaurantName={restaurant.name}
               tables={menu.tables}
@@ -1648,7 +1770,7 @@ export default function App() {
             </button>
           </div>
         </header>
-        <main className="px-5 py-9 md:px-9">
+        <main id="conteudo" tabIndex={-1} className="px-5 py-9 md:px-9">
           <Suspense fallback={<div className="empty-state">Carregando painel...</div>}>
             <SuperAdmin />
           </Suspense>
@@ -1699,16 +1821,17 @@ export default function App() {
             </button>
           </div>
         </header>
-        <main className="px-5 py-9 md:px-9">
+        <main id="conteudo" tabIndex={-1} className="px-5 py-9 md:px-9">
           {/* Modo consulta (spec 2026-10-18): o painel abre; o banner explica
               e é o caminho de reativação — conta e assinatura seguem vivas. */}
-          {(subscription === "vencido" || subscription === "suspenso") && (
+          {(subscription === "vencido" || subscription === "suspenso") && !planBannerDismissed && (
             <PlanBlockedBanner
               state={subscription}
               plan={membership?.restaurant.plan ?? "basico"}
               note={verifyNote}
               onSubscribe={subscribeThenCheckout}
               onVerify={verifyThenRefresh}
+              onDismiss={() => setPlanBannerDismissed(true)}
             />
           )}
           <Suspense fallback={<div className="empty-state">Carregando configurações...</div>}>
@@ -1724,9 +1847,11 @@ export default function App() {
               mfaEnabled={Boolean(activeMfaFactor(session))}
               mfaFactorId={activeMfaFactor(session)?.id ?? null}
               refreshMembership={refreshMembership}
+              onCheckout={setCheckoutModalPlan}
               onLogout={logout}
             />
           </Suspense>
+          {planCheckoutNode}
         </main>
       </div>
     );
@@ -1746,7 +1871,17 @@ export default function App() {
       return <BootScreen text="Sem permissão para acessar esta seção..." />;
     const restaurant = membership.restaurant;
     const qrPrefix = tableQrPrefix(restaurant.slug);
-    const planLabel = `Plano ${restaurant.plan === "profissional" ? "Profissional" : "Básico"}`;
+    // Status honesto (2026-10-28): "Sem plano" para quem nunca contratou,
+    // nunca "Plano Básico" enganoso — fonte única em lib/subscription.
+    const planLabel = planStatusLabel(subscription, restaurant.plan);
+    const planDot =
+      subscription === "ativo"
+        ? "bg-[#61b770]"
+        : subscription === "trial"
+          ? "bg-[#eab308]"
+          : subscription === null || subscription === "desconhecido"
+            ? "bg-[#9ca3af]"
+            : "bg-[#e2574c]";
     const initials = userName
       .split(" ")
       .map((part) => part[0])
@@ -1756,18 +1891,18 @@ export default function App() {
     const previewTables = panel.tables.filter((item) => item.active);
     const panelTable = previewTables[0]?.id ?? panel.tables[0]?.id ?? 1;
     const notify = (error: string | null) => {
-      if (error) window.alert(`Não foi possível salvar: ${error}`);
+      if (error) toast(friendlyError(error, "Não foi possível salvar."), "error");
     };
     // Modo consulta (spec 2026-10-18): mutações de produto/config recusadas
     // com aviso — a saída real é o banner de assinatura no topo do painel.
     const blockedNotice =
       "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.";
-    const blockedAlert = () => window.alert(blockedNotice);
+    const blockedAlert = () => toast(blockedNotice, "info");
     const onPanelOrder = async (order: Order) => {
       if (subscriptionBlocked) return blockedAlert();
       const table = panel.tables.find((item) => item.id === panelTable);
       if (!table?.uid) {
-        window.alert("Mesa não encontrada para registrar o pedido.");
+        toast("Mesa não encontrada para registrar o pedido.", "error");
         return;
       }
       const error = await createOrder({
@@ -1786,6 +1921,9 @@ export default function App() {
     const onStaffOrder = async (tableNumber: number, order: Order): Promise<string | null> => {
       const table = panel.tables.find((item) => item.id === tableNumber);
       if (!table?.uid) return "Mesa não encontrada para registrar o pedido.";
+      // Fase 2 (D3): idempotência — o front gera o requestId e o reenvia
+      // se a chamada falhar por rede; o servidor devolve o pedido já criado.
+      const requestId = crypto.randomUUID();
       const error = await createOrder({
         restaurantId: restaurant.id,
         tableUid: table.uid,
@@ -1796,6 +1934,7 @@ export default function App() {
         // Membro logado no painel: sem GPS a confirmar (S8) — o pedido não
         // precisa da conferência amarela da cozinha.
         gpsUnverified: false,
+        requestId,
       });
       if (!error) await panel.reloadOrders();
       return error;
@@ -1805,6 +1944,32 @@ export default function App() {
       if (!uid) return;
       notify(await updateOrderStatus(uid, status));
       await panel.reloadOrders();
+    };
+    // Fase 3: atualiza status de delivery/retirada (vêm de delivery_orders)
+    const onPanelDeliveryUpdate = async (orderId: string, newStatus: string) => {
+      notify(await updateDeliveryOrderStatus(orderId, newStatus as any));
+      await panel.reloadDeliveryOrders();
+    };
+    // Fase 3: imprime comanda de delivery/retirada
+    const onPrintDeliveryOrder = async (order: Order) => {
+      const { print, ticketEscpos } = await import("./lib/printer");
+      const printSettings = await import("./lib/realdata").then((m) =>
+        m.fetchPrintSettings(restaurant.id),
+      );
+      if (!printSettings) return;
+      const error = await print(
+        ticketEscpos(
+          {
+            ...order,
+            table: 0,
+            name: order.name ?? "Cliente",
+            items: order.items,
+            status: order.status,
+          },
+          { restaurantName: restaurant.name, paperWidth: printSettings.paperWidth },
+        ),
+      );
+      if (error) notify(error);
     };
     // S7: preferências do KDS (largura do papel + auto-print). Salva, avisa
     // no padrão `notify` e recarrega a membership para o valor voltar do
@@ -1917,10 +2082,11 @@ export default function App() {
     };
     // D15 do S5: os pares de cross-sell só são gravados se o sync do produto
     // der certo — assim o insert do produto (novo id nasce no cliente) sempre
-    // precede o dos pares e um erro de sync não deixa sugestão órfã.
+    // precede o dos pares e um erro de sync não deixa sugestão órfã. Fase 1
+    // (item 1): os vínculos de adicional seguem a mesma ordem.
     const onPanelProducts = async (
       next: Product[],
-      edit?: { productId: string; ids: string[] },
+      edit?: { productId: string; ids: string[]; extraIds?: string[] },
     ) => {
       if (subscriptionBlocked) return blockedAlert();
       const error = await syncProducts(next, {
@@ -1929,7 +2095,7 @@ export default function App() {
         categories: panel.categories,
       });
       notify(error);
-      if (!error && edit)
+      if (!error && edit) {
         notify(
           await saveProductSuggestions({
             restaurantId: restaurant.id,
@@ -1937,6 +2103,14 @@ export default function App() {
             ids: edit.ids,
           }),
         );
+        notify(
+          await saveProductExtras({
+            restaurantId: restaurant.id,
+            productId: edit.productId,
+            ids: edit.extraIds ?? [],
+          }),
+        );
+      }
       await panel.reloadProducts();
     };
     const onPanelCategories = async (next: string[]) => {
@@ -1983,16 +2157,26 @@ export default function App() {
               <X size={20} />
             </button>
           </div>
-          <div className="mx-4 mt-4 flex items-center gap-3 rounded-xl border border-white/10 bg-white/7 p-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e8d9b9] text-[#725237]">
+          {/* Clique na loja abre as Configurações (2026-10-28, pedido do dono:
+              a "img" do menu vira atalho de configuração). */}
+          <button
+            onClick={() => {
+              go("/app/config");
+              setSidebarOpen(false);
+            }}
+            aria-label="Abrir configurações"
+            title="Configurações"
+            className="mx-4 mt-4 flex items-center gap-3 rounded-xl border border-white/10 bg-white/7 p-2.5 text-left transition-colors hover:bg-white/10"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e8d9b9] text-[#725237]">
               <Store size={17} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-semibold">{restaurant.name}</p>
-              <p className="mt-0.5 text-[11px] text-white/50">{planLabel}</p>
-            </div>
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-semibold">{restaurant.name}</span>
+              <span className="mt-0.5 block text-[11px] text-white/50">{planLabel}</span>
+            </span>
             <ChevronDown size={14} className="text-white/50" />
-          </div>
+          </button>
           <nav
             className="sidebar-scroll mt-5 flex-1 overflow-y-auto px-3"
             aria-label="Navegação principal"
@@ -2004,7 +2188,7 @@ export default function App() {
               if (!items.length) return null;
               return (
                 <div key={group} className="mb-5">
-                  <p className="mb-1.5 px-4 text-[10px] font-bold tracking-[0.19em] text-white/35">
+                  <p className="mb-1.5 px-4 text-[10px] font-bold tracking-[0.19em] text-white/60">
                     {group}
                   </p>
                   {items.map((item) => (
@@ -2040,34 +2224,36 @@ export default function App() {
               );
             })}
           </nav>
-          <div className="mx-3 mb-3 border-t border-white/10 pt-3">
-            <div className="flex flex-col gap-2">
-              <button
-                onClick={() => {
-                  go("/app/config");
-                  setSidebarOpen(false);
-                }}
-                className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 px-4 py-2.5 text-[13.5px] font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-              >
-                <Settings size={17} strokeWidth={1.9} /> Configurações
-              </button>
-              <button
-                onClick={logout}
-                className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 px-4 py-2.5 text-[13.5px] font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-              >
-                <LogOut size={17} strokeWidth={1.9} /> Sair
-              </button>
-            </div>
-          </div>
+          {/* Rodapé do menu (2026-10-28, pedido do dono): sumiram os botões
+              Configurações/Sair — o avatar vai pras Configurações e o ícone
+              de sair ficou ao lado do nome (antes era um "?" que não fazia
+              nada). */}
           <div className="flex items-center gap-3 border-t border-white/10 px-6 py-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#d9c1aa] text-xs font-bold text-[#463527]">
-              {initials}
-            </div>
-            <div className="flex-1">
-              <p className="text-xs font-semibold">{userName}</p>
-              <p className="text-[11px] text-white/50">{roleLabel(role)}</p>
-            </div>
-            <CircleHelp size={17} className="text-white/45" />
+            <button
+              onClick={() => {
+                go("/app/config");
+                setSidebarOpen(false);
+              }}
+              aria-label="Abrir configurações"
+              title="Configurações"
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#d9c1aa] text-xs font-bold text-[#463527]">
+                {initials}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-semibold">{userName}</span>
+                <span className="block text-[11px] text-white/50">{roleLabel(role)}</span>
+              </span>
+            </button>
+            <button
+              onClick={logout}
+              aria-label="Sair"
+              title="Sair"
+              className="shrink-0 rounded-lg p-2 text-white/45 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <LogOut size={17} strokeWidth={1.9} />
+            </button>
           </div>
         </aside>
 
@@ -2081,13 +2267,13 @@ export default function App() {
               >
                 <Menu size={21} />
               </button>
-              <span className="hidden text-[13px] text-[#9aa19c] sm:inline">{restaurant.name}</span>
+              <span className="hidden text-[13px] text-[#617460] sm:inline">{restaurant.name}</span>
               <span className="hidden text-[#d3d9d2] sm:inline">/</span>
               <span className="text-[13px] font-semibold text-[#26332d]">{current.label}</span>
             </div>
             <div className="flex items-center gap-3 sm:gap-5">
               <span className="hidden items-center gap-1.5 rounded-full bg-[#eaf6e4] px-3 py-1.5 text-[11px] font-semibold text-[#39704a] sm:flex">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#61b770]" /> {planLabel}
+                <span className={`h-1.5 w-1.5 rounded-full ${planDot}`} /> {planLabel}
               </span>
               <button
                 aria-label={`Notificações${unread > 0 ? ` (${unread} não lidas)` : ""}`}
@@ -2102,23 +2288,36 @@ export default function App() {
                 )}
               </button>
               <div className="h-7 w-px bg-[#e8eae5]" />
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#d9c1aa] text-[10px] font-bold text-[#463527]">
+              <button
+                onClick={() => go("/app/config")}
+                aria-label="Abrir configurações"
+                title="Configurações"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#d9c1aa] text-[10px] font-bold text-[#463527] transition-transform hover:scale-105"
+              >
                 {initials}
-              </div>
+              </button>
             </div>
           </header>
-          <main className="px-5 pb-16 pt-8 md:px-9 md:pt-10">
+          <main id="conteudo" tabIndex={-1} className="px-5 pb-16 pt-8 md:px-9 md:pt-10">
+            {/* Fase 1 (item 3): chamadas de garçom/conta — fixo no topo e
+                presente em todas as seções. `waiterCalls` null = banco sem a
+                migração 29 e o componente nem monta. */}
+            {panel.waiterCalls && (
+              <WaiterCallBanner calls={panel.waiterCalls} onAttend={handleAttendWaiterCall} />
+            )}
             {/* Modo consulta (spec 2026-10-18): assinatura bloqueada não derruba
                 mais o painel — o banner no topo é o caminho de reativação. */}
-            {(subscription === "vencido" || subscription === "suspenso") && (
-              <PlanBlockedBanner
-                state={subscription}
-                plan={restaurant.plan}
-                note={verifyNote}
-                onSubscribe={subscribeThenCheckout}
-                onVerify={verifyThenRefresh}
-              />
-            )}
+            {(subscription === "vencido" || subscription === "suspenso") &&
+              !planBannerDismissed && (
+                <PlanBlockedBanner
+                  state={subscription}
+                  plan={restaurant.plan}
+                  note={verifyNote}
+                  onSubscribe={subscribeThenCheckout}
+                  onVerify={verifyThenRefresh}
+                  onDismiss={() => setPlanBannerDismissed(true)}
+                />
+              )}
             {subscription === "trial" && trialDays !== null && (
               <div className="mb-5 flex flex-col gap-3 rounded-xl border border-[#f0e2bd] bg-[#fff8e8] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[12.5px] font-semibold leading-5 text-[#7a5c1e]">
@@ -2198,6 +2397,7 @@ export default function App() {
                 {activeSection === "cashier" && (
                   <Cashier
                     orders={panel.orders}
+                    deliveryOrders={panel.deliveryOrders}
                     tables={panel.tables}
                     onTables={onPanelTables}
                     onPay={onPanelPay}
@@ -2217,7 +2417,49 @@ export default function App() {
                     onRelease={onReleaseSession}
                     products={panel.products}
                     categories={panel.categories.map((category) => category.name)}
+                    extras={panel.extras}
                     onStaffOrder={onStaffOrder}
+                    onUpdate={onPanelDeliveryUpdate}
+                    onPrint={onPrintDeliveryOrder}
+                  />
+                )}
+                {activeSection === "garcom" && (
+                  <Garcom
+                    tables={panel.tables}
+                    orders={panel.orders}
+                    products={panel.products}
+                    categories={panel.categories.map((category) => category.name)}
+                    extras={panel.extras}
+                    restaurantName={restaurant.name}
+                    accent={restaurant.theme_color}
+                    planBlocked={subscriptionBlocked}
+                    plan={restaurant.plan}
+                    go={go}
+                    onStaffOrder={onStaffOrder}
+                  />
+                )}
+                {activeSection === "fechamento" && (
+                  <Closing
+                    restaurantId={restaurant.id}
+                    restaurantName={restaurant.name}
+                    orders={panel.orders}
+                    tables={panel.tables}
+                    paymentConfig={paymentConfig}
+                    canDiscount={role === "dono" || role === "gerente"}
+                    onPay={onPanelPay}
+                    onRegisterPayment={onRegisterPayment}
+                    onRelease={onReleaseSession}
+                    reloadOrders={panel.reloadOrders}
+                    go={go}
+                    role={role}
+                  />
+                )}
+                {activeSection === "financeiro" && (
+                  <Finance
+                    restaurantId={restaurant.id}
+                    restaurantName={restaurant.name}
+                    selfId={session.user.id}
+                    go={go}
                   />
                 )}
                 {activeSection === "manager" && (
@@ -2226,6 +2468,7 @@ export default function App() {
                     categories={panel.categories.map((category) => category.name)}
                     tables={panel.tables}
                     suggestions={panel.suggestions}
+                    menuExtras={panel.extras}
                     onProducts={onPanelProducts}
                     onCategories={onPanelCategories}
                     restaurantId={restaurant.id}
@@ -2235,6 +2478,7 @@ export default function App() {
                     planBlocked={subscriptionBlocked}
                     restaurantName={restaurant.name}
                     logoUrl={restaurant.logo_url}
+                    accent={restaurant.theme_color}
                     qrStyle={restaurant.qr_style}
                     onQrStyle={async (style) => {
                       if (subscriptionBlocked) return blockedAlert();
@@ -2250,6 +2494,7 @@ export default function App() {
                     canManagePayments={role === "dono" || role === "gerente"}
                     paymentConfig={paymentConfig}
                     onPaymentConfig={onPaymentConfig}
+                    go={go}
                   />
                 )}
                 {activeSection === "notificacoes" && (
@@ -2274,6 +2519,7 @@ export default function App() {
             onNavigate={go}
           />
           <PlanLimitModal open={planLimitOpen} onClose={() => setPlanLimitOpen(false)} go={go} />
+          {planCheckoutNode}
         </div>
       </div>
     );
@@ -2288,18 +2534,9 @@ export default function App() {
         authApi={authApi}
         purchase={landingPurchase}
       />
-      {/* Checkout transparente (spec 2026-10-23): só a landing abre este
-          modal; a religação pós-assinatura é o onVerified (recarrega a
-          membership sem reload). */}
-      {checkoutModalPlan && membership && (
-        <PlanCheckoutModal
-          plan={checkoutModalPlan}
-          restaurantId={membership.restaurant.id}
-          onHosted={runPlanCheckout}
-          onVerified={refreshMembership}
-          onClose={() => setCheckoutModalPlan(null)}
-        />
-      )}
+      {/* Checkout transparente (spec 2026-10-23; 2026-10-28: landing, banner
+          e Settings abrem o MESMO modal — nó compartilhado planCheckoutNode). */}
+      {planCheckoutNode}
     </>
   );
 }

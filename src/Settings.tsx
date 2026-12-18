@@ -9,6 +9,7 @@ import {
   Share2,
   ShieldCheck,
   Smartphone,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import { QrStyled } from "./QrStyled";
@@ -23,19 +24,20 @@ import {
 } from "./lib/auth";
 import type { MfaEnrollment, Restaurant } from "./lib/auth";
 import {
+  deleteAccount,
   slugify,
-  startPlanCheckout,
   updateRestaurantProfile,
   verifySubscription,
 } from "./lib/realdata";
 import { isReservedSlug, menuUrl } from "./lib/routes";
 import {
-  planLabel,
   planPriceLabel,
+  planStatusLabel,
   subscriptionState,
   trialDaysLeft,
   verifyTone,
 } from "./lib/subscription";
+import { toast } from "./lib/toast";
 import { defaultQrStyle } from "./data";
 
 type Tab = "account" | "security" | "restaurant";
@@ -50,6 +52,9 @@ type Props = {
   mfaEnabled: boolean;
   mfaFactorId: string | null;
   refreshMembership: () => void;
+  // Checkout transparente (2026-10-28): os botões de plano ABREM o
+  // PlanCheckoutModal no App em vez de redirecionar pro Mercado Pago.
+  onCheckout: (plan: "basico" | "profissional") => void;
   onLogout: () => void;
 };
 
@@ -69,6 +74,7 @@ export default function AccountSettings({
   mfaEnabled,
   mfaFactorId,
   refreshMembership,
+  onCheckout,
   onLogout,
 }: Props) {
   const [tab, setTab] = useState<Tab>(restaurant ? "restaurant" : "account");
@@ -112,7 +118,7 @@ export default function AccountSettings({
       setShareCopied(true);
       window.setTimeout(() => setShareCopied(false), 2500);
     } catch {
-      window.alert(`Copie manualmente: ${shareUrl}`);
+      toast(`Copie manualmente: ${shareUrl}`, "info", 0);
     }
   };
 
@@ -122,8 +128,6 @@ export default function AccountSettings({
   // Modo consulta (spec 2026-10-18): bloqueado → aba Restaurante só leitura;
   // Conta/Segurança e o card Assinatura continuam vivos (é a saída de compra).
   const planBlocked = subState === "vencido" || subState === "suspenso";
-  const [checkoutBusy, setCheckoutBusy] = useState(false);
-  const [checkoutError, setCheckoutError] = useState("");
   // Reconciliação sob demanda (spec 2026-10-17): quem já pagou e não vê o
   // efeito não precisa esperar o webhook — o clique consulta o MP agora.
   const [verifyBusy, setVerifyBusy] = useState(false);
@@ -134,34 +138,47 @@ export default function AccountSettings({
 
   const subSummary = (() => {
     if (!restaurant) return "";
-    const label = planLabel(restaurant.plan);
-    if (subState === "ativo") return `${label} · R$ ${planPriceLabel(restaurant.plan)}/mês`;
     if (subState === "trial") {
       const days = trialDaysLeft(restaurant.trial_ends_at);
-      return `${label} · teste grátis${days === null ? "" : ` · ${Math.max(0, days)}d restantes`}`;
+      return `Teste grátis${days === null ? "" : ` · ${Math.max(0, days)}d restantes`}`;
     }
+    // Fonte única: sem plano contratado nunca exibe "Plano Básico" (a pedido
+    // do dono, 2026-10-28) — vencido/suspenso/desconhecido falam "Sem plano".
+    const label = planStatusLabel(subState, restaurant.plan);
+    if (subState === "ativo") return `${label} · R$ ${planPriceLabel(restaurant.plan)}/mês`;
     if (subState === "vencido") return `${label} · teste encerrado — assine para continuar`;
     if (subState === "suspenso") return `${label} · assinatura suspensa`;
     return label;
   })();
 
-  const startCheckout = async (chosen?: "basico" | "profissional") => {
+  // Checkout transparente (2026-10-28, pedido do dono): o botão ABRE o
+  // PlanCheckoutModal no App — cartão dentro do site; Pix/boleto e o
+  // fallback hospedado saem pelo onHosted do próprio modal. Erros do
+  // servidor aparecem DENTRO do modal (role=alert dele), não aqui.
+  const startCheckout = (chosen?: "basico" | "profissional") => {
     if (!restaurant) return;
-    setCheckoutBusy(true);
-    setCheckoutError("");
+    onCheckout(chosen ?? (restaurant.plan === "profissional" ? "profissional" : "basico"));
+  };
+
+  // Exclusão de conta (LGPD art. 18 — auditoria 2026-10-29, item D-4):
+  // trava digitada "EXCLUIR" + busy (evita duplo clique) + erro com role=alert;
+  // sucesso → onLogout encerra a sessão e o servidor já apagou tudo.
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const runDeleteAccount = async () => {
+    if (deleteConfirm !== "EXCLUIR" || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError("");
     try {
-      const result = await startPlanCheckout({
-        restaurantId: restaurant.id,
-        plan: chosen ?? (restaurant.plan === "profissional" ? "profissional" : "basico"),
-      });
-      if (result.error) {
-        setCheckoutError(result.error);
+      const { error } = await deleteAccount();
+      if (error) {
+        setDeleteError(error);
         return;
       }
-      // O checkout é hospedado: o navegador sai daqui e volta no /planos.
-      if (result.initPoint) window.location.href = result.initPoint;
+      onLogout();
     } finally {
-      setCheckoutBusy(false);
+      setDeleteBusy(false);
     }
   };
 
@@ -332,7 +349,7 @@ export default function AccountSettings({
       <h1 className="mt-3 font-['Manrope'] text-[30px] font-extrabold leading-tight tracking-[-0.05em] text-[#1e3d2c] sm:text-[36px]">
         Configurações
       </h1>
-      <p className="mt-3 max-w-[520px] text-[13px] leading-6 text-[#849388]">
+      <p className="mt-3 max-w-[520px] text-[13px] leading-6 text-[#617460]">
         Sua conta, sua segurança e os dados públicos do restaurante em um lugar só.
       </p>
 
@@ -411,6 +428,63 @@ export default function AccountSettings({
         </section>
       )}
 
+      {tab === "account" && (
+        <section className="mt-6 rounded-2xl border border-[#f0d9d3] bg-white p-6">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#fff1ed] text-[#ba604d]">
+              <Trash2 size={18} />
+            </span>
+            <div>
+              <h2 className="text-[15px] font-extrabold tracking-[-0.02em] text-[#1e3d2c]">
+                Excluir conta
+              </h2>
+              <p className="text-[12px] text-[#617460]">Remoção definitiva dos seus dados</p>
+            </div>
+          </div>
+          <p className="mt-4 max-w-[560px] text-[12.5px] leading-5 text-[#5d6f63]">
+            Ao confirmar, apagamos para sempre sua conta, seu perfil e as lojas das quais você é o{" "}
+            <strong>único membro</strong>: cardápio, pedidos, imagens e assinatura (cancelada no
+            Mercado Pago). Lojas com outros membros ficam bloqueadas até você remover a equipe.{" "}
+            <strong>Não há como desfazer.</strong>
+          </p>
+          {deleteError && (
+            <p
+              id="delete-error"
+              role="alert"
+              className="mt-4 max-w-[560px] rounded-lg bg-[#fff1ed] px-3 py-2 text-[12px] text-[#ba604d]"
+            >
+              {deleteError}
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <label
+              className="block text-[12px] font-bold text-[#354e3b]"
+              htmlFor="confirmar-exclusao"
+            >
+              Digite EXCLUIR para liberar
+              <input
+                id="confirmar-exclusao"
+                value={deleteConfirm}
+                onChange={(event) => setDeleteConfirm(event.target.value)}
+                placeholder="EXCLUIR"
+                autoComplete="off"
+                aria-invalid={deleteError ? true : undefined}
+                aria-describedby={deleteError ? "delete-error" : undefined}
+                className="input-field mt-2 w-48"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={runDeleteAccount}
+              disabled={deleteConfirm !== "EXCLUIR" || deleteBusy}
+              className="mt-5 rounded-lg bg-[#c8443a] px-4 py-2.5 text-[13px] font-bold text-white transition-colors hover:bg-[#b03a31] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {deleteBusy ? "Excluindo..." : "Excluir minha conta"}
+            </button>
+          </div>
+        </section>
+      )}
+
       {tab === "account" && restaurant && (
         <section className="mt-6 rounded-2xl border border-[#e3eadf] bg-white p-6">
           <div className="flex items-center gap-2.5">
@@ -421,15 +495,9 @@ export default function AccountSettings({
               <h2 className="text-[15px] font-extrabold tracking-[-0.02em] text-[#1e3d2c]">
                 Assinatura
               </h2>
-              <p className="text-[12px] text-[#849388]">{subSummary}</p>
+              <p className="text-[12px] text-[#617460]">{subSummary}</p>
             </div>
           </div>
-
-          {checkoutError && (
-            <p className="mt-4 max-w-[420px] rounded-lg bg-[#fff1ed] px-3 py-2 text-[12px] text-[#ba604d]">
-              {checkoutError}
-            </p>
-          )}
 
           {verifyNote && (
             <p
@@ -455,20 +523,13 @@ export default function AccountSettings({
               </p>
             ) : canEditRestaurant ? (
               <>
-                <button
-                  onClick={() => startCheckout()}
-                  disabled={checkoutBusy}
-                  className="btn-primary"
-                >
-                  {checkoutBusy
-                    ? "Abrindo checkout..."
-                    : `Assinar por R$ ${planPriceLabel(restaurant.plan)}/mês`}
+                <button onClick={() => startCheckout()} className="btn-primary">
+                  Assinar por R$ {planPriceLabel(restaurant.plan)}/mês
                 </button>
                 <button
                   onClick={() =>
                     startCheckout(restaurant.plan === "profissional" ? "basico" : "profissional")
                   }
-                  disabled={checkoutBusy}
                   className="btn-secondary"
                 >
                   {restaurant.plan === "profissional" ? "Básico" : "Profissional"} por R${" "}
@@ -477,7 +538,7 @@ export default function AccountSettings({
                 </button>
               </>
             ) : (
-              <p className="text-[12px] text-[#849388]">
+              <p className="text-[12px] text-[#617460]">
                 Somente o dono do restaurante pode assinar o plano.
               </p>
             )}
@@ -506,7 +567,7 @@ export default function AccountSettings({
               <h2 className="text-[15px] font-extrabold tracking-[-0.02em] text-[#1e3d2c]">
                 Segurança
               </h2>
-              <p className="text-[12px] text-[#849388]">Alterar a senha de acesso</p>
+              <p className="text-[12px] text-[#617460]">Alterar a senha de acesso</p>
             </div>
           </div>
 
@@ -572,7 +633,7 @@ export default function AccountSettings({
                 <h3 className="text-[15px] font-extrabold tracking-[-0.02em] text-[#1e3d2c]">
                   Verificação em duas etapas
                 </h3>
-                <p className="text-[12px] text-[#849388]">
+                <p className="text-[12px] text-[#617460]">
                   {mfaActive
                     ? "Ativa nesta conta"
                     : "Um código do aplicativo autenticador na hora de entrar"}
@@ -705,7 +766,7 @@ export default function AccountSettings({
               <h2 className="text-[15px] font-extrabold tracking-[-0.02em] text-[#1e3d2c]">
                 Restaurante
               </h2>
-              <p className="text-[12px] text-[#849388]">
+              <p className="text-[12px] text-[#617460]">
                 {planBlocked
                   ? "Assinatura bloqueada — assine para religar e editar"
                   : canEditRestaurant

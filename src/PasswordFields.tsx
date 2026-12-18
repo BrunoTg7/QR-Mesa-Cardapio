@@ -20,6 +20,10 @@ export default function PasswordFields({
   className?: string;
 }) {
   const id = useId();
+  // Acessibilidade (auditoria 2026-10-29, D-8): o aviso de regra/erro é
+  // sempre visível — associado via aria-describedby para o leitor de tela
+  // anunciar a regra junto ao campo.
+  const hintId = `${id}-hint`;
   const [visible, setVisible] = useState(false);
   const error = value ? passwordError(value) : null;
   const hint = "8+ caracteres, 1 maiúscula, 1 número e 1 símbolo.";
@@ -39,6 +43,7 @@ export default function PasswordFields({
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
           aria-invalid={error !== null}
+          aria-describedby={hintId}
           className="input-field w-full pr-12"
         />
         <button
@@ -51,6 +56,7 @@ export default function PasswordFields({
         </button>
       </div>
       <p
+        id={hintId}
         className={`mt-1.5 text-[11px] leading-4 ${error ? "font-semibold text-[#ba604d]" : "text-[#97a398]"}`}
       >
         {error ?? hint}

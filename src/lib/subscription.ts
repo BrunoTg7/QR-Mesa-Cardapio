@@ -81,6 +81,22 @@ export function planLabel(plan: string): string {
   return planMeta(plan).label;
 }
 
+/**
+ * Rótulo de STATUS do plano para o painel (fonte única: cabeçalho e
+ * Settings falam a mesma língua). A pedido do dono (2026-10-28): quem não
+ * tem plano contratado vê "Sem plano" — nunca "Plano Básico" enganoso.
+ *   ativo                → "Plano Básico"/"Plano Profissional"
+ *   trial                → "Teste grátis" (usando, ainda sem contrato)
+ *   vencido/suspenso/…   → "Sem plano"
+ *   null (não calculado) → "" — nunca exibe status errado por engano.
+ */
+export function planStatusLabel(state: SubscriptionState | null, plan: string): string {
+  if (state === null) return "";
+  if (state === "ativo") return planLabel(plan);
+  if (state === "trial") return "Teste grátis";
+  return "Sem plano";
+}
+
 /** Preço mensal em reais (número), mesmo valor que o checkout cobra. */
 export function planPrice(plan: string): number {
   return planMeta(plan).price;

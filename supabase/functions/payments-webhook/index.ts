@@ -14,7 +14,8 @@
 //
 // Deploy: supabase functions deploy payments-webhook --no-verify-jwt
 
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { timingSafeEqualHex } from "../_shared/signature.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -48,7 +49,33 @@ type SecretsRow = {
 type MpPayment = {
   status: string;
   transaction_amount: number;
+  external_reference?: string;
 };
+
+type DeliveryOrderRow = {
+  id: string;
+  restaurant_id: string;
+  total_cents: number;
+  payment_status: string;
+  status: string;
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Estado autoritativo do gateway: o corpo do webhook traz só o id.
+async function fetchPayment(
+  accessToken: string,
+  paymentId: string,
+): Promise<MpPayment | null> {
+  const response = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }).catch(() => null);
+  if (!response?.ok) {
+    console.error("payments-webhook: GET do gateway falhou", response?.status);
+    return null;
+  }
+  return (await response.json().catch(() => null)) as MpPayment | null;
+}
 
 async function hmacHex(secret: string, message: string): Promise<string> {
   const encoder = new TextEncoder();
@@ -82,11 +109,145 @@ async function isValidMpSignature(
   const manifest =
     `id:${paymentId};` + (requestId ? `request-id:${requestId};` : "") + `ts:${fields.ts};`;
   const expected = await hmacHex(secret, manifest);
-  return expected === fields.v1.toLowerCase();
+  // Auditoria 2026-10-29, item 20: comparação à prova de tempo (não ===).
+  return timingSafeEqualHex(expected, fields.v1.toLowerCase());
 }
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+// Fase 3 (item 7): pagamento online de um pedido de delivery/retirada.
+//
+// O pedido é amarrado ao pagamento pelo `external_reference` da preferência
+// (o id do pedido) e a loja é descoberta pela `mp_preference_id` gravada no
+// pedido — é ela que diz qual segredo (private.payment_secrets) valida a
+// assinatura. Sem assinatura válida → 401 e NADA é tocado.
+//
+// Valor pago ≠ total do pedido → payment_status='failed' (a loja vê o
+// pedido como pendente e resolve na mão). Aprovado → a RPC
+// private.delivery_confirm_payment marca pago + confirmado (aí o pedido
+// entra na fila da cozinha).
+async function handleDeliveryPayment(
+  admin: SupabaseClient,
+  paymentId: string,
+  signature: string,
+  requestId: string | null,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const data = (body.data ?? {}) as { preference_id?: unknown };
+  const preferenceId = String(data.preference_id ?? "");
+
+  // 1) Lojas candidatas: pela preferência (o MP manda data.preference_id) ou,
+  //    se não vier, pelos pedidos online ainda pendentes.
+  const candidateRestaurants: string[] = [];
+  if (preferenceId) {
+    const { data: rows } = await admin
+      .from("delivery_orders")
+      .select("restaurant_id")
+      .eq("mp_preference_id", preferenceId)
+      .limit(5);
+    for (const row of rows ?? []) {
+      if (!candidateRestaurants.includes(row.restaurant_id))
+        candidateRestaurants.push(row.restaurant_id);
+    }
+  }
+  if (!candidateRestaurants.length) {
+    const { data: rows } = await admin
+      .from("delivery_orders")
+      .select("restaurant_id")
+      .eq("payment_status", "pending")
+      .not("mp_preference_id", "is", null)
+      .limit(20);
+    for (const row of rows ?? []) {
+      if (!candidateRestaurants.includes(row.restaurant_id))
+        candidateRestaurants.push(row.restaurant_id);
+    }
+  }
+  if (!candidateRestaurants.length) {
+    console.warn(`payments-webhook: transação para ${paymentId} não existe — no-op`);
+    return json(200, { ok: true, noop: "unknown" });
+  }
+
+  // 2) Assinatura + pedido, loja por loja.
+  let order: DeliveryOrderRow | null = null;
+  let payment: MpPayment | null = null;
+  for (const restaurantId of candidateRestaurants) {
+    const { data: row } = await admin
+      .schema("private")
+      .from("payment_secrets")
+      .select("mp_webhook_secret, mp_access_token")
+      .eq("restaurant_id", restaurantId)
+      .maybeSingle();
+    const secrets = (row ?? null) as SecretsRow | null;
+    if (!secrets?.mp_webhook_secret || !secrets.mp_access_token) continue;
+    if (!(await isValidMpSignature(secrets.mp_webhook_secret, paymentId, signature, requestId)))
+      continue;
+    const fetched = await fetchPayment(secrets.mp_access_token, paymentId);
+    if (!fetched) return json(502, { error: "Falha ao consultar o gateway." });
+    const reference = String(fetched.external_reference ?? "");
+    if (!UUID_RE.test(reference)) continue;
+    const { data: orderRow } = await admin
+      .from("delivery_orders")
+      .select("id, restaurant_id, total_cents, payment_status, status")
+      .eq("id", reference)
+      .maybeSingle();
+    if (!orderRow) continue;
+    order = orderRow as DeliveryOrderRow;
+    payment = fetched;
+    break;
+  }
+  if (!order || !payment) {
+    console.error(`payments-webhook: assinatura inválida para ${paymentId} — recusado`);
+    return json(401, { error: "Assinatura inválida." });
+  }
+
+  // 3) Valor pago tem que bater com o total gravado no pedido.
+  const paidCents = Math.round(Number(payment.transaction_amount) * 100);
+  if (!Number.isFinite(paidCents) || paidCents !== Number(order.total_cents)) {
+    console.error(
+      `payments-webhook: amount_mismatch pedido=${order.id} esperado=${order.total_cents} recebido=${payment.transaction_amount}`,
+    );
+    await admin
+      .from("delivery_orders")
+      .update({ payment_status: "failed" })
+      .eq("id", order.id)
+      .eq("payment_status", "pending");
+    return json(200, { ok: true, status: "rejected" });
+  }
+
+  // 4) Aprovado → confirma (a RPC faz a transição; é idempotente).
+  if (payment.status === "approved") {
+    const { data: confirmed, error } = await admin
+      .schema("private")
+      .rpc("delivery_confirm_payment", {
+        p_order_id: order.id,
+        p_payment_id: paymentId,
+        p_amount_cents: paidCents,
+      });
+    if (error) {
+      console.error("payments-webhook: delivery_confirm_payment", error.message);
+      return json(500, { error: "Falha ao registrar a aprovação." });
+    }
+    const result = confirmed as { ok?: boolean; error?: string } | null;
+    if (result?.ok !== true) {
+      console.error("payments-webhook: delivery_confirm_payment recusou", JSON.stringify(result));
+      return json(200, { ok: true, status: result?.error ?? "rejected" });
+    }
+    return json(200, { ok: true, status: "approved" });
+  }
+
+  // 5) Rejeitado/cancelado → o pedido continua pendente para a loja resolver.
+  if (payment.status === "rejected" || payment.status === "cancelled") {
+    await admin
+      .from("delivery_orders")
+      .update({ payment_status: "failed" })
+      .eq("id", order.id)
+      .eq("payment_status", "pending");
+    return json(200, { ok: true, status: "rejected" });
+  }
+
+  // pending/processing/in_process: ainda aguardando — no-op.
+  return json(200, { ok: true, status: "pending" });
+}
+
+Deno.serve(async (req) => {  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { error: "Método não permitido." });
   if (!SUPABASE_URL || !SERVICE_ROLE_KEY)
     return json(500, { error: "Função sem credenciais configuradas." });
@@ -123,8 +284,9 @@ Deno.serve(async (req) => {
       .eq("integration", "mercadopago")
       .limit(5);
     if (!candidates?.length) {
-      console.warn(`payments-webhook: transação para ${paymentId} não existe — no-op`);
-      return json(200, { ok: true, noop: "unknown" });
+      // Fase 3 (item 7): não é cobrança de conta de mesa — pode ser um
+      // pedido de delivery/retirada pago online (checkout hospedado).
+      return await handleDeliveryPayment(admin, paymentId, signature, requestId, body);
     }
 
     let match: TxnRow | null = null;
@@ -161,14 +323,10 @@ Deno.serve(async (req) => {
     }
 
     // Estado autoritativo vem do GET: o corpo do webhook traz só o id.
-    const response = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
-      headers: { Authorization: `Bearer ${secrets.mp_access_token}` },
-    });
-    if (!response.ok) {
-      console.error(`payments-webhook: GET do gateway falhou (${response.status})`);
+    const payment = await fetchPayment(secrets.mp_access_token, paymentId);
+    if (!payment) {
       return json(502, { error: "Falha ao consultar o gateway." });
     }
-    const payment = (await response.json()) as MpPayment;
 
     const paidAmount = Number(payment.transaction_amount);
     if (!Number.isFinite(paidAmount) || Math.abs(paidAmount - Number(match.amount)) > 0.005) {

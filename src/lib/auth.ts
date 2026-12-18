@@ -237,14 +237,27 @@ export async function disableMfa(factorId: string): Promise<string | null> {
   return error ? translateMfa(error.message) : null;
 }
 
+// Revisão dos textos legais exibidos em /termos e /privacidade. Mudou o
+// texto mostrado ao usuário? Some +1 aqui — é o `terms_version` gravado como
+// prova do aceite no cadastro (auditoria 2026-10-29, item 17).
+export const LEGAL_TERMS_VERSION = "2026-10";
+
 export async function signUp(input: {
   email: string;
   password: string;
   restaurantName: string;
   plan: "basico" | "profissional";
   name?: string;
+  termsAccepted: boolean;
 }): Promise<{ error: string | null; needsConfirmation: boolean }> {
   if (!supabase) return { error: NOT_CONFIGURED, needsConfirmation: false };
+  // Prova do aceite (auditoria item 17): o checkbox do cadastro precisa ter
+  // sido marcado E a prova vai em `user_metadata`, que o Supabase grava em
+  // auth.users NO ATO do signUp — no servidor, com timestamp do provedor e
+  // sobrevivendo à confirmação de e-mail (não depende de sessão depois).
+  if (!input.termsAccepted)
+    return { error: "Aceite os termos para continuar.", needsConfirmation: false };
+  const acceptedAt = new Date().toISOString();
   const { data, error } = await supabase.auth.signUp({
     email: input.email,
     password: input.password,
@@ -253,6 +266,9 @@ export async function signUp(input: {
         name: input.name ?? input.email.split("@")[0],
         restaurant_name: input.restaurantName,
         plan: input.plan,
+        terms_accepted_at: acceptedAt,
+        terms_version: LEGAL_TERMS_VERSION,
+        privacy_accepted_at: acceptedAt,
       },
     },
   });

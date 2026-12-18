@@ -1,18 +1,29 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { buildMetadata } from "@/lib/seo/metadata";
-import { buildRestaurantJsonLd, buildProductJsonLd, buildBreadcrumbListJsonLd } from "@/lib/seo/jsonld";
+import {
+  buildRestaurantJsonLd,
+  buildProductJsonLd,
+  buildBreadcrumbListJsonLd,
+} from "@/lib/seo/jsonld";
 import { getSiteUrl } from "@/lib/seo/site-url";
 import { getPublicProduct } from "@/lib/server/public-menu";
 import { isProductOpen } from "@/lib/server/schedule";
 import ProductDetail from "@/components/product/ProductDetail";
 
-interface Props { params: Promise<{ slug: string; productId: string }>; }
+interface Props {
+  params: Promise<{ slug: string; productId: string }>;
+}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug, productId } = await params;
   const data = await getPublicProduct(slug, productId);
-  if (!data) return buildMetadata({ title: "Produto não encontrado", path: `/${slug}/produto/${productId}`, noindex: true });
+  if (!data)
+    return buildMetadata({
+      title: "Produto não encontrado",
+      path: `/${slug}/produto/${productId}`,
+      noindex: true,
+    });
   const { restaurant, product } = data;
   const isOpen = isProductOpen(product);
   const availabilityText = isOpen && (product.stockQty ?? 1) > 0 ? "Disponível" : "Indisponível";
@@ -43,9 +54,18 @@ export default async function ProductPage({ params }: Props) {
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(restaurantJsonLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(restaurantJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
       <ProductDetail restaurant={restaurant} product={product} isOpen={isOpen} />
     </>
   );

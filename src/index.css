@@ -32,6 +32,42 @@ select:focus-visible {
   outline: 2px solid #6eaa69;
   outline-offset: 3px;
 }
+/* Acessibilidade (auditoria 2026-10-29, item D-8):
+   - .skip-link: atalho "Pular para o conteúdo" (WCAG 2.4.1) — invisível até
+     receber foco de teclado; o alvo é o <main id="conteudo"> da rota;
+   - prefers-reduced-motion global: desliga animações/transições para quem
+     pediu menos movimento (WCAG 2.3.3) — cobre animate-pulse/spin do app
+     inteiro, não só o .gate-rise abaixo. */
+.skip-link {
+  position: absolute;
+  top: 0;
+  left: -9999px;
+  z-index: 100;
+  border-radius: 0 0 11px 0;
+  background: #204a34;
+  padding: 12px 18px;
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+}
+.skip-link:focus {
+  left: 0;
+}
+/* O alvo do skip-link recebe foco programático: sem anel (WCAG 2.4.7 não
+   exige anel em foco não-visível, e o salto já é autoexplicativo). */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 .page-title,
 .section-title {
   font-family: "Manrope", sans-serif;
@@ -53,7 +89,10 @@ select:focus-visible {
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.15em;
-  color: #6b9764;
+  /* Contraste (D-8): #6b9764 dá 3,17:1 no fundo claro — abaixo do mínimo
+     WCAG de 4,5:1 para texto pequeno. #55715a mede 5,39:1 (aprovado na
+     referência da auditoria). */
+  color: #55715a;
 }
 .btn-primary {
   display: inline-flex;
@@ -113,7 +152,9 @@ select:focus-visible {
       box-shadow 0.18s;
   }
   .input-field::placeholder {
-    color: #a5aea5;
+    /* Contraste (D-8): #a5aea5 media 2,28:1 — placeholder é texto e exige
+       4,5:1. #617460 mede 5,03:1 no branco e 4,72:1 no #f8f8f5. */
+    color: #617460;
   }
   .input-field:focus {
     border-color: #83b17d;
@@ -126,7 +167,8 @@ select:focus-visible {
   padding: 48px 24px;
   text-align: center;
   font-size: 12px;
-  color: #879688;
+  /* Contraste (D-8): #879688 media 3,11:1 — #617460 mede 5,03:1 no branco. */
+  color: #617460;
   background: white;
 }
 /* Entrada do cartão do gate de assinatura: sobe 12px e aparece uma vez.

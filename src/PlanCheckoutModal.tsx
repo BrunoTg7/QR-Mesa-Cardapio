@@ -1,9 +1,10 @@
 // Modal de checkout transparente da assinatura (spec 2026-10-23): cartão
 // 100% dentro do site (SDK oficial do Mercado Pago em iframe) + Pix/boleto
 // caindo no checkout hospedado (a API de assinaturas do MP não financia
-// recorrência via Pix hoje). Só a LANDING abre este modal — banner do
-// painel e Settings seguem com redirect. O App renderiza e recarrega a
-// membership via onVerified → religação sem reload.
+// recorrência via Pix hoje). Landing, banner do painel e Settings abrem
+// ESTE modal (2026-10-28, pedido do dono — nada de redirect no cartão).
+// O App renderiza e recarrega a membership via onVerified → religação sem
+// reload.
 //
 // Ativação:
 //   subscribe activated=true        → sucesso na hora (RPC da 15 já ligou);
@@ -295,6 +296,34 @@ export default function PlanCheckoutModal({
                 {erro}
               </div>
             )}
+
+            {/* LGPD (auditoria 2026-10-29, item D-10): aviso de finalidade no
+                ponto de coleta de CPF e dados de cartão, com acesso rápido
+                aos documentos legais em abas separadas (target _blank não
+                derruba o estado do modal). */}
+            <p className="mb-3 rounded-xl bg-stone-100 px-3 py-2 text-xs leading-5 text-stone-600">
+              Seus dados de pagamento são processados pelo Mercado Pago — nós não armazenamos o
+              número do cartão. E-mail e documento são usados apenas para emitir e gerenciar sua
+              assinatura. Ao assinar, você concorda com os{" "}
+              <a
+                href="/termos"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold underline"
+              >
+                Termos de Uso
+              </a>{" "}
+              e a{" "}
+              <a
+                href="/privacidade"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold underline"
+              >
+                Política de Privacidade
+              </a>
+              .
+            </p>
 
             {aba === "cartao" ? (
               <>

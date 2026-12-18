@@ -65,7 +65,7 @@ export function QrStyled({ value, size, style, logoSrc, className }: Props) {
         gradient: visual.gradient,
       },
       backgroundOptions: {
-        color: mergedStyle.bg || "#ffffff",
+        color: visual.transparentBg ? "transparent" : mergedStyle.bg || "#ffffff",
       },
       image: mergedStyle.logo && logoSrc ? logoSrc : undefined,
     });

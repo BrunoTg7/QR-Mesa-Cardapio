@@ -188,4 +188,17 @@ describe("PlanCheckoutModal", () => {
     unmount();
     expect(fakeForm.destroy).toHaveBeenCalledTimes(1);
   });
+
+  // Auditoria 2026-10-29 (item D-10 / LGPD): o ponto de coleta de CPF e
+  // dados de cartão precisa declarar finalidade e acesso rápido aos
+  // documentos legais.
+  it("mostra o aviso de privacidade com links para Termos e Privacidade", async () => {
+    renderModal();
+    await mountForm();
+    expect(screen.getByText(/processados pelo Mercado Pago/i)).toBeInTheDocument();
+    const termos = screen.getByRole("link", { name: "Termos de Uso" });
+    expect(termos).toHaveAttribute("href", "/termos");
+    const privacidade = screen.getByRole("link", { name: "Política de Privacidade" });
+    expect(privacidade).toHaveAttribute("href", "/privacidade");
+  });
 });

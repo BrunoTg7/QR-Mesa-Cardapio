@@ -1,22 +1,48 @@
 import {
   ArrowRight,
   ArrowUpRight,
+  Building2,
   Check,
+  CheckCircle,
+  CheckCircle2,
+  ChefHat,
   Clock3,
+  CreditCard,
   Eye,
   EyeOff,
+  FileText,
   MapPin,
+  Mail,
   Menu,
+  Package,
   Phone,
   QrCode,
+  RotateCcw,
   Search,
+  ShoppingBag,
   Store,
+  Tag,
+  Truck,
   Users,
   UtensilsCrossed,
+  Wallet,
   X,
+  XCircle,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { money, type Product } from "./data";
+import { money, type Product, type CatalogExtra, type OrderItem } from "./data";
+import Price from "./Price";
+import {
+  addDeliveryItem,
+  changeDeliveryQuantity,
+  clearDeliveryCart,
+  deliveryCartCount,
+  deliveryCartTotal,
+  loadDeliveryCart,
+  removeDeliveryItem,
+  saveDeliveryCart,
+  type DeliveryCartItem,
+} from "./lib/deliveryCart";
 import {
   clearUrlHash,
   passwordError,
@@ -32,7 +58,15 @@ import { verifySubscription } from "./lib/realdata";
 import { isOpenNow } from "./lib/schedule";
 import { usePageMeta } from "./lib/seo";
 import { verifyMessage, verifyTone, type VerifyOutcome } from "./lib/subscription";
-import { DEMO_SLUG, parsePublicRoute, tableListPath, tableQrPath } from "./lib/routes";
+import { PLAN_MATRIX, planFeatureLabels } from "./lib/planMatrix";
+import {
+  DEMO_SLUG,
+  parsePublicRoute,
+  tableListPath,
+  tableQrPath,
+  deliveryPath,
+  deliveryTrackPath,
+} from "./lib/routes";
 import PasswordFields from "./PasswordFields";
 import { DEFAULT_THEME, fontLinkHref, themeVars, type ThemeSettings } from "./lib/theme";
 
@@ -85,13 +119,10 @@ const plans: LandingPlan[] = [
     id: "basico",
     name: "Básico",
     price: "49,90",
-    description: "O essencial para começar a atender melhor.",
-    features: [
-      "Até 15 mesas ativas",
-      "Cardápio digital com QR Code",
-      "Pedidos ilimitados",
-      "Painel da cozinha em tempo real",
-    ],
+    description: "O essencial para atender melhor, sem limite de comandas.",
+    // A lista vem da matriz oficial (lib/planMatrix.ts) — o marketing não
+    // pode prometer (ou esconder) nada diferente do que o código libera.
+    features: planFeatureLabels("basico"),
     featured: false,
   },
   {
@@ -99,13 +130,7 @@ const plans: LandingPlan[] = [
     name: "Profissional",
     price: "89,90",
     description: "Mais controle para quem quer ir além.",
-    features: [
-      "Mesas e QR Codes ilimitados",
-      "Comanda coletiva por pessoa",
-      "Acessos para equipe com permissões",
-      "Painéis de cozinha, caixa e gestão",
-      "Suporte prioritário",
-    ],
+    features: planFeatureLabels("profissional"),
     featured: true,
   },
 ];
@@ -267,6 +292,52 @@ export function Plans({ go, compact = false, purchase }: PlansProps) {
         <p className="mt-7 text-center text-[11px] text-[#9aa59a]">
           Sem cartão de crédito para começar. Cancele quando quiser.
         </p>
+
+        {/* MATRIZ DE RECURSOS (D5) — a mesma que o painel valida no servidor */}
+        <div className="mx-auto mt-14 max-w-[860px] overflow-hidden rounded-[22px] border border-[#e3e9df] bg-white">
+          <div className="border-b border-[#edf1ea] px-6 py-5">
+            <span className="eyebrow">COMPARE OS PLANOS</span>
+            <h3 className="mt-2 font-['Manrope'] text-[22px] font-extrabold tracking-[-0.05em] text-[#1d3829]">
+              O que cada plano libera
+            </h3>
+            <p className="mt-1.5 text-[12px] leading-5 text-[#819086]">
+              TV, chamar garçom, delivery e adicionais já vêm em todos os planos. O pedido feito
+              pelo garçom é do Plano Profissional.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] border-collapse text-left">
+              <thead>
+                <tr className="border-b border-[#edf1ea] text-[11px] uppercase tracking-wider text-[#8d9a8e]">
+                  <th scope="col" className="px-6 py-3 font-bold">
+                    Recurso
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-bold">
+                    Básico
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-bold">
+                    Profissional
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {PLAN_MATRIX.map((row) => (
+                  <tr key={row.id} className="border-b border-[#f3f6f1] last:border-0">
+                    <th scope="row" className="px-6 py-3 text-[12px] font-medium text-[#415143]">
+                      {row.label}
+                    </th>
+                    <td className="px-4 py-3 text-[12px] font-semibold text-[#647469]">
+                      {row.basico}
+                    </td>
+                    <td className="px-4 py-3 text-[12px] font-semibold text-[#245037]">
+                      {row.profissional}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
   );
@@ -607,9 +678,11 @@ function PublicMenu({
                 <div className="p-5">
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="text-[16px] font-bold text-[var(--text)]">{product.name}</h3>
-                    <strong className="whitespace-nowrap text-[14px] text-[var(--price)]">
-                      {money(product.price)}
-                    </strong>
+                    <Price
+                      price={product.price}
+                      compareAtPrice={product.compareAtPrice}
+                      className="text-[14px] font-bold text-[var(--price)]"
+                    />
                   </div>
                   <p className="mt-2 min-h-[44px] text-[12px] leading-5 text-[var(--muted)]">
                     {product.description}
@@ -1116,6 +1189,8 @@ function Auth({ go, mode, authApi }: { go: Props["go"]; mode: AuthMode; authApi:
           password,
           restaurantName: name.trim() || "Meu Restaurante",
           plan,
+          name: name.trim(),
+          termsAccepted: consent,
         });
         if (result.error) {
           setError(result.error);
@@ -1199,16 +1274,46 @@ function Auth({ go, mode, authApi }: { go: Props["go"]; mode: AuthMode; authApi:
           {!hideForm && (
             <form onSubmit={submit} className="mt-9 max-w-[460px] space-y-4">
               {signup && (
-                <label className="block text-[12px] font-bold text-[#354e3b]">
-                  Nome do restaurante
-                  <input
-                    required
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="Ex: Casa do Pátio"
-                    className="input-field mt-2 w-full"
-                  />
-                </label>
+                <>
+                  <label className="block text-[12px] font-bold text-[#354e3b]">
+                    Nome do restaurante
+                    <input
+                      required
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder="Ex: Casa do Pátio"
+                      className="input-field mt-2 w-full"
+                    />
+                  </label>
+                  <label className="mt-4 flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={consent}
+                      onChange={(event) => setConsent(event.target.checked)}
+                      className="mt-1 h-4 w-4 accent-green-600"
+                    />
+                    <span className="text-[12px] text-[#647469]">
+                      Aceito os{" "}
+                      <button
+                        type="button"
+                        onClick={() => go("/termos")}
+                        className="underline hover:text-[#1e4433]"
+                      >
+                        Termos de Uso
+                      </button>{" "}
+                      e a{" "}
+                      <button
+                        type="button"
+                        onClick={() => go("/privacidade")}
+                        className="underline hover:text-[#1e4433]"
+                      >
+                        Política de Privacidade
+                      </button>
+                      .
+                    </span>
+                  </label>
+                </>
               )}
               {mode !== "reset" && (
                 <label className="block text-[12px] font-bold text-[#354e3b]">
@@ -1470,6 +1575,1332 @@ function Legal({ path, go }: { path: "/termos" | "/privacidade"; go: Props["go"]
   );
 }
 
+// ============================================================
+// Fase 3: DeliveryPage — Página pública de delivery/retirada
+// ============================================================
+function DeliveryPage({ slug, go }: { slug: string; go: Props["go"] }) {
+  const menu = usePublicMenu(slug);
+  const restaurant = menu.restaurant;
+  usePageMeta(deliveryPath(slug), restaurant?.name ?? null);
+  const accent = restaurant?.theme_color || "#1e4433";
+  const style = restaurant?.theme;
+
+  // Fase 3 (item 6): o carrinho do cliente é PERSISTENTE (localStorage por
+  // loja) — recarregar a página (ou abrir numa aba nova) não perde o que já
+  // foi escolhido. Todos os hooks ficam ANTES dos returns condicionais.
+  const [cart, setCart] = useState<DeliveryCartItem[]>([]);
+  const [cartLoaded, setCartLoaded] = useState(false);
+  const [deliverySettings, setDeliverySettings] = useState<any>(null);
+  const [deliveryZones, setDeliveryZones] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (!restaurant) return;
+    setCart(loadDeliveryCart(restaurant.id));
+    setCartLoaded(true);
+  }, [restaurant?.id]);
+
+  useEffect(() => {
+    if (!restaurant || !cartLoaded) return;
+    saveDeliveryCart(restaurant.id, cart);
+  }, [restaurant?.id, cart, cartLoaded]);
+
+  useEffect(() => {
+    if (!restaurant) return;
+    let cancelled = false;
+    void import("./lib/realdata").then(async ({ fetchDeliverySettings, fetchDeliveryZones }) => {
+      const [settings, zones] = await Promise.all([
+        fetchDeliverySettings(restaurant.id),
+        fetchDeliveryZones(restaurant.id),
+      ]);
+      if (cancelled) return;
+      setDeliverySettings(settings);
+      setDeliveryZones(zones);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurant?.id]);
+
+  const addToCart = (item: Omit<DeliveryCartItem, "id">) =>
+    setCart((current) => addDeliveryItem(current, item));
+  const changeQty = (id: string, delta: number) =>
+    setCart((current) => changeDeliveryQuantity(current, id, delta));
+  const removeLine = (id: string) => setCart((current) => removeDeliveryItem(current, id));
+  const resetCart = () => {
+    if (restaurant) clearDeliveryCart(restaurant.id);
+    setCart([]);
+  };
+
+  if (menu.loading)
+    return (
+      <div className="mx-auto px-5 py-24 text-center text-[13px] text-[#8a968b]">
+        Carregando delivery...
+      </div>
+    );
+  if (!restaurant)
+    return (
+      <div className="mx-auto flex min-h-[65vh] flex-col items-center justify-center px-5 text-center">
+        <span className="text-[72px] font-extrabold tracking-[-0.1em] text-[#c8dabb]">404</span>
+        <h1 className="mt-2 text-[29px] font-bold text-[#24442f]">Delivery indisponível</h1>
+        <p className="mt-3 text-[13px] leading-6 text-[#849287]">
+          Este delivery não está acessível no momento.
+        </p>
+        <button onClick={() => window.location.reload()} className="btn-primary mt-7">
+          Tentar novamente <ArrowRight size={16} />
+        </button>
+      </div>
+    );
+  if (!restaurant.published)
+    return (
+      <div className="mx-auto flex min-h-[65vh] flex-col items-center justify-center px-5 text-center">
+        <span className="text-[72px] font-extrabold tracking-[-0.1em] text-[#c8dabb]">🚧</span>
+        <h1 className="mt-2 text-[29px] font-bold text-[#24442f]">Em construção</h1>
+        <p className="mt-3 text-[13px] leading-6 text-[#849287]">
+          Este delivery ainda não está publicado.
+        </p>
+      </div>
+    );
+
+  // Filtra produtos disponíveis e abertos agora
+  const availableProducts = menu.products.filter(
+    (product) => product.available && isOpenNow(product.windows),
+  );
+  const categories = [...new Set(availableProducts.map((p) => p.category))].filter(Boolean);
+
+  return (
+    <>
+      <RestaurantHeader restaurant={restaurant} accent={accent} style={style} onMenu={() => {}} />
+      <main id="conteudo" tabIndex={-1}>
+        {!restaurant.published ? (
+          <UnderConstruction restaurant={restaurant} go={go} />
+        ) : (
+          <>
+            <section className="relative overflow-hidden" style={{ background: accent }}>
+              <img
+                src={restaurant.banner_url || photo}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 h-full w-full object-cover opacity-45"
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: `linear-gradient(to right, ${accent}f2, ${accent}a6, ${accent}59)`,
+                }}
+              />
+              <div className="relative mx-auto flex min-h-[350px] flex-col justify-center px-5 py-12 md:px-8">
+                {restaurant.logo_url && (
+                  <img
+                    src={restaurant.logo_url}
+                    alt=""
+                    aria-hidden="true"
+                    className="mb-4 h-16 w-16 rounded-2xl bg-white object-contain p-1.5"
+                  />
+                )}
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-[10px] font-bold tracking-[0.12em] text-white/85">
+                    <Truck size={12} /> DELIVERY & RETIRADA
+                  </span>
+                  {restaurant.city && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/85">
+                      <MapPin size={13} /> {restaurant.city}
+                    </span>
+                  )}
+                </div>
+                <h1 className="mt-5 max-w-[760px] font-['Manrope'] text-[40px] font-extrabold leading-[1.04] tracking-[-0.06em] text-white sm:text-[56px]">
+                  {restaurant.name}
+                </h1>
+                <p className="mt-4 max-w-[540px] text-[14px] leading-7 text-white/75">
+                  Peça para entregar ou retire no balcão. Cardápio completo, pagamento online ou na
+                  entrega.
+                </p>
+                <button
+                  onClick={() =>
+                    document.getElementById("cardapio")?.scrollIntoView({ behavior: "smooth" })
+                  }
+                  className="mt-8 rounded-xl bg-white px-6 py-4 text-[13px] font-extrabold transition-transform hover:-translate-y-0.5"
+                  style={{ color: accent }}
+                >
+                  Ver cardápio <ArrowRight size={16} />
+                </button>
+              </div>
+            </section>
+
+            <section id="cardapio" className="mx-auto px-5 py-12 md:px-8">
+              <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <span className="eyebrow" style={{ color: accent }}>
+                    NOSSO CARDÁPIO
+                  </span>
+                  <h2 className="mt-2 font-['Manrope'] text-[30px] font-extrabold leading-tight tracking-[-0.055em] text-[#1f3b2a]">
+                    Escolha seus pratos
+                  </h2>
+                </div>
+              </div>
+
+              {categories.length === 0 ? (
+                <div className="empty-state flex flex-col items-center justify-center gap-3 py-16">
+                  <UtensilsCrossed size={22} className="text-[#a9b5a8]" />
+                  <p className="text-[13px] text-[#849287]">
+                    Nenhum produto disponível no momento.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="mb-6 flex flex-wrap gap-2" role="tablist">
+                    <button
+                      role="tab"
+                      aria-selected={true}
+                      className={`rounded-full px-4 py-2 text-[11px] font-bold transition ${accent} text-white`}
+                    >
+                      Todos
+                    </button>
+                    {categories.map((category) => (
+                      <button
+                        key={category}
+                        role="tab"
+                        aria-selected={false}
+                        className="rounded-full px-4 py-2 text-[11px] font-bold border border-[#e3e9df] text-[#647469] hover:bg-[#f3f8f0]"
+                      >
+                        {category}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-8">
+                    {categories.map((category) => {
+                      const productsInCategory = availableProducts.filter(
+                        (p) => p.category === category,
+                      );
+                      return (
+                        <section key={category} id={`cat-${category}`}>
+                          <h3 className="mb-4 text-[18px] font-extrabold text-[#1f3b2a] flex items-center gap-2">
+                            {category}
+                            <span className="text-[11px] font-medium text-[#8a968b]">
+                              ({productsInCategory.length})
+                            </span>
+                          </h3>
+                          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            {productsInCategory.map((product) => (
+                              <ProductCard
+                                key={product.id}
+                                product={product}
+                                extras={menu.extras}
+                                accent={accent}
+                                style={style ?? null}
+                                onAdd={addToCart}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {/* Seu pedido (Fase 3 item 6): o carrinho persistente do cliente */}
+              <section id="pedido" className="mt-12">
+                <div className="mb-6 flex items-end justify-between gap-4">
+                  <div>
+                    <span className="eyebrow" style={{ color: accent }}>
+                      SEU PEDIDO
+                    </span>
+                    <h2 className="mt-2 font-['Manrope'] text-[30px] font-extrabold leading-tight tracking-[-0.055em] text-[#1f3b2a]">
+                      Carrinho
+                    </h2>
+                  </div>
+                  {cart.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetCart}
+                      className="text-[12px] font-bold text-[#849287] underline hover:text-[#5d6b60]"
+                    >
+                      Esvaziar carrinho
+                    </button>
+                  )}
+                </div>
+
+                {cart.length === 0 ? (
+                  <div className="empty-state flex flex-col items-center justify-center gap-3 py-12">
+                    <ShoppingBag size={22} className="text-[#a9b5a8]" />
+                    <p className="text-[13px] text-[#849287]">
+                      Seu carrinho está vazio. Escolha os itens acima para continuar.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-[#e6ebe4] bg-white p-5">
+                    <ul className="space-y-4">
+                      {cart.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex gap-4 border-b border-[#f0f2ec] pb-4 last:border-0"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[14px] font-bold text-[#1f3b2a]">{item.name}</p>
+                            {item.extras.length > 0 && (
+                              <p className="mt-0.5 text-[12px] text-[#7b887e]">
+                                {item.extras.join(", ")}
+                              </p>
+                            )}
+                            {item.note && (
+                              <p className="mt-0.5 text-[12px] italic text-[#9aa69c]">
+                                “{item.note}”
+                              </p>
+                            )}
+                            <div className="mt-2 flex items-center gap-2">
+                              <button
+                                type="button"
+                                aria-label={`Diminuir ${item.name}`}
+                                onClick={() => changeQty(item.id, -1)}
+                                className="h-7 w-7 rounded-lg border border-[#e3e9df] text-[#647469] hover:bg-[#f3f8f0]"
+                              >
+                                −
+                              </button>
+                              <span className="w-8 text-center text-[13px] font-bold">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Aumentar ${item.name}`}
+                                onClick={() => changeQty(item.id, 1)}
+                                className="h-7 w-7 rounded-lg border border-[#e3e9df] text-[#647469] hover:bg-[#f3f8f0]"
+                              >
+                                +
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeLine(item.id)}
+                                className="ml-2 text-[11px] font-bold text-[#bd6a4d] hover:underline"
+                              >
+                                Remover
+                              </button>
+                            </div>
+                          </div>
+                          <strong className="shrink-0 text-[14px] font-extrabold text-[#1f3b2a]">
+                            {money((item.price + item.extrasPrice) * item.quantity)}
+                          </strong>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-4 flex items-center justify-between border-t border-[#e4e9e0] pt-4 text-[15px] font-extrabold text-[#1f3b2a]">
+                      <span>Subtotal</span>
+                      <span>{money(deliveryCartTotal(cart))}</span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#849287]">
+                      A taxa de entrega e o total final são calculados pelo restaurante no
+                      pagamento.
+                    </p>
+                    <a
+                      href="#checkout"
+                      className="mt-4 flex items-center justify-center gap-2 rounded-xl py-3 text-[13px] font-extrabold transition-transform hover:-translate-y-0.5"
+                      style={{ background: accent, color: "white" }}
+                    >
+                      Continuar com meus dados <ArrowRight size={15} />
+                    </a>
+                  </div>
+                )}
+              </section>
+
+              {/* Endereço e pagamento */}
+              <section id="checkout" className="mt-16">
+                <h3 className="mb-6 text-[22px] font-extrabold text-[#1f3b2a]">
+                  Endereço e pagamento
+                </h3>
+                <DeliveryAddressForm
+                  restaurant={restaurant}
+                  zones={deliveryZones}
+                  settings={deliverySettings}
+                  accent={accent}
+                  cart={cart}
+                  extras={menu.extras}
+                  onOrderPlaced={resetCart}
+                />
+              </section>
+            </section>
+          </>
+        )}
+      </main>
+
+      {/* Barra flutuante do carrinho (Fase 3 item 6): o cliente sempre vê o
+          que já escolheu, mesmo estando longe do topo da página. */}
+      {cart.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e6ebe4] bg-white/95 px-5 py-3 shadow-[0_-4px_18px_rgba(0,0,0,0.06)] backdrop-blur">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-4">
+            <div>
+              <p className="text-[12px] font-bold text-[#1f3b2a]">
+                {deliveryCartCount(cart)} {deliveryCartCount(cart) === 1 ? "item" : "itens"} no
+                carrinho
+              </p>
+              <p className="text-[11px] text-[#849287]">
+                Subtotal {money(deliveryCartTotal(cart))}
+              </p>
+            </div>
+            <a
+              href="#pedido"
+              className="rounded-xl px-5 py-2.5 text-[12px] font-extrabold"
+              style={{ background: accent, color: "white" }}
+            >
+              Ver meu pedido
+            </a>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// Componente auxiliar para o card do produto (reutiliza lógica do RestaurantPage)
+function ProductCard({
+  product,
+  extras,
+  accent,
+  style,
+  onAdd,
+}: {
+  product: Product;
+  extras: CatalogExtra[];
+  accent: string;
+  style: ThemeSettings | null;
+  // Fase 3 (item 6): manda a linha para o carrinho persistente do cliente.
+  onAdd?: (item: Omit<DeliveryCartItem, "id">) => void;
+}) {
+  const [qty, setQty] = useState(1);
+  const [note, setNote] = useState("");
+  const [selectedExtras, setSelectedExtras] = useState<string[]>([]);
+  const productExtras = extras.filter((extra) => extra.productIds.includes(product.id));
+
+  const handleExtraToggle = (label: string) => {
+    setSelectedExtras((prev) =>
+      prev.includes(label) ? prev.filter((e) => e !== label) : [...prev, label],
+    );
+  };
+
+  const handleAdd = () => {
+    onAdd?.({
+      productId: product.id,
+      name: product.name,
+      price: product.price,
+      quantity: qty,
+      note: note.trim(),
+      extras: selectedExtras,
+      extrasPrice: selectedExtras.reduce(
+        (sum, label) => sum + (productExtras.find((extra) => extra.label === label)?.price ?? 0),
+        0,
+      ),
+    });
+    // Zera o formulário do card: a linha já está no carrinho.
+    setQty(1);
+    setNote("");
+    setSelectedExtras([]);
+  };
+
+  return (
+    <article className="flex flex-col rounded-2xl border border-[#e6ebe4] bg-white overflow-hidden transition-shadow hover:shadow-lg">
+      {product.image && (
+        <img src={product.image} alt="" aria-hidden="true" className="h-40 w-full object-cover" />
+      )}
+      <div className="flex flex-1 flex-col p-4">
+        <div className="flex items-start justify-between gap-2">
+          <h4 className="font-bold text-[#1f3b2a] line-clamp-1">{product.name}</h4>
+          <Price
+            price={product.price}
+            compareAtPrice={product.compareAtPrice}
+            className="shrink-0 font-extrabold"
+            style={{ color: accent }}
+          />
+        </div>
+        {product.description && (
+          <p className="mt-1 text-[12px] text-[#849287] line-clamp-2">{product.description}</p>
+        )}
+        {productExtras.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {productExtras.map((extra) => (
+              <label
+                key={extra.label}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium transition ${
+                  selectedExtras.includes(extra.label)
+                    ? `${accent} text-white`
+                    : "border border-[#e3e9df] text-[#647469] hover:bg-[#f3f8f0]"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedExtras.includes(extra.label)}
+                  onChange={() => handleExtraToggle(extra.label)}
+                  className="h-4 w-4 accent-green-600"
+                />
+                <span>
+                  {extra.label} +{money(extra.price)}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="mt-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setQty((q) => Math.max(1, q - 1))}
+              className="h-8 w-8 rounded-lg border border-[#e3e9df] text-[#647469] hover:bg-[#f3f8f0]"
+            >
+              −
+            </button>
+            <span className="w-10 text-center font-bold text-[13px]">{qty}</span>
+            <button
+              onClick={() => setQty((q) => Math.min(99, q + 1))}
+              className="h-8 w-8 rounded-lg border border-[#e3e9df] text-[#647469] hover:bg-[#f3f8f0]"
+            >
+              +
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={handleAdd}
+            className="flex-1 rounded-xl py-3 text-[13px] font-extrabold transition-transform hover:-translate-y-0.5"
+            style={{ background: accent, color: "white" }}
+          >
+            Adicionar
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+// Formulário de endereço e pagamento
+function DeliveryAddressForm({
+  restaurant,
+  zones,
+  settings,
+  accent,
+  cart,
+  extras,
+  onOrderPlaced,
+}: {
+  restaurant: any;
+  zones: any[];
+  settings: any;
+  accent: string;
+  cart: DeliveryCartItem[];
+  extras: CatalogExtra[];
+  onOrderPlaced?: () => void;
+}) {
+  const [mode, setMode] = useState<"delivery" | "takeout">(
+    settings?.takeout_enabled ? "takeout" : "delivery",
+  );
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [zone, setZone] = useState<string>("");
+  const [cep, setCep] = useState("");
+  const [address, setAddress] = useState("");
+  const [number, setNumber] = useState("");
+  const [complement, setComplement] = useState("");
+  const [reference, setReference] = useState("");
+  const [paymentType, setPaymentType] = useState<"online" | "cash">("online");
+  const [changeFor, setChangeFor] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [placedToken, setPlacedToken] = useState<string | null>(null);
+  // A2: cupom de desconto no delivery. `couponApplied` guarda o desconto
+  // confirmado pelo servidor (preview); o total final é recalculado no pedido.
+  const [couponInput, setCouponInput] = useState("");
+  const [couponApplied, setCouponApplied] = useState<{
+    code: string;
+    discountCents: number;
+  } | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [couponChecking, setCouponChecking] = useState(false);
+
+  const selectedZone = zones.find((z) => z.id === zone);
+  const deliveryFee = selectedZone?.fee_cents ?? 0;
+  const minOrder = Math.max(settings?.min_order_cents ?? 0, selectedZone?.min_order_cents ?? 0);
+  const subtotal = deliveryCartTotal(cart);
+  const subtotalCents = Math.round(subtotal * 100);
+  const discountCents = couponApplied?.discountCents ?? 0;
+
+  // Retirada desativada no meio do pedido (config salva depois do load):
+  // volta para entrega em vez de mandar um pedido que o servidor recusa.
+  useEffect(() => {
+    if (!settings) return;
+    if (!settings.takeout_enabled && mode === "takeout") setMode("delivery");
+  }, [settings, mode]);
+
+  // Máscara simples de telefone: (11) 99999-9999
+  const formatPhone = (value: string) => {
+    const digits = value.replace(/\D/g, "").slice(0, 11);
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+    if (digits.length <= 10)
+      return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  };
+
+  // Busca CEP via ViaCEP
+  const fetchCep = async (cepValue: string) => {
+    const clean = cepValue.replace(/\D/g, "");
+    if (clean.length !== 8) return;
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${clean}/json/`);
+      const data = await res.json();
+      if (!data.erro) {
+        setAddress(data.logradouro || "");
+        setComplement(data.bairro || "");
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (cep.length === 9) fetchCep(cep);
+  }, [cep]);
+
+  // A2: o desconto é validado contra o subtotal do momento. Se o carrinho
+  // muda, o cupom aplicado é descartado (o servidor revalida de qualquer
+  // forma ao criar o pedido — isto é só a prévia do cliente).
+  useEffect(() => {
+    setCouponApplied(null);
+    setCouponError(null);
+  }, [subtotalCents]);
+
+  // A2: aplica o cupom usando a prévia anon `delivery_coupon_preview`.
+  // Não grava nada; o desconto real é recalculado no servidor ao finalizar.
+  const applyCoupon = async () => {
+    const code = couponInput.trim();
+    if (!code) return;
+    setCouponError(null);
+    setCouponChecking(true);
+    try {
+      const { previewDeliveryCoupon } = await import("./lib/realdata");
+      const result = await previewDeliveryCoupon({
+        restaurantId: restaurant.id,
+        code,
+        subtotalCents,
+      });
+      if (result.error || !result.discountCents) {
+        setCouponApplied(null);
+        setCouponError(result.error ?? "Cupom inválido para este pedido.");
+        return;
+      }
+      setCouponApplied({ code: code.toUpperCase(), discountCents: result.discountCents });
+    } catch {
+      setCouponError("Não foi possível validar o cupom agora. Tente novamente.");
+    } finally {
+      setCouponChecking(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    // ---- validações do formulário (o servidor valida tudo de novo) ----
+    if (!cart.length) {
+      setError("Adicione itens ao carrinho antes de finalizar.");
+      return;
+    }
+    const name = customerName.trim();
+    if (name.length < 2) {
+      setError("Informe seu nome.");
+      return;
+    }
+    const phoneDigits = customerPhone.replace(/\D/g, "");
+    if (phoneDigits.length < 10) {
+      setError("Informe um telefone com DDD para a loja falar com você.");
+      return;
+    }
+    if (mode === "delivery") {
+      if (!zone) {
+        setError("Escolha a região de entrega.");
+        return;
+      }
+      if (!address.trim() || !number.trim()) {
+        setError("Informe o endereço de entrega.");
+        return;
+      }
+    }
+    if (paymentType === "online" && !/^\S+@\S+\.\S+$/.test(customerEmail.trim())) {
+      setError("Informe um e-mail válido para receber a confirmação do pagamento.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const items: OrderItem[] = cart.map((item) => ({
+        id: item.id,
+        productId: item.productId,
+        name: item.name,
+        price: item.price,
+        quantity: item.quantity,
+        extras: item.extras,
+        note: item.note,
+      }));
+      // O front manda o LABEL do adicional; o id real é resolvido aqui para
+      // que a RPC valide o vínculo com o produto (o preço, não).
+      const extraCatalog = new Map(
+        extras.map((extra) => [
+          extra.label,
+          { label: extra.label, price: extra.price, id: extra.id },
+        ]),
+      );
+
+      const { createDeliveryOrder, startDeliveryCheckout } = await import("./lib/realdata");
+      const result = await createDeliveryOrder({
+        restaurantId: restaurant.id,
+        zoneId: mode === "delivery" ? zone || null : null,
+        customerName: name,
+        customerPhone: phoneDigits,
+        customerEmail: customerEmail.trim(),
+        address:
+          mode === "delivery"
+            ? `${address}, ${number}${complement ? ` - ${complement}` : ""}${reference ? ` (${reference})` : ""}`
+            : null,
+        lat: null,
+        lng: null,
+        items,
+        extraCatalog,
+        paymentType,
+        deliveryType: mode,
+        changeForCents:
+          paymentType === "cash" && changeFor
+            ? Math.round(parseFloat(changeFor.replace(",", ".")) * 100)
+            : undefined,
+        couponCode: couponApplied?.code,
+      });
+
+      if (result.error) {
+        setError(result.error);
+        setSubmitting(false);
+        return;
+      }
+      const trackingToken = result.trackingToken;
+      const orderId = result.orderId;
+      if (!trackingToken || !orderId) {
+        setError("Não foi possível registrar o pedido. Tente novamente.");
+        setSubmitting(false);
+        return;
+      }
+
+      // O pedido já existe no banco: o carrinho cumpriu o papel dele.
+      onOrderPlaced?.();
+
+      if (paymentType === "online") {
+        const checkout = await startDeliveryCheckout({
+          orderId,
+          trackingToken,
+          email: customerEmail.trim(),
+          returnUrl: `${window.location.origin}${deliveryTrackPath(trackingToken)}`,
+        });
+        if (checkout.error || !checkout.initPoint) {
+          setPlacedToken(trackingToken);
+          setError(
+            checkout.error ??
+              "Pagamento online indisponível no momento. Seu pedido foi registrado — fale com a loja.",
+          );
+          setSubmitting(false);
+          return;
+        }
+        window.location.href = checkout.initPoint;
+        return;
+      }
+
+      window.location.href = deliveryTrackPath(trackingToken);
+    } catch {
+      setError("Erro ao processar o pedido. Tente novamente.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6">
+      <div className="rounded-2xl border border-[#e6ebe4] bg-white p-5">
+        <h4 className="mb-4 text-[15px] font-bold text-[#1f3b2a]">Seus dados</h4>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="md:col-span-2">
+            <label className="block text-[12px] font-bold text-[#354e3b]">
+              <span className="flex items-center gap-2">
+                <ChefHat size={14} /> Nome
+              </span>
+              <input
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="Como podemos te chamar?"
+                autoComplete="name"
+                className="input-field mt-2 w-full"
+              />
+            </label>
+          </div>
+          <div>
+            <label className="block text-[12px] font-bold text-[#354e3b]">
+              <span className="flex items-center gap-2">
+                <Phone size={14} /> Telefone
+              </span>
+              <input
+                type="tel"
+                inputMode="numeric"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(formatPhone(e.target.value))}
+                placeholder="(11) 99999-9999"
+                autoComplete="tel"
+                className="input-field mt-2 w-full"
+              />
+            </label>
+          </div>
+          <div>
+            <label className="block text-[12px] font-bold text-[#354e3b]">
+              <span className="flex items-center gap-2">
+                <Mail size={14} /> E-mail
+              </span>
+              <input
+                type="email"
+                value={customerEmail}
+                onChange={(e) => setCustomerEmail(e.target.value)}
+                placeholder="voce@email.com"
+                autoComplete="email"
+                className="input-field mt-2 w-full"
+              />
+            </label>
+          </div>
+        </div>
+        <p className="mt-2 text-[11px] text-[#849287]">
+          O e-mail é usado para a confirmação do pagamento online.
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-[#e6ebe4] bg-white p-5">
+        <h4 className="mb-4 text-[15px] font-bold text-[#1f3b2a]">Tipo de pedido</h4>
+        <div className="flex gap-3">
+          <label
+            className={`flex-1 flex items-center justify-center gap-2 rounded-xl border-2 p-4 transition ${mode === "delivery" ? `${accent} border-${accent} text-white` : "border-[#e3e9df] text-[#647469] hover:border-[#c5d3b8]"}`}
+          >
+            <input
+              type="radio"
+              name="mode"
+              value="delivery"
+              checked={mode === "delivery"}
+              onChange={() => setMode("delivery")}
+              className="sr-only"
+            />
+            <Truck size={20} />
+            <span className="font-bold">Entrega</span>
+          </label>
+          {settings?.takeout_enabled && (
+            <label
+              className={`flex-1 flex items-center justify-center gap-2 rounded-xl border-2 p-4 transition ${mode === "takeout" ? `${accent} border-${accent} text-white` : "border-[#e3e9df] text-[#647469] hover:border-[#c5d3b8]"}`}
+            >
+              <input
+                type="radio"
+                name="mode"
+                value="takeout"
+                checked={mode === "takeout"}
+                onChange={() => setMode("takeout")}
+                className="sr-only"
+              />
+              <Store size={20} />
+              <span className="font-bold">Retirada</span>
+            </label>
+          )}
+        </div>
+      </div>
+
+      {mode === "delivery" && (
+        <div className="rounded-2xl border border-[#e6ebe4] bg-white p-5">
+          <h4 className="mb-4 text-[15px] font-bold text-[#1f3b2a]">Endereço de entrega</h4>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <label className="block text-[12px] font-bold text-[#354e3b]">
+                <span className="flex items-center gap-2">
+                  <MapPin size={14} /> CEP
+                </span>
+                <input
+                  type="text"
+                  value={cep}
+                  onChange={(e) => setCep(e.target.value)}
+                  placeholder="00000-000"
+                  className="input-field mt-2 w-full"
+                  maxLength={9}
+                />
+              </label>
+            </div>
+            <div>
+              <label className="block text-[12px] font-bold text-[#354e3b]">
+                <span className="flex items-center gap-2">
+                  <MapPin size={14} /> Endereço
+                </span>
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Rua, Avenida, etc."
+                  className="input-field mt-2 w-full"
+                />
+              </label>
+            </div>
+            <div>
+              <label className="block text-[12px] font-bold text-[#354e3b]">
+                <span className="flex items-center gap-2">
+                  <Mail size={14} /> Número
+                </span>
+                <input
+                  type="text"
+                  value={number}
+                  onChange={(e) => setNumber(e.target.value)}
+                  placeholder="123"
+                  className="input-field mt-2 w-full"
+                />
+              </label>
+            </div>
+            <div>
+              <label className="block text-[12px] font-bold text-[#354e3b]">
+                <span className="flex items-center gap-2">
+                  <Building2 size={14} /> Complemento
+                </span>
+                <input
+                  type="text"
+                  value={complement}
+                  onChange={(e) => setComplement(e.target.value)}
+                  placeholder="Apto, Bloco, Casa..."
+                  className="input-field mt-2 w-full"
+                />
+              </label>
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-[12px] font-bold text-[#354e3b]">
+                <span className="flex items-center gap-2">
+                  <FileText size={14} /> Referência
+                </span>
+                <input
+                  type="text"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  placeholder="Próximo à padaria, portão azul, etc."
+                  className="input-field mt-2 w-full"
+                />
+              </label>
+            </div>
+          </div>
+          {zones.length > 0 && (
+            <div className="mt-4">
+              <label className="block text-[12px] font-bold text-[#354e3b] mb-2">
+                <span className="flex items-center gap-2">
+                  <MapPin size={14} /> Bairro/Zona
+                </span>
+              </label>
+              <select
+                value={zone}
+                onChange={(e) => setZone(e.target.value)}
+                className="input-field w-full"
+              >
+                <option value="">Selecione a zona</option>
+                {zones.map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.name} — Taxa: {money(z.fee_cents / 100)} | Mínimo:{" "}
+                    {money(z.min_order_cents / 100)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="rounded-2xl border border-[#e6ebe4] bg-white p-5">
+        <h4 className="mb-4 text-[15px] font-bold text-[#1f3b2a]">Pagamento</h4>
+        <div className="flex gap-3">
+          <label
+            className={`flex-1 flex items-center justify-center gap-2 rounded-xl border-2 p-4 transition ${paymentType === "online" ? `${accent} border-${accent} text-white` : "border-[#e3e9df] text-[#647469] hover:border-[#c5d3b8]"}`}
+          >
+            <input
+              type="radio"
+              name="payment"
+              value="online"
+              checked={paymentType === "online"}
+              onChange={() => setPaymentType("online")}
+              className="sr-only"
+            />
+            <CreditCard size={20} />
+            <span className="font-bold">Online (Mercado Pago)</span>
+          </label>
+          <label
+            className={`flex-1 flex items-center justify-center gap-2 rounded-xl border-2 p-4 transition ${paymentType === "cash" ? `${accent} border-${accent} text-white` : "border-[#e3e9df] text-[#647469] hover:border-[#c5d3b8]"}`}
+          >
+            <input
+              type="radio"
+              name="payment"
+              value="cash"
+              checked={paymentType === "cash"}
+              onChange={() => setPaymentType("cash")}
+              className="sr-only"
+            />
+            <Wallet size={20} />
+            <span className="font-bold">Dinheiro na entrega</span>
+          </label>
+        </div>
+        {paymentType === "cash" && (
+          <div className="mt-4">
+            <label className="block text-[12px] font-bold text-[#354e3b] mb-2">
+              <span className="flex items-center gap-2">
+                <RotateCcw size={14} /> Troco para (opcional)
+              </span>
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={changeFor}
+              onChange={(e) => setChangeFor(e.target.value)}
+              placeholder="Ex: 50.00"
+              className="input-field w-full"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* A2: cupom de desconto */}
+      <div className="rounded-2xl border border-[#e6ebe4] bg-white p-5">
+        <label
+          className="mb-2 block text-[12px] font-bold text-[#1f3b2a]"
+          htmlFor="delivery-coupon"
+        >
+          Cupom de desconto
+        </label>
+        {couponApplied ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#cfe6d6] bg-[#eef7f0] px-3 py-2.5">
+            <span className="flex items-center gap-2 text-[13px] font-bold text-[#2d6a4f]">
+              <Tag size={15} /> {couponApplied.code} · −{money(couponApplied.discountCents / 100)}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setCouponApplied(null);
+                setCouponInput("");
+                setCouponError(null);
+              }}
+              className="text-[12px] font-bold text-[#8a4a3a] underline"
+            >
+              remover
+            </button>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <input
+              id="delivery-coupon"
+              type="text"
+              value={couponInput}
+              onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+              placeholder="Ex: BEMVINDO10"
+              className="input-field flex-1"
+              autoCapitalize="characters"
+            />
+            <button
+              type="button"
+              onClick={() => void applyCoupon()}
+              disabled={couponChecking || !couponInput.trim()}
+              className="rounded-xl border border-[#cfe0d3] bg-[#f3f8f0] px-4 text-[13px] font-bold text-[#2d6a4f] transition hover:bg-[#e7f1e2] disabled:opacity-50"
+            >
+              {couponChecking ? "..." : "Aplicar"}
+            </button>
+          </div>
+        )}
+        {couponError && (
+          <p className="mt-2 text-[12px] font-semibold text-[#ba604d]">{couponError}</p>
+        )}
+      </div>
+
+      <div className="rounded-2xl border border-[#e6ebe4] bg-white p-5">
+        <h4 className="mb-4 text-[15px] font-bold text-[#1f3b2a]">Resumo</h4>
+        <div className="space-y-2 text-[13px]">
+          <div className="flex justify-between text-[#7b887e]">
+            <span>Itens ({deliveryCartCount(cart)})</span>
+            <span>{money(subtotal)}</span>
+          </div>
+          {discountCents > 0 && (
+            <div className="flex justify-between font-semibold text-[#3d8b5f]">
+              <span>Desconto {couponApplied ? `(${couponApplied.code})` : ""}</span>
+              <span>− {money(discountCents / 100)}</span>
+            </div>
+          )}
+          <div className="flex justify-between text-[#7b887e]">
+            <span>Taxa de entrega</span>
+            <span>{mode === "delivery" && selectedZone ? money(deliveryFee / 100) : "Grátis"}</span>
+          </div>
+          {minOrder > 0 && subtotal * 100 < minOrder && (
+            <p className="rounded-lg bg-[#fff4e8] px-3 py-2 text-[12px] font-semibold text-[#9a6c11]">
+              Pedido mínimo de {money(minOrder / 100)} para esta região.
+            </p>
+          )}
+          <div className="flex justify-between border-t border-[#e4e9e0] pt-2 text-[15px] font-extrabold text-[#1f3b2a]">
+            <span>Total estimado</span>
+            <span>
+              {money(
+                Math.max(subtotal - discountCents / 100, 0) +
+                  (mode === "delivery" ? deliveryFee / 100 : 0),
+              )}
+            </span>
+          </div>
+        </div>
+        <p className="mt-2 text-[11px] text-[#849287]">
+          O valor final é recalculado pelo restaurante com o cardápio do momento.
+        </p>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-[#f0d6c9] bg-[#fff1ed] px-4 py-3 text-[12px] font-semibold text-[#ba604d]">
+          {error}
+          {placedToken && (
+            <a
+              href={deliveryTrackPath(placedToken)}
+              className="mt-2 block font-bold text-[#8a4a3a] underline"
+            >
+              Acompanhar meu pedido
+            </a>
+          )}
+        </div>
+      )}
+
+      <button
+        type="submit"
+        disabled={submitting}
+        className="w-full rounded-xl py-4 text-[14px] font-extrabold transition-transform hover:-translate-y-0.5 disabled:opacity-60"
+        style={{ background: accent, color: "white" }}
+      >
+        {submitting ? "Finalizando..." : `Finalizar pedido`}
+      </button>
+    </form>
+  );
+}
+
+// ============================================================
+// Fase 3: DeliveryTrackPage — Acompanhamento do pedido
+// ============================================================
+function DeliveryTrackPage({ token, go }: { token: string; go: Props["go"] }) {
+  const [order, setOrder] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchOrder = async () => {
+      setLoading(true);
+      try {
+        const result = await import("./lib/realdata").then(({ trackDeliveryOrder }) =>
+          trackDeliveryOrder(token),
+        );
+        if (result.error) {
+          setError(result.error);
+          setOrder(null);
+        } else {
+          setOrder(result);
+        }
+      } catch {
+        setError("Erro ao buscar o pedido.");
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchOrder();
+    const interval = setInterval(fetchOrder, 15000); // Poll a cada 15s
+    return () => clearInterval(interval);
+  }, [token]);
+
+  const statusOrder = [
+    { key: "received", label: "Recebido", icon: Package },
+    { key: "confirmed", label: "Confirmado", icon: CheckCircle },
+    { key: "preparing", label: "Preparando", icon: ChefHat },
+    { key: "ready", label: "Pronto", icon: CheckCircle2 },
+    { key: "dispatched", label: "Saiu para entrega", icon: Truck },
+    { key: "delivered", label: "Entregue", icon: CheckCircle2 },
+    { key: "cancelled", label: "Cancelado", icon: XCircle },
+  ] as const;
+
+  const currentIndex = order ? statusOrder.findIndex((s) => s.key === order.status) : -1;
+
+  if (loading)
+    return (
+      <div className="mx-auto flex min-h-[60vh] flex-col items-center justify-center px-5 text-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-4 border-[#e3e9df] border-t-[accent]" />
+        <p className="mt-4 text-[13px] text-[#8a968b]">Carregando seu pedido...</p>
+      </div>
+    );
+
+  if (error || !order)
+    return (
+      <div className="mx-auto flex min-h-[60vh] flex-col items-center justify-center px-5 text-center">
+        <XCircle className="text-[72px] text-[#c8dabb]" />
+        <h1 className="mt-2 text-[29px] font-bold text-[#24442f]">Pedido não encontrado</h1>
+        <p className="mt-3 text-[13px] leading-6 text-[#849287]">
+          {error || "Este link de acompanhamento é inválido ou expirou."}
+        </p>
+        <button onClick={() => go("/")} className="btn-primary mt-7">
+          Voltar ao início <ArrowRight size={16} />
+        </button>
+      </div>
+    );
+
+  return (
+    <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+      <header className="sticky top-0 z-40 border-b border-[#e9eee7] bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex h-[76px] items-center justify-between gap-4 px-5 md:px-8">
+          <button onClick={() => go("/")} className="flex items-center gap-2">
+            <ArrowRight size={20} />
+            <span className="text-[20px] font-extrabold tracking-[-0.05em] text-[#1e4433]">
+              QR Mesa <span className="text-[#8dbf4c]">Cardápio</span>
+            </span>
+          </button>
+        </div>
+      </header>
+      <main className="mx-auto px-5 py-8 md:px-8">
+        <div className="mx-auto max-w-[520px]">
+          <div className="mb-6 text-center">
+            <span className="eyebrow" style={{ color: "#1e4433" }}>
+              ACOMPANHAMENTO
+            </span>
+            <h1 className="mt-2 text-[30px] font-extrabold tracking-tight text-[#1e3d2c]">
+              Pedido{" "}
+              <span className="font-mono text-[#1e4433]">#{order.order_id?.slice(0, 8)}</span>
+            </h1>
+            <p className="mt-2 text-[13px] text-[#7f8f82]">
+              {order.customer_name} • {order.customer_phone}
+            </p>
+            {order.prep_time_min > 0 &&
+              order.status !== "delivered" &&
+              order.status !== "cancelled" && (
+                <p className="mx-auto mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#eef4ea] px-3.5 py-1.5 text-[12px] font-bold text-[#2d6a4f]">
+                  <Clock3 size={14} /> Tempo estimado: ~{order.prep_time_min} min
+                </p>
+              )}
+          </div>
+
+          {/* Timeline */}
+          <div className="relative mb-8">
+            <div className="absolute left-[18px] top-0 bottom-0 w-0.5 bg-[#e3e9df]" />
+            {statusOrder.map((step, idx) => {
+              const isCompleted = idx <= currentIndex;
+              const isCurrent = idx === currentIndex;
+              return (
+                <div key={step.key} className="relative flex items-start gap-4">
+                  <div
+                    className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 transition ${isCompleted ? `bg-[#1e4433] border-[#1e4433] text-white` : "bg-white border-[#e3e9df] text-[#c5d3b8]"} ${isCurrent ? "animate-pulse ring-4 ring-[#1e4433]/20" : ""}`}
+                    style={{ zIndex: 1 }}
+                  >
+                    <step.icon size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p
+                      className={`font-bold ${isCompleted ? "text-[#1e3d2c]" : "text-[#8a968b]"} ${isCurrent ? "text-[15px]" : "text-[13px]"}`}
+                    >
+                      {step.label}
+                    </p>
+                    {order[
+                      step.key === "confirmed"
+                        ? "confirmed_at"
+                        : step.key === "preparing"
+                          ? "ready_at"
+                          : step.key === "dispatched"
+                            ? "dispatched_at"
+                            : step.key === "delivered"
+                              ? "delivered_at"
+                              : step.key === "cancelled"
+                                ? "cancelled_at"
+                                : "created_at"
+                    ] && (
+                      <p className="text-[11px] text-[#8a968b]">
+                        {new Date(
+                          order[
+                            step.key === "confirmed"
+                              ? "confirmed_at"
+                              : step.key === "preparing"
+                                ? "ready_at"
+                                : step.key === "dispatched"
+                                  ? "dispatched_at"
+                                  : step.key === "delivered"
+                                    ? "delivered_at"
+                                    : step.key === "cancelled"
+                                      ? "cancelled_at"
+                                      : "created_at"
+                          ],
+                        ).toLocaleString("pt-BR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          day: "2-digit",
+                          month: "2-digit",
+                        })}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Detalhes do pedido */}
+          <div className="rounded-2xl border border-[#e6ebe4] bg-white p-5">
+            <h3 className="mb-4 text-[15px] font-bold text-[#1f3b2a]">Detalhes</h3>
+            <dl className="divide-y divide-[#edf0eb]">
+              <div className="flex items-baseline justify-between gap-4 py-3">
+                <dt className="text-[12px] font-semibold text-[#8a958c]">Tipo</dt>
+                <dd className="text-[15px] font-extrabold text-[#26432f] capitalize">
+                  {order.payment_type}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 py-3">
+                <dt className="text-[12px] font-semibold text-[#8a958c]">Pagamento</dt>
+                <dd className="text-[15px] font-extrabold text-[#26432f] capitalize">
+                  {order.payment_status}
+                </dd>
+              </div>
+              {order.zone_name && (
+                <div className="flex items-baseline justify-between gap-4 py-3">
+                  <dt className="text-[12px] font-semibold text-[#8a958c]">Zona</dt>
+                  <dd className="text-[15px] font-extrabold text-[#26432f]">{order.zone_name}</dd>
+                </div>
+              )}
+              {order.address && (
+                <div className="flex items-baseline justify-between gap-4 py-3">
+                  <dt className="text-[12px] font-semibold text-[#8a958c]">Endereço</dt>
+                  <dd className="text-[15px] font-extrabold text-[#26432f]">{order.address}</dd>
+                </div>
+              )}
+              {order.discount_cents > 0 && (
+                <div className="flex items-baseline justify-between gap-4 py-3">
+                  <dt className="text-[12px] font-semibold text-[#8a958c]">
+                    Desconto{order.coupon_code ? ` (${order.coupon_code})` : ""}
+                  </dt>
+                  <dd className="text-[15px] font-extrabold text-[#3d8b5f]">
+                    − {money(order.discount_cents / 100)}
+                  </dd>
+                </div>
+              )}
+              <div className="flex items-baseline justify-between gap-4 py-3">
+                <dt className="text-[12px] font-semibold text-[#8a958c]">Total</dt>
+                <dd className="text-[15px] font-extrabold" style={{ color: "#1e4433" }}>
+                  {money((order.total_cents ?? 0) / 100)}
+                </dd>
+              </div>
+              {order.prep_time_min > 0 && order.status !== "delivered" && (
+                <div className="flex items-baseline justify-between gap-4 py-3">
+                  <dt className="text-[12px] font-semibold text-[#8a958c]">Tempo estimado</dt>
+                  <dd className="text-[15px] font-extrabold text-[#26432f]">
+                    ~{order.prep_time_min} min
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </div>
+
+          {order.status !== "delivered" && order.status !== "cancelled" && (
+            <div className="mt-6 text-center">
+              <p className="text-[13px] text-[#8a968b]">
+                Atualizamos esta página automaticamente a cada 15 segundos.
+              </p>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
 // Estado do banner de retorno do checkout: nulo = sem sessão (ou o
 // parâmetro não é um retorno de verdade) → copy estática de sempre;
 // "verificando" = chamada em voo; "pronto" = outcome do plans-verify.
@@ -1489,6 +2920,12 @@ export default function PublicSite({ path, go, products, authApi, purchase }: Pr
   const menuRoute = parsePublicRoute(path);
   const realMenuSlug =
     menuRoute && menuRoute.mode === "menu" && menuRoute.slug !== DEMO_SLUG ? menuRoute.slug : null;
+  const deliverySlug =
+    menuRoute && menuRoute.mode === "delivery" && menuRoute.slug !== DEMO_SLUG
+      ? menuRoute.slug
+      : null;
+  const deliveryTrackToken =
+    menuRoute && menuRoute.mode === "deliveryTrack" ? menuRoute.slug : null;
   // Fase 4: retorno do checkout do Mercado Pago (back_url de plans-checkout).
   // O auto_return só dispara depois do pagamento aprovado; sem esse parâmetro
   // a landing fica exatamente como sempre esteve.
@@ -1536,6 +2973,22 @@ export default function PublicSite({ path, go, products, authApi, purchase }: Pr
     return (
       <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
         <RestaurantPage slug={realMenuSlug} go={go} />
+      </div>
+    );
+
+  // Fase 3: Delivery próprio
+  if (deliverySlug)
+    return (
+      <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+        <DeliveryPage slug={deliverySlug} go={go} />
+      </div>
+    );
+
+  // Fase 3: Tracking de delivery (token no slug)
+  if (deliveryTrackToken)
+    return (
+      <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+        <DeliveryTrackPage token={deliveryTrackToken} go={go} />
       </div>
     );
 

@@ -2,52 +2,14 @@ import { domToPng } from "modern-screenshot";
 import { jsPDF } from "jspdf";
 import QRCodeStyling from "qr-code-styling";
 import type { QrDisplayFormat, QrPrintSheet, QrStyle } from "../data";
-import { canvasGradient, getQrRatio, getQrVisual } from "./qrTheme";
+import { qrFontStack } from "../data";
+import { canvasGradient, DISPLAY_FORMAT_DIMENSIONS, getQrMm, getQrVisual } from "./qrTheme";
+import { frameTextColors, paintFrameCanvas } from "./qrFrames";
+import { createZip, type ZipEntry } from "./zip";
 
-export const DISPLAY_FORMAT_DIMENSIONS: Record<
-  QrDisplayFormat,
-  {
-    widthMm: number;
-    heightMm: number;
-    label: string;
-    ratio: string;
-    widthPx300: number;
-    heightPx300: number;
-  }
-> = {
-  tstand: {
-    widthMm: 100,
-    heightMm: 150,
-    label: "Display T-Stand / Acrílico (10 × 15 cm - A6)",
-    ratio: "10/15",
-    widthPx300: 1181,
-    heightPx300: 1772,
-  },
-  quadrado: {
-    widthMm: 100,
-    heightMm: 100,
-    label: "Adesivo / Mini Display (10 × 10 cm)",
-    ratio: "1/1",
-    widthPx300: 1181,
-    heightPx300: 1181,
-  },
-  compacto: {
-    widthMm: 80,
-    heightMm: 120,
-    label: "Mini Display L Compacto (8 × 12 cm)",
-    ratio: "8/12",
-    widthPx300: 945,
-    heightPx300: 1417,
-  },
-  a5: {
-    widthMm: 148,
-    heightMm: 210,
-    label: "Folha Completa / Cardápio (15 × 21 cm - A5)",
-    ratio: "148/210",
-    widthPx300: 1748,
-    heightPx300: 2480,
-  },
-};
+// As dimensões físicas dos suportes moram em `lib/qrTheme.ts` (fonte única,
+// junto da regra do QR). Reexportado aqui para não quebrar os imports.
+export { DISPLAY_FORMAT_DIMENSIONS };
 
 /** Folhas disponíveis para a impressão do salão. */
 export const PRINT_SHEETS: Record<
@@ -234,6 +196,7 @@ function formatLink(url: string): string {
     .replace(/^https?:\/\//i, "")
     .replace(/^localhost:\d+/i, "qrmesacardapio.com.br")
     .replace(/^\d+\.\d+\.\d+\.\d+(:\d+)?/i, "qrmesacardapio.com.br")
+    .replace(/\?.*$/, "") // remove query string (ex.: ?chave=...)
     .replace(/\/$/, "");
 }
 
@@ -323,7 +286,7 @@ function buildTextLayout(
   const padBottom = 16 + (hasDecor ? (isOrnate ? 12 : 8) : 0);
   const headerPadTop = hasDecor ? 14 : 24;
   const maxW = (refW - padX * 2) * 0.94;
-  const stack = '"DM Sans", "Segoe UI", sans-serif';
+  const stack = qrFontStack(data.style.font);
   const isSquare = data.displayFormat === "quadrado";
   const footerSub = data.wifiInfo || formatLink(data.url || "");
   const instruction = data.instruction || "Aponte a câmera do celular para pedir";
@@ -337,10 +300,12 @@ function buildTextLayout(
   ctx.font = `500 ${isSquare ? 8 : 8.5}px ${stack}`;
   const linkLines = footerSub ? fitLines(ctx, footerSub, maxW, 2) : [];
   ctx.font = "600 10px " + stack;
-  const instrLines = fitLines(ctx, instruction, maxW, 1);
+  // A instrução pode ocupar 2 linhas — cortar a frase no meio ("...") fica
+  // feio no cartão impresso. O rodapé se ajusta ao número de linhas.
+  const instrLines = fitLines(ctx, instruction, maxW, 2);
   const linkLineH = isSquare ? 11 : 11.5;
   const linkBlockH = linkLines.length ? linkLines.length * linkLineH + 4 : 0;
-  const instrH = 13;
+  const instrH = instrLines.length * 13;
 
   if (isSquare) {
     const headerH = 30;
@@ -439,240 +404,17 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
   const fg = data.style.fg || "#1e4433";
   const bg = data.style.bg || "#ffffff";
 
-  // 1. FUNDO BASE
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, W, H);
-
-  // 2. MOLDURAS TEMÁTICAS DESENHADAS EM VETOR DE ALTA RESOLUÇÃO
-  if (frame === "solido") {
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, fg);
-    grad.addColorStop(1, "#0d1f16");
-    ctx.fillStyle = grad;
-    roundRect(ctx, 0, 0, W, H, 36);
-    ctx.fill();
-
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
-    ctx.lineWidth = 4;
-    roundRect(ctx, 30, 30, W - 60, H - 60, 24);
-    ctx.stroke();
-  } else if (frame === "floral") {
-    // Fundo linho francês
-    ctx.fillStyle = "#fbf7f0";
-    roundRect(ctx, 0, 0, W, H, 36);
-    ctx.fill();
-
-    // Filetes clássicos
-    ctx.strokeStyle = fg;
-    ctx.lineWidth = 4;
-    ctx.globalAlpha = 0.55;
-    roundRect(ctx, 36, 36, W - 72, H - 72, 24);
-    ctx.stroke();
-
-    ctx.lineWidth = 2;
-    ctx.globalAlpha = 0.35;
-    roundRect(ctx, 52, 52, W - 104, H - 104, 18);
-    ctx.stroke();
-    ctx.globalAlpha = 1.0;
-
-    // Arabescos botânicos decorativos nos 4 cantos
-    const drawFlowerCorner = (cx: number, cy: number, flipX: number, flipY: number) => {
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(flipX, flipY);
-      ctx.strokeStyle = fg;
-      ctx.fillStyle = fg;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(40, 40, 16, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(40, 40, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(10, 40);
-      ctx.lineTo(70, 40);
-      ctx.moveTo(40, 10);
-      ctx.lineTo(40, 70);
-      ctx.stroke();
-      ctx.restore();
-    };
-    drawFlowerCorner(60, 60, 1, 1);
-    drawFlowerCorner(W - 60, 60, -1, 1);
-    drawFlowerCorner(60, H - 60, 1, -1);
-    drawFlowerCorner(W - 60, H - 60, -1, -1);
-  } else if (frame === "neon") {
-    // Fundo Cyber Neon
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, "#050711");
-    grad.addColorStop(1, "#020307");
-    ctx.fillStyle = grad;
-    roundRect(ctx, 0, 0, W, H, 36);
-    ctx.fill();
-
-    // Borda ciano com brilho
-    ctx.strokeStyle = "#00f0ff";
-    ctx.lineWidth = 6;
-    ctx.shadowColor = "#00f0ff";
-    ctx.shadowBlur = 18;
-    roundRect(ctx, 36, 36, W - 72, H - 72, 24);
-    ctx.stroke();
-
-    // Borda interna magenta
-    ctx.shadowColor = "#ff007f";
-    ctx.shadowBlur = 14;
-    ctx.strokeStyle = "#ff007f";
-    ctx.lineWidth = 3;
-    roundRect(ctx, 54, 54, W - 108, H - 108, 18);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    // Cantoneiras HUD cibernéticas
-    ctx.strokeStyle = "#00f0ff";
-    ctx.lineWidth = 8;
-    const hudSize = 50;
-    // Top-Left
-    ctx.beginPath();
-    ctx.moveTo(36, 36 + hudSize);
-    ctx.lineTo(36, 36);
-    ctx.lineTo(36 + hudSize, 36);
-    ctx.stroke();
-    // Top-Right
-    ctx.beginPath();
-    ctx.moveTo(W - 36 - hudSize, 36);
-    ctx.lineTo(W - 36, 36);
-    ctx.lineTo(W - 36, 36 + hudSize);
-    ctx.stroke();
-    // Bottom-Left
-    ctx.beginPath();
-    ctx.moveTo(36, H - 36 - hudSize);
-    ctx.lineTo(36, H - 36);
-    ctx.lineTo(36 + hudSize, H - 36);
-    ctx.stroke();
-    // Bottom-Right
-    ctx.beginPath();
-    ctx.moveTo(W - 36 - hudSize, H - 36);
-    ctx.lineTo(W - 36, H - 36);
-    ctx.lineTo(W - 36, H - 36 - hudSize);
-    ctx.stroke();
-  } else if (frame === "vintage") {
-    // Fundo pergaminho retrô
-    ctx.fillStyle = "#f4ece0";
-    roundRect(ctx, 0, 0, W, H, 36);
-    ctx.fill();
-
-    // Borda dupla com cantoneiras de pub
-    ctx.strokeStyle = "#7a4e22";
-    ctx.lineWidth = 6;
-    roundRect(ctx, 36, 36, W - 72, H - 72, 20);
-    ctx.stroke();
-
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([12, 8]);
-    roundRect(ctx, 52, 52, W - 104, H - 104, 14);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Cantoneiras triangulares
-    ctx.fillStyle = "#7a4e22";
-    const drawCornerTriangle = (x: number, y: number, dx: number, dy: number) => {
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + dx * 28, y);
-      ctx.lineTo(x, y + dy * 28);
-      ctx.closePath();
-      ctx.fill();
-    };
-    drawCornerTriangle(62, 62, 1, 1);
-    drawCornerTriangle(W - 62, 62, -1, 1);
-    drawCornerTriangle(62, H - 62, 1, -1);
-    drawCornerTriangle(W - 62, H - 62, -1, -1);
-  } else if (frame === "madeira") {
-    // Madeira rústica steakhouse
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, "#422915");
-    grad.addColorStop(1, "#281708");
-    ctx.fillStyle = grad;
-    roundRect(ctx, 0, 0, W, H, 36);
-    ctx.fill();
-
-    ctx.strokeStyle = "#a27844";
-    ctx.lineWidth = 4;
-    ctx.globalAlpha = 0.6;
-    roundRect(ctx, 36, 36, W - 72, H - 72, 24);
-    ctx.stroke();
-    ctx.globalAlpha = 1.0;
-  } else if (frame === "tropical") {
-    // Tropical sunset / esmeralda
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, "#0e3722");
-    grad.addColorStop(1, "#061c11");
-    ctx.fillStyle = grad;
-    roundRect(ctx, 0, 0, W, H, 36);
-    ctx.fill();
-
-    ctx.strokeStyle = "#10b981";
-    ctx.lineWidth = 4;
-    ctx.globalAlpha = 0.5;
-    roundRect(ctx, 36, 36, W - 72, H - 72, 24);
-    ctx.stroke();
-    ctx.globalAlpha = 1.0;
-  } else if (frame === "dourado") {
-    // Ouro elegance para alta gastronomia
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, "#1a1b20");
-    grad.addColorStop(1, "#0d0e12");
-    ctx.fillStyle = grad;
-    roundRect(ctx, 0, 0, W, H, 36);
-    ctx.fill();
-
-    ctx.strokeStyle = "#d4af37";
-    ctx.lineWidth = 5;
-    roundRect(ctx, 36, 36, W - 72, H - 72, 24);
-    ctx.stroke();
-
-    ctx.strokeStyle = "#f3e5ab";
-    ctx.lineWidth = 2;
-    ctx.globalAlpha = 0.6;
-    roundRect(ctx, 50, 50, W - 100, H - 100, 18);
-    ctx.stroke();
-    ctx.globalAlpha = 1.0;
-  } else {
-    // Minimalista / Nenhuma
-    ctx.fillStyle = "#ffffff";
-    roundRect(ctx, 0, 0, W, H, 36);
-    ctx.fill();
-
-    ctx.strokeStyle = "#e0e5dd";
-    ctx.lineWidth = 4;
-    roundRect(ctx, 30, 30, W - 60, H - 60, 24);
-    ctx.stroke();
-  }
+  // 1. FUNDO + MOLDURA
+  // Fonte única: lib/qrFrames.ts desenha as 20 molduras no canvas com a
+  // mesma arte da prévia (DOM) — o que o dono vê é o que sai impresso.
+  paintFrameCanvas(ctx, frame, fg, W, H);
 
   // DEFINIÇÃO DAS CORES DE TEXTO CONFORME A MOLDURA
-  const isDarkFrame =
-    frame === "neon" ||
-    frame === "solido" ||
-    frame === "madeira" ||
-    frame === "tropical" ||
-    frame === "dourado";
+  // (mesma fonte de verdade da prévia — lib/qrFrames.ts)
   const isNeon = frame === "neon";
-  const isVintage = frame === "vintage";
-
-  const textColorPrimary = isNeon
-    ? "#00f0ff"
-    : isDarkFrame
-      ? "#ffffff"
-      : isVintage
-        ? "#5c3814"
-        : fg;
-  const textColorSecondary = isNeon
-    ? "#ff007f"
-    : isDarkFrame
-      ? "rgba(255,255,255,0.85)"
-      : isVintage
-        ? "#7a4e22"
-        : "#445544";
+  const colors = frameTextColors(frame, fg);
+  const textColorPrimary = colors.primary;
+  const textColorSecondary = colors.secondary;
 
   // 3. GERAÇÃO DO QR CODE EM ALTA RESOLUÇÃO NATIVA (mesmo tema da prévia)
   const visual = getQrVisual(data.style);
@@ -682,7 +424,20 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
   const refK = W / 300;
   const L = buildTextLayout(ctx, data, frame, W / pxScale, H / pxScale);
   const bandCenter = (L.headerBottom + L.footerTop) / 2;
-  const qrPixelSize = Math.max(72, Math.round(W * getQrRatio(data.displayFormat || "tstand")));
+  // Tamanho do QR: medida FÍSICA (mm) do suporte × ajuste do dono (80%–130%).
+  // O mesmo cálculo roda na prévia (DOM) — o PDF sai do mesmo tamanho que a
+  // tela, e o QR ocupa a faixa central sem sobra e sem estourar o cartão.
+  const scaleFactor = (data.style.qrScale ?? 100) / 100;
+  const bandPx = Math.max(80, (L.footerTop - L.headerBottom) * pxScale);
+  let qrPixelSize = Math.max(
+    72,
+    Math.round((getQrMm(data.displayFormat || "tstand") / dims.widthMm) * W * scaleFactor),
+  );
+  // Segurança: se o texto ocupa mais espaço do que o previsto, o QR encolhe
+  // para NUNCA invadir o cabeçalho/rodapé (nada de cortar frase).
+  // O deslocamento vertical também consome espaço da faixa central.
+  const offsetBandPx = Math.abs((data.style.qrOffsetY ?? 0) / 100) * bandPx;
+  qrPixelSize = Math.min(qrPixelSize, Math.max(72, Math.round(bandPx - offsetBandPx)));
   const qrStyling = new QRCodeStyling({
     width: qrPixelSize,
     height: qrPixelSize,
@@ -706,7 +461,7 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
       gradient: visual.gradient,
     },
     backgroundOptions: {
-      color: bg,
+      color: visual.transparentBg ? "transparent" : bg,
     },
   });
 
@@ -724,51 +479,17 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
       qrImg.src = qrUrl;
     });
 
-    // Posição do QR: centralizada na faixa entre cabeçalho e rodapé
+    // Posição do QR: centralizada na faixa entre cabeçalho e rodapé,
+    // com o deslocamento vertical escolhido pelo dono (% da faixa).
+    const offsetFactor = (data.style.qrOffsetY ?? 0) / 100;
+    const bandHeight = Math.max(1, L.footerTop - L.headerBottom);
     const qrX = Math.round((W - qrPixelSize) / 2);
-    const qrY = Math.round(bandCenter * pxScale - qrPixelSize / 2);
+    const qrY = Math.round(
+      bandCenter * pxScale - qrPixelSize / 2 + bandHeight * offsetFactor * pxScale,
+    );
 
-    // Painel do QR com Quiet Zone e tema visual (aro, brilho e cantos)
-    const pad = (visual.panelPadding + visual.quietBoost) * refK;
-    const ringW = visual.panelRing ? 3 * refK : 0;
-    const radius = Math.max(8, visual.panelRadius * refK);
-    const panelX = qrX - pad;
-    const panelY = qrY - pad;
-    const panelSize = qrPixelSize + pad * 2;
-
-    ctx.save();
-    if (isNeon) {
-      ctx.shadowColor = "#00f0ff";
-      ctx.shadowBlur = 34;
-    } else {
-      ctx.shadowColor = "rgba(0, 0, 0, 0.12)";
-      ctx.shadowBlur = 26;
-      ctx.shadowOffsetY = 8 * pxScale;
-    }
-
-    if (visual.panelRingGradient) {
-      ctx.fillStyle = canvasGradient(ctx, panelX, panelY, panelSize, visual.panelRingGradient);
-      roundRect(ctx, panelX, panelY, panelSize, panelSize, radius + ringW);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 0;
-      ctx.fillStyle = bg;
-      roundRect(
-        ctx,
-        panelX + ringW,
-        panelY + ringW,
-        panelSize - ringW * 2,
-        panelSize - ringW * 2,
-        radius,
-      );
-      ctx.fill();
-    } else {
-      ctx.fillStyle = bg;
-      roundRect(ctx, panelX, panelY, panelSize, panelSize, radius);
-      ctx.fill();
-    }
-    ctx.restore();
-
+    // O QR fica SOZINHO na faixa central: SEM "área" branca/redonda ao redor.
+    // O próprio QR Code já tem o quiet zone (4 módulos) que garante a leitura.
     ctx.drawImage(qrImg, qrX, qrY, qrPixelSize, qrPixelSize);
     URL.revokeObjectURL(qrUrl);
   }
@@ -800,16 +521,10 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
   {
     const b = L.badge;
     ctx.font = `900 ${b.font * pxScale}px ${L.stack}`;
-    ctx.fillStyle = isNeon
-      ? "#00f0ff"
-      : isDarkFrame
-        ? "rgba(255,255,255,0.22)"
-        : isVintage
-          ? "#7a4e22"
-          : fg;
+    ctx.fillStyle = colors.badgeBg;
     roundRect(ctx, b.x * pxScale, b.y * pxScale, b.w * pxScale, b.h * pxScale, (b.h / 2) * pxScale);
     ctx.fill();
-    ctx.fillStyle = isNeon ? "#050711" : "#ffffff";
+    ctx.fillStyle = colors.badgeText;
     ctx.fillText(b.text, (b.x + b.w / 2) * pxScale, (b.y + b.h / 2) * pxScale);
   }
 
@@ -835,17 +550,20 @@ async function getCardDataUrl(
   node: HTMLElement | null,
   exportData?: QrCardExportData,
 ): Promise<string> {
-  // Se o nó DOM estiver disponível, captura em 300 DPI reais do formato físico
+  // Para exportação física (PNG 300 DPI / PDF gráfica), SEMPRE usa o
+  // renderizador nativo Canvas 2D — ele desenha nas dimensões milimétricas
+  // exatas do formato (A6, A5, 10×10, 8×12) sem depender do DOM escalado
+  // da prévia (que usa fator k para caber na tela).
+  if (exportData) {
+    const canvas = await renderCardTo300DpiCanvas(exportData);
+    return canvas.toDataURL("image/png");
+  }
+
+  // Fallback só para uso sem exportData (ex.: impressão via @page)
   if (node) {
     try {
-      const rect = node.getBoundingClientRect();
-      const targetW = exportData
-        ? (DISPLAY_FORMAT_DIMENSIONS[exportData.displayFormat] || DISPLAY_FORMAT_DIMENSIONS.tstand)
-            .widthPx300
-        : 0;
-      const scale = targetW > 0 && rect.width > 0 ? targetW / rect.width : 3;
       const dataUrl = await domToPng(node, {
-        scale,
+        scale: 3,
         backgroundColor: "#ffffff",
         features: { copyScrollbar: false },
         filter: (el) => {
@@ -859,14 +577,8 @@ async function getCardDataUrl(
         return dataUrl;
       }
     } catch (domErr) {
-      console.warn("domToPng falhou, acionando renderizador nativo 300 DPI...", domErr);
+      console.warn("domToPng falhou:", domErr);
     }
-  }
-
-  // Fallback garantido: Renderizador Canvas 2D nativo
-  if (exportData) {
-    const canvas = await renderCardTo300DpiCanvas(exportData);
-    return canvas.toDataURL("image/png");
   }
 
   throw new Error("Não foi possível gerar a imagem de exportação.");
@@ -892,13 +604,256 @@ export async function exportCardPdf(
   const dims = DISPLAY_FORMAT_DIMENSIONS[displayFormat] || DISPLAY_FORMAT_DIMENSIONS.tstand;
   const dataUrl = await getCardDataUrl(node, exportData);
 
+  // Cria PDF com tamanho de página EXATO do formato escolhido
   const pdf = new jsPDF({
     unit: "mm",
     format: [dims.widthMm, dims.heightMm],
     orientation: dims.heightMm >= dims.widthMm ? "portrait" : "landscape",
   });
 
+  // IMPORTANTE: addImage com as mesmas dimensões da página evita estiramento
   pdf.addImage(dataUrl, "PNG", 0, 0, dims.widthMm, dims.heightMm, undefined, "FAST");
   const blob = pdf.output("blob");
   triggerDownloadBlob(blob, filename);
+}
+
+// EXPORTAÇÃO EM LOTE: todos os cards em UM PDF (múltiplos por página)
+// Usa o layout de impressão (computePrintLayout) para posicionar os cards
+// nas folhas A4/A5 respeitando margens e gaps.
+export async function exportAllCardsPdf(
+  cards: Array<{
+    exportData: QrCardExportData;
+    filename: string; // ex: "mesa-01"
+  }>,
+  filename: string,
+  sheet: QrPrintSheet = "a4",
+): Promise<void> {
+  if (!cards.length) return;
+
+  // Todos os cards devem ter o mesmo displayFormat (o do Manager)
+  const displayFormat = cards[0].exportData.displayFormat;
+  const dims = DISPLAY_FORMAT_DIMENSIONS[displayFormat] || DISPLAY_FORMAT_DIMENSIONS.tstand;
+  const layout = computePrintLayout(displayFormat, sheet);
+  const sheetDims = PRINT_SHEETS[sheet] || PRINT_SHEETS.a4;
+
+  const pdf = new jsPDF({
+    unit: "mm",
+    format: [sheetDims.widthMm, sheetDims.heightMm],
+    orientation: sheetDims.heightMm >= sheetDims.widthMm ? "portrait" : "landscape",
+  });
+
+  const margin = PRINT_MARGIN_MM;
+  const gap = PRINT_GAP_MM;
+
+  for (let i = 0; i < cards.length; i++) {
+    const { exportData, filename: cardName } = cards[i];
+    const dataUrl = await getCardDataUrl(null, exportData);
+
+    const pageIndex = Math.floor(i / layout.perSheet);
+    const indexInPage = i % layout.perSheet;
+    const col = indexInPage % layout.cols;
+    const row = Math.floor(indexInPage / layout.cols);
+
+    // Nova página se necessário
+    if (pageIndex > 0 && indexInPage === 0) {
+      pdf.addPage();
+    }
+
+    const x = margin + col * (dims.widthMm + gap);
+    const y = margin + row * (dims.heightMm + gap);
+
+    pdf.addImage(dataUrl, "PNG", x, y, dims.widthMm, dims.heightMm, undefined, "FAST");
+
+    // Opcional: nome do arquivo como caption pequeno
+    pdf.setFontSize(5);
+    pdf.setTextColor(150);
+    pdf.text(cardName, x, y + dims.heightMm + 2);
+  }
+
+  const blob = pdf.output("blob");
+  triggerDownloadBlob(blob, filename);
+}
+
+// ---------------------------------------------------------------------------
+// EXPORTAÇÕES VETORIAIS / TRANSPARENTES / PACOTE COMPLETO
+// ---------------------------------------------------------------------------
+
+function canvasToBlob(canvas: HTMLCanvasElement, type = "image/png"): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    if (typeof canvas.toBlob !== "function") {
+      reject(new Error("Este navegador não suporta exportar canvas."));
+      return;
+    }
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("Falha ao gerar a imagem."));
+    }, type);
+  });
+}
+
+/** QR Code isolado em SVG vetorial (ideal para gráfica / design). */
+export async function exportQrSvg(
+  data: QrCardExportData,
+  filename: string,
+  transparent = false,
+): Promise<void> {
+  const visual = getQrVisual(data.style);
+  const fg = data.style.fg || "#1e4433";
+  const bg = data.style.bg || "#ffffff";
+  const qr = new QRCodeStyling({
+    width: 1200,
+    height: 1200,
+    type: "svg",
+    data: data.value || "https://qr.mesa.cardapio",
+    margin: 4,
+    qrOptions: { errorCorrectionLevel: "H" },
+    dotsOptions: {
+      type: visual.dotsType,
+      color: fg,
+      gradient: visual.gradient,
+    },
+    cornersSquareOptions: {
+      type: visual.cornerSquare,
+      color: fg,
+      gradient: visual.gradient,
+    },
+    cornersDotOptions: {
+      type: visual.cornerDot,
+      color: fg,
+      gradient: visual.gradient,
+    },
+    backgroundOptions: {
+      color: transparent ? "transparent" : bg,
+    },
+    // No SVG a logo precisa ser embutida (data URL) — URL remota não carrega.
+    image:
+      data.style.logo && data.logoSrc && data.logoSrc.startsWith("data:")
+        ? data.logoSrc
+        : undefined,
+    imageOptions: { hideBackgroundDots: true, imageSize: 0.38, margin: 3 },
+  });
+
+  const raw = await qr.getRawData("svg");
+  const blob = raw instanceof Blob ? raw : new Blob([raw as any], { type: "image/svg+xml" });
+  triggerDownloadBlob(blob, filename);
+}
+
+/** PNG do QR Code com fundo 100% transparente (para montar no layout). */
+export async function exportQrPngTransparent(
+  data: QrCardExportData,
+  filename: string,
+): Promise<void> {
+  const visual = getQrVisual(data.style);
+  const fg = data.style.fg || "#1e4433";
+  const qr = new QRCodeStyling({
+    width: 1600,
+    height: 1600,
+    type: "canvas",
+    data: data.value || "https://qr.mesa.cardapio",
+    margin: 8,
+    qrOptions: { errorCorrectionLevel: "H" },
+    dotsOptions: {
+      type: visual.dotsType,
+      color: fg,
+      gradient: visual.gradient,
+    },
+    cornersSquareOptions: {
+      type: visual.cornerSquare,
+      color: fg,
+      gradient: visual.gradient,
+    },
+    cornersDotOptions: {
+      type: visual.cornerDot,
+      color: fg,
+      gradient: visual.gradient,
+    },
+    backgroundOptions: { color: "transparent" },
+    image:
+      data.style.logo && data.logoSrc && data.logoSrc.startsWith("data:")
+        ? data.logoSrc
+        : undefined,
+    imageOptions: { hideBackgroundDots: true, imageSize: 0.38, margin: 3 },
+  });
+
+  const raw = await qr.getRawData("png");
+  const blob = raw instanceof Blob ? raw : new Blob([raw as any], { type: "image/png" });
+  triggerDownloadBlob(blob, filename);
+}
+
+/**
+ * PACOTE COMPLETO (ZIP) de todos os cartões:
+ *   png/  → cartão completo em PNG 300 DPI (dimensões físicas do suporte)
+ *   svg/  → QR Code vetorial de cada mesa
+ *   LEIA-ME.txt → instruções de impressão
+ */
+export async function exportPackZip(
+  cards: Array<{ exportData: QrCardExportData; filename: string }>,
+  filename: string,
+): Promise<void> {
+  if (!cards.length) return;
+
+  const entries: ZipEntry[] = [];
+
+  for (const card of cards) {
+    const canvas = await renderCardTo300DpiCanvas(card.exportData);
+    const pngBlob = await canvasToBlob(canvas);
+    entries.push({
+      name: `png/${card.filename}.png`,
+      data: new Uint8Array(await pngBlob.arrayBuffer()),
+    });
+
+    const visual = getQrVisual(card.exportData.style);
+    const fg = card.exportData.style.fg || "#1e4433";
+    const qr = new QRCodeStyling({
+      width: 1200,
+      height: 1200,
+      type: "svg",
+      data: card.exportData.value || "https://qr.mesa.cardapio",
+      margin: 4,
+      qrOptions: { errorCorrectionLevel: "H" },
+      dotsOptions: {
+        type: visual.dotsType,
+        color: fg,
+        gradient: visual.gradient,
+      },
+      cornersSquareOptions: {
+        type: visual.cornerSquare,
+        color: fg,
+        gradient: visual.gradient,
+      },
+      cornersDotOptions: {
+        type: visual.cornerDot,
+        color: fg,
+        gradient: visual.gradient,
+      },
+      backgroundOptions: { color: card.exportData.style.bg || "#ffffff" },
+    });
+    const svgRaw = await qr.getRawData("svg");
+    const svgBlob =
+      svgRaw instanceof Blob ? svgRaw : new Blob([svgRaw as any], { type: "image/svg+xml" });
+    entries.push({
+      name: `svg/${card.filename}.svg`,
+      data: new Uint8Array(await svgBlob.arrayBuffer()),
+    });
+  }
+
+  const readme = [
+    "PACK COMPLETO — QR MESA CARDÁPIO",
+    "",
+    `Gerado em: ${new Date().toLocaleString("pt-BR")}`,
+    `Cartões: ${cards.length}`,
+    "",
+    "png/ — cartão completo em PNG 300 DPI, já no tamanho físico do suporte.",
+    "svg/ — QR Code em SVG vetorial (escala sem perda, ideal para gráfica).",
+    "",
+    "Dica de impressão: configure o papel como 'tamanho real' (100%) no",
+    "diálogo de impressão para respeitar as medidas físicas.",
+  ].join("\n");
+  entries.push({
+    name: "LEIA-ME.txt",
+    data: new TextEncoder().encode(readme),
+  });
+
+  const zip = createZip(entries);
+  triggerDownloadBlob(zip, filename);
 }

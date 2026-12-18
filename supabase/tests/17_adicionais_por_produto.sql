@@ -42,11 +42,14 @@ insert into auth.users (id, email) values
   ('d1700000-0000-4000-8000-000000000003', 'gerentea17@teste.local'),
   ('d1700000-0000-4000-8000-000000000004', 'cozinhaa17@teste.local');
 
-insert into public.restaurants (id, owner_id, name, slug) values
+-- Loja A Profissional de propósito (migração 30): todos os create_order de
+-- membro aqui miram a A (única com mesa) — o gate de plano (só Profissional)
+-- não é o objeto deste teste. A B (padrão Básico) não recebe pedido de equipe.
+insert into public.restaurants (id, owner_id, name, slug, plan) values
   ('a1700000-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'd1700000-0000-4000-8000-000000000001',
-   'Loja A 17', 'teste-extras-17'),
+   'Loja A 17', 'teste-extras-17', 'profissional'),
   ('a1700000-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'd1700000-0000-4000-8000-000000000002',
-   'Loja B 17', 'teste-extras-b-17');
+   'Loja B 17', 'teste-extras-b-17', 'basico');
 
 insert into public.restaurant_members (restaurant_id, user_id, role) values
   ('a1700000-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'd1700000-0000-4000-8000-000000000001', 'dono'),

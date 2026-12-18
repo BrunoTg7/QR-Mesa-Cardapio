@@ -2,7 +2,13 @@
 // honrado. Regressão aqui = QR impresso para de abrir mesa (o gate exige a
 // chave e o parser não a extrai) ou o segredo vaza pra rota errada.
 import { describe, expect, it } from "vitest";
-import { parsePublicRoute, tableQrSecretPath, tableQrPrefix, canonicalPath } from "./routes";
+import {
+  isReservedSlug,
+  parsePublicRoute,
+  tableQrSecretPath,
+  tableQrPrefix,
+  canonicalPath,
+} from "./routes";
 
 describe("parsePublicRoute", () => {
   it("extrai o segredo do QR da rota de mesa", () => {
@@ -67,6 +73,14 @@ describe("parsePublicRoute", () => {
 
   it("slug reservado continua recusado mesmo com chave", () => {
     expect(parsePublicRoute("/app/mesa/1?chave=x")).toBeNull();
+  });
+
+  // Fase 1 (item 2): /tv/<token> é a TV de pedidos — se "tv" pudesse virar
+  // slug de restaurante, o cardápio de alguém collidiria com a rota da TV.
+  it("slug da TV é reservado (nunca vira cardápio)", () => {
+    expect(isReservedSlug("tv")).toBe(true);
+    expect(parsePublicRoute("/tv")).toBeNull();
+    expect(parsePublicRoute("/tv/abc123")).toBeNull();
   });
 });
 

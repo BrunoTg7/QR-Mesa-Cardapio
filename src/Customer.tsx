@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  BellRing,
   Check,
   ChevronRight,
   Clock3,
@@ -12,6 +13,7 @@ import {
   Minus,
   Plus,
   QrCode,
+  Receipt,
   Search,
   ShoppingBag,
   SlidersHorizontal,
@@ -23,7 +25,7 @@ import {
   DEFAULT_PAYMENT_CONFIG,
   money,
   orderTotal,
-  type Extra,
+  type CatalogExtra,
   type GpsState,
   type Order,
   type OrderItem,
@@ -39,11 +41,14 @@ import {
   fetchPaymentConfig,
   fetchTableOrders,
   pixCharge,
+  type WaiterCallCreateResult,
+  type WaiterCallType,
 } from "./lib/realdata";
-import { useTablePayments } from "./lib/hooks";
+import { useTablePayments, useTableWaiterCalls } from "./lib/hooks";
 import { isOpenNow } from "./lib/schedule";
 import { DEFAULT_THEME, fontLinkHref, themeVars, type ThemeSettings } from "./lib/theme";
 import { QrStyled } from "./QrStyled";
+import Price from "./Price";
 
 type Props = {
   table: number;
@@ -56,7 +61,7 @@ type Props = {
   // Modo consulta (spec 2026-10-18): preview do painel com assinatura
   // bloqueada — montar o carrinho pode, o envio trava (cozinha viva é o KDS).
   planBlocked?: boolean;
-  extras?: Extra[];
+  extras?: CatalogExtra[];
   restaurantName?: string;
   accent?: string;
   style?: ThemeSettings;
@@ -110,22 +115,36 @@ type Props = {
   // demo e preview — o botão "Pagar com Pix" não aparece.
   tableUid?: string | null;
   restaurantId?: string | null;
+  // D-6 (migração 20): segredo do QR da mesa — as leituras de pedidos e conta
+  // do PWA mandam junto para a RPC table_orders/table_bill validar. Sem prop
+  // (demo/preview) não há chamada de rede nesses caminhos.
+  qrKey?: string | null;
+  // Fase 1 (item 3): chamar garçom / pedir a conta pelo cardápio. Só o
+  // QrCustomer passa (demo e preview omitem); sem prop não há botão, e
+  // mesmo com prop o `available` do hook esconde tudo enquanto o banco não
+  // responder a RPC da migração 29.
+  onWaiterCall?: (type: WaiterCallType) => Promise<WaiterCallCreateResult>;
 };
 const statusText: Record<Status, string> = {
   received: "Aguardando",
   preparing: "Em preparo",
   ready: "Pronto / Entregue",
+  paid: "Pago",
+  cancelled: "Cancelado",
+  confirmed: "Confirmado",
+  dispatched: "Saiu para entrega",
+  delivered: "Entregue",
 };
 const statusClass: Record<Status, string> = {
   received: "bg-[#fff3d9] text-[#a87419]",
   preparing: "bg-[#e8f0fc] text-[#5177b0]",
   ready: "bg-[#e5f5e8] text-[#388050]",
+  paid: "bg-[#e5f5e8] text-[#388050]",
+  cancelled: "bg-[#fdeaea] text-[#c0392b]",
+  confirmed: "bg-[#fff3d9] text-[#a87419]",
+  dispatched: "bg-[#f3e8fc] text-[#8e44ad]",
+  delivered: "bg-[#e5f5e8] text-[#388050]",
 };
-const defaultExtras: Extra[] = [
-  { label: "Bacon extra", price: 6 },
-  { label: "Queijo extra", price: 4 },
-  { label: "Molho da casa", price: 3 },
-];
 
 // S9 (D25): o relógio da sessão abre com 15 min no banco
 // (supabase/12_sessao_ociosa.sql, `interval '15 minutes'`) e o aviso começa
@@ -199,9 +218,11 @@ function ProductCard({ product, onClick }: { product: Product; onClick: () => vo
             <h3 className="text-[16px] font-bold tracking-[-0.025em] text-[var(--text)]">
               {product.name}
             </h3>
-            <span className="whitespace-nowrap text-[15px] font-bold text-[var(--price)]">
-              {money(product.price)}
-            </span>
+            <Price
+              price={product.price}
+              compareAtPrice={product.compareAtPrice}
+              className="text-[15px] font-bold text-[var(--price)]"
+            />
           </div>
           <p className="mt-2 line-clamp-2 min-h-[40px] text-[12px] leading-[1.65] text-[var(--muted)]">
             {product.description}
@@ -453,8 +474,9 @@ export default function Customer({
   // Fase 4 (S10)
   tableUid = null,
   restaurantId = null,
+  qrKey = null,
+  onWaiterCall,
 }: Props) {
-  const extraList = extras ?? defaultExtras;
   const venueName = restaurantName ?? "Casa do Pátio";
   // Cor do restaurante; sem identidade salva, o verde da marca.
   const accentColor = accent || "#1e4433";
@@ -515,7 +537,49 @@ export default function Customer({
   const [doneness, setDoneness] = useState("Ao ponto");
   const [selectedExtras, setSelectedExtras] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  // Fase 1 (item 1): só os adicionais VINCULADOS ao produto aberto aparecem
+  // (product_extra_links, migração 27); sem nenhum, a seção some inteira.
+  const productExtras = selected
+    ? (extras ?? []).filter((extra) => extra.productIds.includes(selected.id))
+    : [];
   const [notice, setNotice] = useState("");
+  // Fase 1 (item 3): chamadas de garçom/conta do cardápio. O hook lê pela
+  // RPC em poll de 10 s; `available` esconde os botões quando o banco não
+  // responde a da migração 29 (e demo/preview, sem tableUid, ficam ocultos
+  // por construção).
+  const waiter = useTableWaiterCalls(tableUid, qrKey);
+  const waiterCall = waiter.calls.find((call) => call.type === "waiter") ?? null;
+  const billCall = waiter.calls.find((call) => call.type === "bill") ?? null;
+  const [waiterBusy, setWaiterBusy] = useState(false);
+
+  const waiterErrorText = (error: string | undefined) => {
+    if (error === "no_session" || error === "pin_invalid") {
+      return "Abra a comanda da mesa para chamar.";
+    }
+    if (error === "table_inactive") return "Esta mesa não está disponível no momento.";
+    return "Não foi possível enviar o chamado. Tente de novo.";
+  };
+
+  const callWaiter = async (type: WaiterCallType) => {
+    if (!onWaiterCall || waiterBusy) return;
+    setWaiterBusy(true);
+    try {
+      const result = await onWaiterCall(type);
+      if (result.kind === "ok") {
+        // Leitura é em poll de 10 s; recarrega na hora para a pill aparecer.
+        waiter.reload();
+        return;
+      }
+      if (result.kind === "cooldown") {
+        setNotice(`Aguarde ${result.retryAfter} segundos para chamar de novo.`);
+      } else {
+        setNotice(waiterErrorText(result.kind === "error" ? result.error : undefined));
+      }
+      window.setTimeout(() => setNotice(""), 4000);
+    } finally {
+      setWaiterBusy(false);
+    }
+  };
   const [copied, setCopied] = useState(false);
   // S9: faixa de aviso do kick. O texto vem do QrCustomer (motivo do fecho,
   // D32) e a faixa some sozinha em 6 s ou no clique.
@@ -609,7 +673,7 @@ export default function Customer({
     if (!selected) return;
     const price =
       selected.price +
-      extraList
+      productExtras
         .filter((extra) => selectedExtras.includes(extra.label))
         .reduce((sum, extra) => sum + extra.price, 0);
     const item: OrderItem = {
@@ -719,13 +783,13 @@ export default function Customer({
   useEffect(() => {
     if (!tableUid || (view !== "orders" && view !== "pay")) return;
     let cancelled = false;
-    void fetchOpenBill(tableUid).then((bill) => {
+    void fetchOpenBill(tableUid, qrKey).then((bill) => {
       if (!cancelled) setPayBill(bill);
     });
     return () => {
       cancelled = true;
     };
-  }, [tableUid, view]);
+  }, [tableUid, qrKey, view]);
 
   // Relógio do Pix dinâmico (10 min): só tica com QR dinâmico em tela.
   useEffect(() => {
@@ -741,12 +805,12 @@ export default function Customer({
   // então este ramo não existe lá).
   const handlePayEvent = useCallback(() => {
     if (!tableUid) return;
-    void fetchOpenBill(tableUid).then(async (bill) => {
+    void fetchOpenBill(tableUid, qrKey).then(async (bill) => {
       if (bill) {
         setPayBill(bill);
         return;
       }
-      const open = await fetchTableOrders(tableUid);
+      const open = await fetchTableOrders(tableUid, qrKey);
       if (!open.length) {
         setPayConfirmed(true);
       } else {
@@ -754,7 +818,7 @@ export default function Customer({
         setPayError("A conta foi encerrada pelo caixa. Fale com a equipe.");
       }
     });
-  }, [tableUid]);
+  }, [tableUid, qrKey]);
   useTablePayments(tableUid, handlePayEvent);
 
   const payRemaining = payBill ? Math.max(payBill.total - payBill.paidAmount, 0) : 0;
@@ -904,6 +968,44 @@ export default function Customer({
             >
               <ShoppingBag size={16} /> Ver comanda
             </button>
+          )}
+          {/* Fase 1 (item 3): chamar garçom / pedir a conta. Pill quando já
+          existe chamada (aberta = em andamento; atendida na janela de 30 min
+          da RPC, que devolve "Atendido ✓") e botão quando não existe — o
+          `available` do hook esconde tudo sem a migração 29. */}
+          {identified && activeView === "menu" && onWaiterCall && waiter.available && (
+            <>
+              {waiterCall ? (
+                <span className="flex items-center gap-2 rounded-xl border border-[#d9ead9] bg-[#f1f8ef] px-4 py-3 text-[12px] font-semibold text-[#388050]">
+                  {waiterCall.status === "open" ? <BellRing size={16} /> : <Check size={16} />}
+                  {waiterCall.status === "open" ? "Chamando garçom" : "Garçom atendido"}
+                </span>
+              ) : (
+                <button
+                  onClick={() => void callWaiter("waiter")}
+                  disabled={waiterBusy}
+                  className="flex items-center gap-2 rounded-xl px-4 py-3 text-[12px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                  style={{ background: accentColor }}
+                >
+                  <BellRing size={16} /> Chamar garçom
+                </button>
+              )}
+              {billCall ? (
+                <span className="flex items-center gap-2 rounded-xl border border-[#d9ead9] bg-[#f1f8ef] px-4 py-3 text-[12px] font-semibold text-[#388050]">
+                  {billCall.status === "open" ? <Receipt size={16} /> : <Check size={16} />}
+                  {billCall.status === "open" ? "Conta pedida" : "Conta atendida"}
+                </span>
+              ) : (
+                <button
+                  onClick={() => void callWaiter("bill")}
+                  disabled={waiterBusy}
+                  className="flex items-center gap-2 rounded-xl px-4 py-3 text-[12px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                  style={{ background: accentColor }}
+                >
+                  <Receipt size={16} /> Pedir a conta
+                </button>
+              )}
+            </>
           )}
           {publicUrl && (
             <>
@@ -1833,12 +1935,18 @@ export default function Customer({
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setSelected(null);
           }}
+          // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha.
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setSelected(null);
+          }}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label={`Personalizar ${selected.name}`}
-            className="max-h-[94vh] w-full max-w-[540px] overflow-y-auto rounded-t-3xl bg-[var(--card-bg)] shadow-2xl sm:rounded-3xl"
+            tabIndex={-1}
+            autoFocus
+            className="max-h-[94vh] w-full max-w-[540px] overflow-y-auto rounded-t-3xl bg-[var(--card-bg)] shadow-2xl focus:outline-none sm:rounded-3xl"
           >
             <div className="relative h-[185px] bg-[var(--surface)]">
               <img
@@ -1862,9 +1970,11 @@ export default function Customer({
                     {selected.name}
                   </h2>
                 </div>
-                <strong className="pt-4 text-[16px] text-[var(--price)]">
-                  {money(selected.price)}
-                </strong>
+                <Price
+                  price={selected.price}
+                  compareAtPrice={selected.compareAtPrice}
+                  className="pt-4 text-[16px] font-bold text-[var(--price)]"
+                />
               </div>
               <p className="mt-2 text-[12px] leading-5 text-[var(--muted)]">
                 {selected.description}
@@ -1889,38 +1999,40 @@ export default function Customer({
                   </div>
                 </div>
               )}
-              <div className="mt-5 border-t border-[var(--card-border)] pt-5">
-                <h3 className="text-[13px] font-bold text-[var(--text)]">
-                  Adicionais <span className="font-normal text-[var(--muted)]">(opcional)</span>
-                </h3>
-                <div className="mt-3 space-y-2">
-                  {extraList.map((extra) => (
-                    <label
-                      key={extra.label}
-                      className="flex cursor-pointer items-center gap-3 rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] p-3"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedExtras.includes(extra.label)}
-                        onChange={() =>
-                          setSelectedExtras(
-                            selectedExtras.includes(extra.label)
-                              ? selectedExtras.filter((name) => name !== extra.label)
-                              : [...selectedExtras, extra.label],
-                          )
-                        }
-                        className="accent-[var(--accent)]"
-                      />
-                      <span className="flex-1 text-[12px] font-medium text-[var(--text)]">
-                        {extra.label}
-                      </span>
-                      <span className="text-[11px] font-semibold text-[var(--price)]">
-                        + {money(extra.price)}
-                      </span>
-                    </label>
-                  ))}
+              {productExtras.length > 0 && (
+                <div className="mt-5 border-t border-[var(--card-border)] pt-5">
+                  <h3 className="text-[13px] font-bold text-[var(--text)]">
+                    Adicionais <span className="font-normal text-[var(--muted)]">(opcional)</span>
+                  </h3>
+                  <div className="mt-3 space-y-2">
+                    {productExtras.map((extra) => (
+                      <label
+                        key={extra.label}
+                        className="flex cursor-pointer items-center gap-3 rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] p-3"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedExtras.includes(extra.label)}
+                          onChange={() =>
+                            setSelectedExtras(
+                              selectedExtras.includes(extra.label)
+                                ? selectedExtras.filter((name) => name !== extra.label)
+                                : [...selectedExtras, extra.label],
+                            )
+                          }
+                          className="accent-[var(--accent)]"
+                        />
+                        <span className="flex-1 text-[12px] font-medium text-[var(--text)]">
+                          {extra.label}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[var(--price)]">
+                          + {money(extra.price)}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
               <div className="mt-5">
                 <label htmlFor="item-note" className="text-[13px] font-bold text-[var(--text)]">
                   Alguma observação?
@@ -1954,7 +2066,7 @@ export default function Customer({
                   Adicionar ·{" "}
                   {money(
                     (selected.price +
-                      extraList
+                      productExtras
                         .filter((extra) => selectedExtras.includes(extra.label))
                         .reduce((sum, extra) => sum + extra.price, 0)) *
                       quantity,
@@ -1972,12 +2084,18 @@ export default function Customer({
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setCartOpen(false);
           }}
+          // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha.
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setCartOpen(false);
+          }}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Seu carrinho"
-            className="absolute inset-y-0 right-0 flex w-full max-w-[440px] flex-col bg-[var(--card-bg)] shadow-2xl"
+            tabIndex={-1}
+            autoFocus
+            className="absolute inset-y-0 right-0 flex w-full max-w-[440px] flex-col bg-[var(--card-bg)] shadow-2xl focus:outline-none"
           >
             <div className="flex items-center justify-between border-b border-[var(--card-border)] px-6 py-6">
               <div>
@@ -2087,12 +2205,18 @@ export default function Customer({
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeSuggestion();
           }}
+          // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha.
+          onKeyDown={(event) => {
+            if (event.key === "Escape") closeSuggestion();
+          }}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Sugestões"
-            className="w-full max-w-[540px] rounded-t-3xl border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-2xl sm:rounded-3xl"
+            tabIndex={-1}
+            autoFocus
+            className="w-full max-w-[540px] rounded-t-3xl border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-2xl focus:outline-none sm:rounded-3xl"
           >
             <h2 className="max-w-[430px] text-[19px] font-bold leading-[1.3] tracking-[-0.03em] text-[var(--text)]">
               {suggestion.source.name} foi adicionado — que tal acompanhar?
@@ -2124,8 +2248,12 @@ export default function Customer({
                       <p className="truncate text-[13px] font-bold text-[var(--text)]">
                         {product.name}
                       </p>
-                      <p className="mt-0.5 text-[12px] font-semibold text-[var(--price)]">
-                        {money(product.price)}
+                      <p className="mt-0.5">
+                        <Price
+                          price={product.price}
+                          compareAtPrice={product.compareAtPrice}
+                          className="text-[12px] font-semibold text-[var(--price)]"
+                        />
                       </p>
                     </div>
                     {inCart ? (

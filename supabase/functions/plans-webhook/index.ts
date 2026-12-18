@@ -17,6 +17,7 @@
 // (o POST do Mercado Pago não traz JWT; a autorização é a assinatura acima.)
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { timingSafeEqualHex } from "../_shared/signature.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -84,7 +85,8 @@ async function isValidMpSignature(
   const manifest =
     `id:${resourceId};` + (requestId ? `request-id:${requestId};` : "") + `ts:${fields.ts};`;
   const expected = await hmacHex(secret, manifest);
-  return expected === fields.v1.toLowerCase();
+  // Auditoria 2026-10-29, item 20: comparação à prova de tempo (não ===).
+  return timingSafeEqualHex(expected, fields.v1.toLowerCase());
 }
 
 const mpGet = (accessToken: string, path: string) =>

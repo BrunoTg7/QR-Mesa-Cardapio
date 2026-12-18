@@ -4,11 +4,21 @@
 // liberam o memo e removem o <script> para que uma nova tentativa injete
 // outro elemento (o navegador não re-tenta scripts que já falharam).
 //
+// Auditoria 2026-10-29, item 15 — versão FIXADA: o MP só publica
+// `https://sdk.mercadopago.com/js/v2` (sempre a última; URLs versionadas dão
+// 404) e o bundle é idêntico entre navegadores modernos (SHA-256 Chrome ==
+// Safari conferido em 2026-10-30). Hospedamos então o snapshot oficial em
+// /mp-sdk/ (Apache-2.0) e carregamos DELE primeiro; se o arquivo local
+// falhar, caímos para a URL oficial (fail-open) — o checkout nunca fica sem
+// SDK. Atualização do snapshot: baixar a URL oficial, salvar com a data de
+// hoje em public/mp-sdk/ e trocar PINNED_SRC abaixo.
+//
 // O modal só enxerga o subconjunto que usa (MpCardForm/MpCardFormConfig), o
 // que torna a camada testável sem rede: os testes injetam um
 // window.MercadoPago falso; o modal é coberto com vi.mock deste módulo.
 
-const SDK_SRC = "https://sdk.mercadopago.com/js/v2";
+const PINNED_SRC = "/mp-sdk/v2-2026-10-30.js";
+const OFFICIAL_SRC = "https://sdk.mercadopago.com/js/v2";
 const LOAD_TIMEOUT_MS = 15_000;
 
 export type MpCardFormData = {
@@ -47,31 +57,51 @@ type WindowWithMp = Window & { MercadoPago?: MercadoPagoCtor };
 let loadPromise: Promise<void> | null = null;
 let scriptEl: HTMLScriptElement | null = null;
 
+// Injeta UM <script> e resolve/rejeita no par load/error dele.
+function tryLoad(src: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = src;
+    el.async = true;
+    el.addEventListener("load", () => {
+      if (scriptEl === el) scriptEl = null;
+      resolve();
+    });
+    el.addEventListener("error", () => {
+      el.remove();
+      if (scriptEl === el) scriptEl = null;
+      reject(new Error("mp_sdk_load_failed"));
+    });
+    scriptEl = el;
+    document.head.appendChild(el);
+  });
+}
+
 export function loadMpSdk(): Promise<void> {
   // Página (ou HMR) que já tem o SDK global: nada a carregar.
   if (typeof (window as WindowWithMp).MercadoPago !== "undefined") return Promise.resolve();
   if (loadPromise) return loadPromise;
 
   loadPromise = new Promise<void>((resolve, reject) => {
-    const fail = (error: Error) => {
-      clearTimeout(timeout);
+    const timeout = setTimeout(() => {
       scriptEl?.remove();
       scriptEl = null;
       loadPromise = null;
-      reject(error);
-    };
-    const timeout = setTimeout(() => fail(new Error("mp_sdk_timeout")), LOAD_TIMEOUT_MS);
+      reject(new Error("mp_sdk_timeout"));
+    }, LOAD_TIMEOUT_MS);
 
-    const el = document.createElement("script");
-    el.src = SDK_SRC;
-    el.async = true;
-    el.addEventListener("load", () => {
-      clearTimeout(timeout);
-      resolve();
-    });
-    el.addEventListener("error", () => fail(new Error("mp_sdk_load_failed")));
-    scriptEl = el;
-    document.head.appendChild(el);
+    // Versão fixada primeiro; se o arquivo local falhar, o oficial assume.
+    tryLoad(PINNED_SRC)
+      .catch(() => tryLoad(OFFICIAL_SRC))
+      .then(() => {
+        clearTimeout(timeout);
+        resolve();
+      })
+      .catch((error: unknown) => {
+        clearTimeout(timeout);
+        loadPromise = null;
+        reject(error instanceof Error ? error : new Error("mp_sdk_load_failed"));
+      });
   });
   return loadPromise;
 }

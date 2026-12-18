@@ -13,6 +13,9 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "app",
   "super-admin",
   "mesa",
+  // Fase 1 (item 2): TV de pedidos pública /tv/<token> — não pode virar
+  // endereço de restaurante senão a rota da TV conflita com o cardápio.
+  "tv",
   "cardapio",
   "login",
   "cadastro",
@@ -24,6 +27,8 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "pagina-nao-encontrada",
   "404",
   "assets",
+  // Fase 3: delivery próprio
+  "delivery",
 ]);
 
 // Slug bloqueado no cadastro: rotas da plataforma + o slug do cardápio demo
@@ -37,7 +42,10 @@ export function isReservedSlug(slug: string): boolean {
 export type PublicRoute =
   | { slug: string; mode: "menu"; table: null; secret: null }
   | { slug: string; mode: "mesaList"; table: null; secret: null }
-  | { slug: string; mode: "order"; table: number; secret: string | null };
+  | { slug: string; mode: "order"; table: number; secret: string | null }
+  // Fase 3: delivery próprio
+  | { slug: string; mode: "delivery"; table: null; secret: null }
+  | { slug: string; mode: "deliveryTrack"; table: null; secret: string | null }; // token do tracking
 
 const ROUTE_RE = /^\/([A-Za-z0-9-]+)(\/.*)?$/;
 
@@ -45,7 +53,8 @@ export function parsePublicRoute(fullPath: string): PublicRoute | null {
   // S11: o QR impresso carrega `?chave=<segredo>` na rota de mesa. Separava-
   // mos a query antes de casar o caminho, pra depois devolver o segredo junto.
   const [rawPath, rawQuery = ""] = fullPath.split("?", 2);
-  const secret = new URLSearchParams(rawQuery).get("chave")?.trim() || null;
+  const queryParams = new URLSearchParams(rawQuery);
+  const secret = queryParams.get("chave")?.trim() || null;
   const match = canonicalPath(rawPath).match(ROUTE_RE);
   if (!match) return null;
   const slug = match[1].toLowerCase();
@@ -55,6 +64,11 @@ export function parsePublicRoute(fullPath: string): PublicRoute | null {
   if (suffix === "/mesa") return { slug, mode: "mesaList", table: null, secret: null };
   const order = suffix.match(/^\/mesa\/(\d+)$/);
   if (order) return { slug, mode: "order", table: Number(order[1]), secret };
+  // Fase 3: delivery próprio
+  if (suffix === "/delivery") return { slug, mode: "delivery", table: null, secret: null };
+  // deliveryTrack: /delivery/track/:token (o token vem no slug, não no query)
+  const track = suffix.match(/^\/delivery\/track\/([A-Za-z0-9-]+)$/);
+  if (track) return { slug: track[1], mode: "deliveryTrack", table: null, secret: null };
   return null;
 }
 
@@ -80,6 +94,14 @@ export function tableQrSecretPath(slug: string, table: number, secret?: string |
 
 export function tableQrPrefix(slug: string): string {
   return `/${slug}/mesa/`;
+}
+
+export function deliveryPath(slug: string): string {
+  return `/${slug}/delivery`;
+}
+
+export function deliveryTrackPath(token: string): string {
+  return `/delivery/track/${token}`;
 }
 
 export function menuUrl(slug: string): string {

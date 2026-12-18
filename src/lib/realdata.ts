@@ -5,6 +5,7 @@ import {
   orderTotal,
   type BillScope,
   type BillSummary,
+  type CatalogExtra,
   type Coupon,
   type DiscountType,
   type Extra,
@@ -24,6 +25,7 @@ import {
   type TableSession,
 } from "../data";
 import { generatePin } from "./security";
+import { round2 } from "./closing";
 import { normalizeRestaurant, type Restaurant } from "./auth";
 import { normalizeWindows } from "./schedule";
 import {
@@ -134,6 +136,19 @@ export async function updatePrintSettings(
   return null;
 }
 
+// S7: lê as preferências de impressão do KDS (largura do papel + auto-print)
+export async function fetchPrintSettings(restaurantId: string): Promise<PrintSettings | null> {
+  const client = supabase;
+  if (!client) return null;
+  const { data, error } = await client
+    .from("restaurants")
+    .select("print_settings")
+    .eq("id", restaurantId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data.print_settings as PrintSettings;
+}
+
 // S8: régua anti-fraude (raio GPS + alerta de alto valor), jsonb
 // `restaurants.security_settings` (migração 11). Mesmo molde de
 // updatePrintSettings: normaliza na hora de gravar e devolve string de erro.
@@ -221,8 +236,9 @@ export async function fetchCategories(restaurantId: string): Promise<Category[]>
 }
 
 // S4: colunas de estoque e agenda só existem depois da migração 07.
+// `compare_at_price` (migração 34) é o preço "de"/riscado — display only.
 const PRODUCT_FIELDS = "id, name, description, price, image, popular, available, position";
-const PRODUCT_STOCK_FIELDS = `${PRODUCT_FIELDS}, stock_qty, schedule`;
+const PRODUCT_STOCK_FIELDS = `${PRODUCT_FIELDS}, stock_qty, schedule, compare_at_price`;
 
 export async function fetchProducts(restaurantId: string): Promise<Product[]> {
   const client = supabase;
@@ -257,6 +273,13 @@ export async function fetchProducts(restaurantId: string): Promise<Product[]> {
           ? row.stock_qty
           : null,
       windows: normalizeWindows(row.schedule),
+      // Migração 34 (opcional): ausente/negativo vira `null` (sem riscado).
+      compareAtPrice:
+        typeof row.compare_at_price === "number" &&
+        Number.isFinite(row.compare_at_price) &&
+        row.compare_at_price > 0
+          ? row.compare_at_price
+          : null,
     };
   });
 }
@@ -273,6 +296,7 @@ type ProductRow = {
   category: { name: string } | { name: string }[] | null;
   stock_qty?: number | null;
   schedule?: unknown;
+  compare_at_price?: number | null;
 };
 
 // S5: pares de venda cruzada, ordenados por `position` — a ordem é o que o
@@ -358,18 +382,73 @@ function sessionOf(row: TableRow): TableSession {
   };
 }
 
-export async function fetchExtras(restaurantId: string): Promise<(Extra & { id: string })[]> {
+type ExtraRow = {
+  id: string;
+  name: string;
+  price: number;
+  available?: boolean;
+  product_extra_links: { product_id: string }[] | null;
+};
+
+const mapExtraRow = (row: ExtraRow): CatalogExtra & { available: boolean } => ({
+  id: row.id,
+  label: row.name,
+  price: num(row.price),
+  available: row.available !== false,
+  productIds: (row.product_extra_links ?? []).map((link) => link.product_id),
+});
+
+// Fase 1 (item 1): catálogo do CLIENTE/garçom — só disponíveis, com os
+// produtos que o oferecem (o front filtra por produto antes de mostrar).
+export async function fetchExtras(restaurantId: string): Promise<CatalogExtra[]> {
   if (!supabase) return [];
   const { data } = await supabase
     .from("product_extras")
-    .select("id, name, price")
+    .select("id, name, price, product_extra_links(product_id)")
     .eq("restaurant_id", restaurantId)
     .eq("available", true);
-  return ((data ?? []) as { id: string; name: string; price: number }[]).map((row) => ({
-    id: row.id,
-    label: row.name,
-    price: num(row.price),
-  }));
+  return ((data ?? []) as ExtraRow[]).map(mapExtraRow);
+}
+
+// Lista COMPLETA para o CRUD do painel (inclusive os indisponíveis, que só a
+// equipe vê — RLS da 01:462). `available` guia o toggle na lista.
+export type AdminExtra = CatalogExtra & { available: boolean };
+
+export async function fetchExtrasAdmin(restaurantId: string): Promise<AdminExtra[]> {
+  if (!supabase) return [];
+  const { data } = await supabase
+    .from("product_extras")
+    .select("id, name, price, available, product_extra_links(product_id)")
+    .eq("restaurant_id", restaurantId)
+    .order("name");
+  return ((data ?? []) as ExtraRow[]).map(mapExtraRow);
+}
+
+// Insert (sem id) ou update (com id) de UM adicional do catálogo da loja.
+// O unique (restaurant_id, name) da 01:95 vira mensagem amigável.
+export async function saveExtra(input: {
+  id?: string;
+  restaurantId: string;
+  name: string;
+  price: number;
+  available: boolean;
+}): Promise<string | null> {
+  if (!supabase) return "Serviço não configurado. Fale com o suporte.";
+  const row = { name: input.name, price: input.price, available: input.available };
+  const { error } = input.id
+    ? await supabase.from("product_extras").update(row).eq("id", input.id)
+    : await supabase.from("product_extras").insert({ ...row, restaurant_id: input.restaurantId });
+  if (!error) return null;
+  if (error.code === "23505") return "Já existe um adicional com esse nome.";
+  return error.message;
+}
+
+// Excluir o adicional não mexe em pedido antigo: order_item_extras.extra_id
+// é `on delete set null` (01:132) — a cópia de nome/preço fica.
+export async function deleteExtra(id: string): Promise<string | null> {
+  if (!supabase) return "Serviço não configurado. Fale com o suporte.";
+  const { error } = await supabase.from("product_extras").delete().eq("id", id);
+  return error ? error.message : null;
 }
 
 type OrderRow = {
@@ -453,9 +532,112 @@ export async function fetchOpenOrders(restaurantId: string): Promise<Order[]> {
   );
 }
 
-export async function fetchTableOrders(tableUid: string): Promise<Order[]> {
+// Fase 3: busca pedidos de delivery/retirada abertos (received/preparing/ready/dispatched)
+export async function fetchOpenDeliveryOrders(restaurantId: string): Promise<Order[]> {
   const client = supabase;
   if (!client) return [];
+  const { data, error } = await client
+    .from("delivery_orders")
+    .select(`
+      id,
+      restaurant_id,
+      zone_id,
+      customer_name,
+      customer_phone,
+      address,
+      lat,
+      lng,
+      status,
+      payment_type,
+      payment_status,
+      subtotal_cents,
+      delivery_fee_cents,
+      total_cents,
+      change_for_cents,
+      tracking_token,
+      created_at,
+      confirmed_at,
+      ready_at,
+      dispatched_at,
+      delivered_at,
+      cancelled_at,
+      cancel_reason
+    `)
+    .eq("restaurant_id", restaurantId)
+    .in("status", ["received", "preparing", "ready", "dispatched"])
+    .order("created_at", { ascending: false });
+  if (error || !data) return [];
+  return (data as any[]).map(mapDeliveryOrder);
+}
+
+// Mapeia linha de delivery_orders para o tipo Order (compatível com o front)
+function mapDeliveryOrder(row: any): Order {
+  const zoneName = row.zone?.name ?? row.zone_name ?? "";
+  const deliveryType = row.delivery_type ?? "delivery";
+  return {
+    id: row.id,
+    uid: row.id, // delivery_orders usa id como PK, não tem uid separado
+    table: 0, // delivery não tem mesa; 0 = entrega/retirada
+    name: row.customer_name,
+    phone: row.customer_phone,
+    address: row.address ?? null,
+    items: [], // itens não vêm no select simples; carrega via fetchDeliveryOrderItems se necessário
+    status: row.status,
+    createdAt: new Date(row.created_at).getTime(),
+    total: row.total_cents / 100,
+    paidAt: row.paid_at ? new Date(row.paid_at).getTime() : null,
+    requiresConfirmation: false,
+    confirmationReason: "",
+    gpsUnverified: false,
+    deliveryType,
+    zoneName,
+    paymentType: row.payment_type,
+    paymentStatus: row.payment_status,
+    trackingToken: row.tracking_token,
+    changeForCents: row.change_for_cents,
+  };
+}
+
+// Pedidos de um período para a análise financeira (produtos e horários de
+// pico). Inclui os já pagos — o painel só usa pedidos abertos, então os
+// quitados precisam vir daqui.
+export async function fetchOrdersInRange(
+  restaurantId: string,
+  range: { from: string; to: string },
+): Promise<Order[]> {
+  const client = supabase;
+  if (!client) return [];
+  return runOrderQuery((fields) =>
+    client
+      .from("orders")
+      .select(fields)
+      .eq("restaurant_id", restaurantId)
+      .gte("created_at", range.from)
+      .lt("created_at", range.to)
+      .order("created_at", { ascending: false })
+      .limit(2000),
+  );
+}
+
+// D-6 (auditoria 2026-10-29): a leitura do cliente do QR passa pela RPC
+// `table_orders`, que exige o `qr_secret` da mesa (migração 20) — o select
+// direto de `anon` não enxerga mais linhas. Com QR antigo/banco sem a
+// migração 20 (RPC ausente), mantém o select direto como fail-open.
+export async function fetchTableOrders(tableUid: string, qrKey?: string | null): Promise<Order[]> {
+  const client = supabase;
+  if (!client) return [];
+  if (qrKey) {
+    const { data, error } = await client.schema("private").rpc("table_orders", {
+      p_table_id: tableUid,
+      p_qr_key: qrKey,
+    });
+    if (!error) {
+      const raw = (data ?? {}) as { ok?: boolean; orders?: unknown[] };
+      return raw.ok === true ? ((raw.orders ?? []) as unknown as OrderRow[]).map(mapOrder) : [];
+    }
+    // Só o "função não existe" cai no select direto (banco sem a migração 20).
+    if (!isMissingRpc(error)) return [];
+  }
   return runOrderQuery((fields) =>
     client
       .from("orders")
@@ -464,6 +646,380 @@ export async function fetchTableOrders(tableUid: string): Promise<Order[]> {
       .in("status", ["received", "preparing", "ready"])
       .order("created_at", { ascending: false }),
   );
+}
+
+// ---------------------------------------------------------- Fase 1 (item 2): TV de pedidos
+// A TV (/tv/:token) é leitura pública sem login: o anon não tem select de
+// orders, então tudo vem da RPC `tv_orders` (migração 28). Três desfechos
+// distintos para a tela tratar: dado ok, token inválido (tela fixa, sem
+// retry automático) e falha de rede/banco (banner + reconexão sozinha).
+
+export type TvOrder = {
+  number: number;
+  label: string;
+  status: "received" | "preparing" | "ready";
+  statusChangedAt: number;
+};
+
+export type TvSnapshot = {
+  restaurant: string;
+  hold: number;
+  orders: TvOrder[];
+};
+
+export type TvFetchResult =
+  | { kind: "ok"; snapshot: TvSnapshot }
+  | { kind: "invalid" }
+  | { kind: "offline" };
+
+export async function fetchTvOrders(token: string): Promise<TvFetchResult> {
+  const client = supabase;
+  if (!client) return { kind: "offline" };
+  try {
+    const { data, error } = await client.schema("private").rpc("tv_orders", {
+      p_token: token,
+    });
+    if (error) return { kind: "offline" };
+    const raw = (data ?? {}) as {
+      ok?: boolean;
+      restaurant?: string;
+      hold?: number;
+      orders?: {
+        number?: number;
+        label?: string;
+        status?: string;
+        status_changed_at?: string;
+      }[];
+    };
+    if (raw.ok !== true) return { kind: "invalid" };
+    return {
+      kind: "ok",
+      snapshot: {
+        restaurant: String(raw.restaurant ?? ""),
+        // Faixa do check da migração 28 (10..600); default defensivo 60.
+        hold: Math.min(600, Math.max(10, Number(raw.hold) || 60)),
+        orders: (raw.orders ?? []).map((row) => ({
+          number: Number(row.number),
+          label: String(row.label ?? ""),
+          status: row.status === "preparing" || row.status === "ready" ? row.status : "received",
+          statusChangedAt: Date.parse(String(row.status_changed_at ?? "")) || Date.now(),
+        })),
+      },
+    };
+  } catch {
+    return { kind: "offline" };
+  }
+}
+
+// Fase 3 (item 5): TV de delivery/retirada — a mesma TV de pedidos, mas o
+// canal de delivery. O anon não tem select de delivery_orders, então a RPC
+// `private.tv_delivery_orders` (migração 32) devolve só o recorte seguro:
+// número, primeiro nome, status traduzido, canal e zona.
+export type TvDeliveryOrder = {
+  orderId: string;
+  label: string;
+  status: "received" | "preparing" | "ready";
+  statusChangedAt: number;
+  channel: "delivery" | "takeout";
+  zone: string | null;
+};
+
+export type TvDeliveryFetchResult =
+  | { kind: "ok"; orders: TvDeliveryOrder[] }
+  | { kind: "invalid" }
+  | { kind: "offline" };
+
+export async function fetchTvDeliveryOrders(token: string): Promise<TvDeliveryFetchResult> {
+  const client = supabase;
+  if (!client) return { kind: "offline" };
+  try {
+    const { data, error } = await client.schema("private").rpc("tv_delivery_orders", {
+      p_token: token,
+    });
+    if (error) return { kind: "offline" };
+    const raw = (data ?? {}) as {
+      ok?: boolean;
+      error?: string;
+      orders?: {
+        order_id?: string;
+        label?: string;
+        status?: string;
+        status_changed_at?: string;
+        channel?: string;
+        zone?: string | null;
+      }[];
+    };
+    if (raw.ok !== true) return { kind: "invalid" };
+    return {
+      kind: "ok",
+      orders: (raw.orders ?? []).map((row) => ({
+        orderId: String(row.order_id ?? ""),
+        label: String(row.label ?? ""),
+        status:
+          row.status === "preparing" || row.status === "ready" ? row.status : ("received" as const),
+        statusChangedAt: Date.parse(String(row.status_changed_at ?? "")) || Date.now(),
+        channel: row.channel === "takeout" ? "takeout" : "delivery",
+        zone: typeof row.zone === "string" && row.zone ? row.zone : null,
+      })),
+    };
+  } catch {
+    return { kind: "offline" };
+  }
+}
+
+// Gestão da TV na aba "TV de pedidos" do Operations: config + token. A
+// coluna existe só com a migração 28 — select dela falha no banco antigo e
+// a aba avisa em vez de travar.
+export type TvConfig = { token: string | null; hold: number };
+
+export async function fetchTvConfig(restaurantId: string): Promise<TvConfig | null> {
+  const client = supabase;
+  if (!client) return null;
+  const { data, error } = await client
+    .from("restaurants")
+    .select("tv_token, tv_ready_hold_seconds")
+    .eq("id", restaurantId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const row = data as { tv_token?: string | null; tv_ready_hold_seconds?: number };
+  if (row.tv_ready_hold_seconds === undefined && row.tv_token === undefined) return null;
+  return {
+    token: typeof row.tv_token === "string" ? row.tv_token : null,
+    hold: Math.min(600, Math.max(10, Number(row.tv_ready_hold_seconds) || 60)),
+  };
+}
+
+// Fase 3: Delivery settings
+export async function fetchDeliverySettings(restaurantId: string): Promise<any> {
+  const client = supabase;
+  if (!client) return null;
+  const { data, error } = await client
+    .from("delivery_settings")
+    .select("*")
+    .eq("restaurant_id", restaurantId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data;
+}
+
+export async function fetchDeliveryZones(restaurantId: string): Promise<any[]> {
+  const client = supabase;
+  if (!client) return [];
+  const { data, error } = await client
+    .from("delivery_zones")
+    .select("*")
+    .eq("restaurant_id", restaurantId)
+    .eq("active", true);
+  if (error || !data) return [];
+  return data;
+}
+
+// --------------------------------------------------------------- avaliações
+// S6: o cliente nota a mesa (1-5) + comentário na tela "thanks" e grava em
+// `nps_ratings` (migração 09). A policy `nps_select` já deixa MEMBRO ler —
+// esta é a leitura pro painel do Manager (média + distribuição + comentários).
+export type NpsRating = {
+  id: string;
+  table_id: string;
+  score: number;
+  comment: string;
+  guest_name: string;
+  created_at: string;
+};
+
+export async function fetchNpsRatings(restaurantId: string): Promise<NpsRating[]> {
+  const client = supabase;
+  if (!client) return [];
+  const { data, error } = await client
+    .from("nps_ratings")
+    .select("id, table_id, score, comment, guest_name, created_at")
+    .eq("restaurant_id", restaurantId)
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (error || !data) return [];
+  return data as NpsRating[];
+}
+
+// Token aleatório de 24 bytes (48 hex) — acima do mínimo de 32 do check
+// da migração 28. Mesmo comprimento do qr_secret: nada de token curto.
+export function generateTvToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function saveTvConfig(
+  restaurantId: string,
+  patch: { token?: string | null; hold?: number },
+): Promise<string | null> {
+  const client = supabase;
+  if (!client) return "Serviço indisponível.";
+  const payload: { tv_token?: string | null; tv_ready_hold_seconds?: number } = {};
+  if (patch.token !== undefined) {
+    if (patch.token !== null && patch.token.length < 32) {
+      return "Token inválido (mínimo de 32 caracteres).";
+    }
+    payload.tv_token = patch.token;
+  }
+  if (patch.hold !== undefined) {
+    const hold = Math.round(patch.hold);
+    if (hold < 10 || hold > 600) return "Tempo fora da faixa (10 a 600 segundos).";
+    payload.tv_ready_hold_seconds = hold;
+  }
+  const { error } = await client.from("restaurants").update(payload).eq("id", restaurantId);
+  if (!error) return null;
+  if (error.code === "23505") return "Esse token já está em uso — gere outro.";
+  if (error.code === "23514") return "Valor recusado pelo banco (10 a 600 s / token ≥ 32).";
+  return "Não foi possível salvar. Tente de novo.";
+}
+
+// ------------------------------------------------- Fase 1 (item 3): chamar garçom / pedir a conta
+// Criação e leitura passam pelas RPCs da migração 29 (mesma régua dupla do
+// pedido: segredo do QR + sessão da mesa). Sem a migração o cardápio esconde
+// os botões (RPC ausente) e o painel fica sem banner (tabela ausente).
+
+export type WaiterCallType = "waiter" | "bill";
+export type WaiterCallStatus = "open" | "attended";
+
+export type WaiterCallCreateResult =
+  | { kind: "ok"; already: boolean }
+  | { kind: "cooldown"; retryAfter: number }
+  | { kind: "error"; error: string }
+  | { kind: "unavailable" };
+
+export async function createWaiterCall(input: {
+  tableUid: string;
+  qrKey: string | null;
+  type: WaiterCallType;
+  pin: string | null;
+}): Promise<WaiterCallCreateResult> {
+  const client = supabase;
+  if (!client) return { kind: "unavailable" };
+  try {
+    const { data, error } = await client.schema("private").rpc("waiter_call_create", {
+      p_table_id: input.tableUid,
+      p_qr_key: input.qrKey,
+      p_type: input.type,
+      p_pin: input.pin,
+    });
+    if (error) return { kind: "unavailable" };
+    const raw = (data ?? {}) as {
+      ok?: boolean;
+      already?: boolean;
+      error?: string;
+      retry_after?: number;
+    };
+    if (raw.ok === true) return { kind: "ok", already: raw.already === true };
+    if (raw.error === "cooldown") {
+      return {
+        kind: "cooldown",
+        retryAfter: Math.max(1, Math.round(Number(raw.retry_after) || 60)),
+      };
+    }
+    return { kind: "error", error: String(raw.error ?? "unknown") };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+// Uma chamada mais recente por tipo: aberta (sempre) ou atendida nos
+// últimos 30 min (daí o cardápio mostra "Atendido ✓" e volta ao normal).
+export type TableWaiterCall = {
+  type: WaiterCallType;
+  status: WaiterCallStatus;
+  createdAt: string;
+  attendedAt: string | null;
+};
+
+export type WaiterCallsFetch =
+  | { kind: "ok"; calls: TableWaiterCall[] }
+  // RPC ausente (banco sem a migração 29) ou mesa recusada — esconde os botões.
+  | { kind: "unavailable" }
+  // Falha de rede: mantém o último estado conhecido em vez de piscar a UI.
+  | { kind: "error" };
+
+export async function fetchTableWaiterCalls(
+  tableUid: string,
+  qrKey: string | null,
+): Promise<WaiterCallsFetch> {
+  const client = supabase;
+  if (!client) return { kind: "unavailable" };
+  try {
+    const { data, error } = await client.schema("private").rpc("table_waiter_calls", {
+      p_table_id: tableUid,
+      p_qr_key: qrKey,
+    });
+    if (error) return isMissingRpc(error) ? { kind: "unavailable" } : { kind: "error" };
+    const raw = (data ?? {}) as {
+      ok?: boolean;
+      calls?: {
+        type?: string;
+        status?: string;
+        created_at?: string;
+        attended_at?: string | null;
+      }[];
+    };
+    if (raw.ok !== true) return { kind: "unavailable" };
+    return {
+      kind: "ok",
+      calls: (raw.calls ?? []).map((row) => ({
+        type: row.type === "bill" ? ("bill" as const) : ("waiter" as const),
+        status: row.status === "attended" ? ("attended" as const) : ("open" as const),
+        createdAt: String(row.created_at ?? ""),
+        attendedAt: row.attended_at ? String(row.attended_at) : null,
+      })),
+    };
+  } catch {
+    return { kind: "error" };
+  }
+}
+
+// Banner do painel: chamadas ABERTAS da loja (select direto, RLS de membro).
+// Banco sem a migração 29 → null e o banner some (fail-open da casa).
+export type WaiterCall = {
+  id: string;
+  tableNumber: number;
+  type: WaiterCallType;
+  status: WaiterCallStatus;
+  createdAt: string;
+};
+
+export async function fetchWaiterCalls(restaurantId: string): Promise<WaiterCall[] | null> {
+  const client = supabase;
+  if (!client) return null;
+  const { data, error } = await client
+    .from("waiter_calls")
+    .select("id, type, status, created_at, table:restaurant_tables(number)")
+    .eq("restaurant_id", restaurantId)
+    .eq("status", "open")
+    .order("created_at", { ascending: false });
+  if (error) return null;
+  const rows = (data ?? []) as {
+    id: string;
+    type: string;
+    status: string;
+    created_at: string;
+    table: { number: number } | { number: number }[] | null;
+  }[];
+  return rows.map((row) => {
+    const embeddedTable = Array.isArray(row.table) ? row.table[0] : row.table;
+    return {
+      id: String(row.id),
+      tableNumber: Number(embeddedTable?.number ?? 0),
+      type: row.type === "bill" ? ("bill" as const) : ("waiter" as const),
+      status: row.status === "attended" ? ("attended" as const) : ("open" as const),
+      createdAt: String(row.created_at),
+    };
+  });
+}
+
+// Marcar como atendida: update simples de status; attended_at/attended_by
+// são do gatilho da migração 29 (servidor, não payload). false = falha de
+// rede/RLS — o chamador refaz a leitura para reconciliar.
+export async function attendWaiterCall(id: string): Promise<boolean> {
+  const client = supabase;
+  if (!client) return false;
+  const { error } = await client.from("waiter_calls").update({ status: "attended" }).eq("id", id);
+  return !error;
 }
 
 // ---------------------------------------------------------------- S8 sessão/PIN
@@ -717,11 +1273,28 @@ export async function confirmOrder(orderUid: string): Promise<string | null> {
 const ORDER_ERROR_MESSAGES: Record<string, string> = {
   table_inactive: "Esta mesa não está aceitando pedidos agora.",
   empty_cart: "Carrinho vazio.",
+  // Migração 22 (auditoria item 11): régua de 8 pedidos por mesa em 60s.
+  rate_limited: "Muitos pedidos em seguida. Aguarde um minuto e envie de novo.",
   no_session: "A comanda da mesa não está aberta. Chame o garçom.",
   pin_invalid: "PIN incorreto. Solicite o código a quem já está na mesa.",
   pin_locked: "Mesa bloqueada temporariamente por tentativas. Chame o garçom.",
   stock: "Estoque insuficiente para um ou mais itens.",
+  // Fase 1 (item 1): item/adicional fora do catálogo ou sem vínculo com o
+  // produto (a RPC da 22/27 recusa antes de gravar qualquer coisa).
+  invalid_item:
+    "Um item do pedido não está mais disponível no cardápio. Atualize a página e tente de novo.",
   db: "Não foi possível registrar o pedido.",
+  // Fase 3 (delivery): recusas da RPC delivery_create_order.
+  delivery_disabled: "Este restaurante não está aceitando pedidos de delivery agora.",
+  delivery_paused: "O delivery está pausado no momento. Tente mais tarde.",
+  zone_required: "Escolha a região de entrega.",
+  zone_invalid: "A região de entrega escolhida não está mais disponível.",
+  takeout_disabled: "A retirada está desativada neste restaurante.",
+  min_order: "O pedido ainda não atingiu o valor mínimo.",
+  // Fase 2 (D5): pedido de EQUIPE (garçom logado) só existe no Profissional.
+  // A mensagem é a mesma da tela do garçom — o servidor é quem decide.
+  plan_required:
+    "O pedido feito pelo garçom é exclusivo do Plano Profissional. Faça upgrade para liberar.",
 };
 
 export function orderErrorMessage(code: string | undefined): string {
@@ -809,21 +1382,27 @@ export async function createOrder(input: {
   // Ambos só valem no caminho da RPC; o caminho legado não tem onde guardá-los.
   pin?: string;
   gpsUnverified?: boolean;
+  // Fase 2 (D3): idempotência — chave de retry por loja. O front gera e
+  // reenvia o mesmo id na chamada repetida (falha de rede).
+  requestId?: string;
 }): Promise<string | null> {
   if (!supabase) return "Serviço não configurado. Fale com o suporte.";
   if (!input.items.length) return "Carrinho vazio.";
 
-  const { data, error } = await privateRpc<{ ok?: boolean; error?: string; order_id?: string }>(
-    "create_order",
-    {
-      p_table_id: input.tableUid,
-      p_customer_name: input.name,
-      p_customer_phone: input.phone ?? "",
-      p_items: rpcItems(input.items, input.extraCatalog),
-      p_pin: input.pin ?? "",
-      p_gps_unverified: input.gpsUnverified === true,
-    },
-  );
+  const { data, error } = await privateRpc<{
+    ok?: boolean;
+    error?: string;
+    order_id?: string;
+    duplicate?: boolean;
+  }>("create_order", {
+    p_table_id: input.tableUid,
+    p_customer_name: input.name,
+    p_customer_phone: input.phone ?? "",
+    p_items: rpcItems(input.items, input.extraCatalog),
+    p_pin: input.pin ?? "",
+    p_gps_unverified: input.gpsUnverified === true,
+    p_request_id: input.requestId ?? null,
+  });
   if (!error) {
     if (data?.ok === true) return null;
     logRpcRefusal("create_order", data);
@@ -849,6 +1428,7 @@ export async function createOrder(input: {
     customer_name: input.name,
     customer_phone: input.phone ?? null,
     status: "received",
+    request_id: input.requestId ?? null,
   });
   if (orderError) {
     // Migração 11 rodou mas o schema `private` não está exposto: o insert
@@ -890,6 +1470,348 @@ export async function createOrder(input: {
     if (error) return error.message;
   }
   return null;
+}
+
+// --------------------------------------------------------------- Fase 3: Delivery
+// RPCs para o delivery próprio (migração 31).
+export async function createDeliveryOrder(input: {
+  restaurantId: string;
+  zoneId: string | null;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  items: OrderItem[];
+  extraCatalog: Map<string, Extra & { id?: string }>;
+  paymentType: "online" | "cash";
+  deliveryType: "delivery" | "takeout";
+  changeForCents?: number;
+  /** A2: cupom de desconto (opcional). O servidor valida e recalcula o total. */
+  couponCode?: string;
+}): Promise<{
+  error: string | null;
+  orderId?: string;
+  trackingToken?: string;
+  totalCents?: number;
+  feeCents?: number;
+  discountCents?: number;
+  couponCode?: string | null;
+  prepTimeMin?: number;
+}> {
+  if (!supabase) return { error: "Serviço não configurado. Fale com o suporte." };
+  if (!input.items.length) return { error: "Carrinho vazio." };
+
+  const { data, error } = await privateRpc<{
+    ok?: boolean;
+    error?: string;
+    order_id?: string;
+    tracking_token?: string;
+    total_cents?: number;
+    fee_cents?: number;
+    discount_cents?: number;
+    coupon_code?: string | null;
+    prep_time_min?: number;
+  }>("delivery_create_order", {
+    p_restaurant_id: input.restaurantId,
+    p_zone_id: input.zoneId,
+    p_customer_name: input.customerName,
+    p_customer_phone: input.customerPhone,
+    p_customer_email: input.customerEmail,
+    p_address: input.address ?? "",
+    p_lat: input.lat,
+    p_lng: input.lng,
+    p_items: rpcItems(input.items, input.extraCatalog),
+    p_payment_type: input.paymentType,
+    p_delivery_type: input.deliveryType,
+    p_change_for_cents: input.changeForCents ?? null,
+    p_coupon_code: input.couponCode?.trim() || null,
+  });
+  if (!error) {
+    if (data?.ok === true) {
+      return {
+        error: null,
+        orderId: data.order_id,
+        trackingToken: data.tracking_token,
+        totalCents: data.total_cents,
+        feeCents: data.fee_cents,
+        discountCents: data.discount_cents,
+        couponCode: data.coupon_code,
+        prepTimeMin: data.prep_time_min,
+      };
+    }
+    logRpcRefusal("delivery_create_order", data);
+    return { error: orderErrorMessage(data?.error) };
+  }
+  if (!isMissingRpc(error)) return { error: error.message };
+  return { error: "Não foi possível registrar o pedido. Atualize a página ou chame a equipe." };
+}
+
+/**
+ * A2: prévia do cupom de desconto no delivery. Roda a RPC anon
+ * `delivery_coupon_preview` (não consome o limite do cupom) para o cliente ver
+ * "Cupom X: -R$ Y" antes de finalizar. O servidor é a fonte da verdade: o
+ * desconto exibido aqui é só estimativa — o total real é recalculado em
+ * `createDeliveryOrder`.
+ */
+export async function previewDeliveryCoupon(input: {
+  restaurantId: string;
+  code: string;
+  subtotalCents: number;
+}): Promise<{
+  error: string | null;
+  discountCents?: number;
+  discountType?: "percentage" | "fixed";
+  discountValue?: number;
+}> {
+  if (!supabase) return { error: "Serviço não configurado. Fale com o suporte." };
+  const { data, error } = await privateRpc<{
+    ok?: boolean;
+    error?: string;
+    discount_cents?: number;
+    discount_type?: "percentage" | "fixed";
+    discount_value?: number;
+  }>("delivery_coupon_preview", {
+    p_restaurant_id: input.restaurantId,
+    p_code: input.code,
+    p_subtotal_cents: input.subtotalCents,
+  });
+  if (!error) {
+    if (data?.ok === true) {
+      return {
+        error: null,
+        discountCents: data.discount_cents,
+        discountType: data.discount_type,
+        discountValue: data.discount_value,
+      };
+    }
+    return { error: orderErrorMessage(data?.error) };
+  }
+  if (!isMissingRpc(error)) return { error: error.message };
+  return { error: "Não foi possível validar o cupom agora. Tente novamente." };
+}
+
+export async function trackDeliveryOrder(token: string): Promise<{
+  error: string | null;
+  orderId?: string;
+  restaurantId?: string;
+  status?: string;
+  paymentType?: string;
+  paymentStatus?: string;
+  customerName?: string;
+  customerPhone?: string;
+  address?: string | null;
+  zoneName?: string | null;
+  subtotalCents?: number;
+  deliveryFeeCents?: number;
+  totalCents?: number;
+  changeForCents?: number | null;
+  createdAt?: string;
+  confirmedAt?: string | null;
+  readyAt?: string | null;
+  dispatchedAt?: string | null;
+  deliveredAt?: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+}> {
+  if (!supabase) return { error: "Serviço não configurado. Fale com o suporte." };
+  const { data, error } = await privateRpc<{
+    ok?: boolean;
+    error?: string;
+    order_id?: string;
+    restaurant_id?: string;
+    status?: string;
+    payment_type?: string;
+    payment_status?: string;
+    customer_name?: string;
+    customer_phone?: string;
+    address?: string | null;
+    zone_name?: string | null;
+    subtotal_cents?: number;
+    delivery_fee_cents?: number;
+    discount_cents?: number;
+    coupon_code?: string | null;
+    total_cents?: number;
+    change_for_cents?: number | null;
+    prep_time_min?: number;
+    created_at?: string;
+    confirmed_at?: string | null;
+    ready_at?: string | null;
+    dispatched_at?: string | null;
+    delivered_at?: string | null;
+    cancelled_at?: string | null;
+    cancel_reason?: string | null;
+  }>("delivery_track", { p_token: token });
+  if (!error) {
+    if (data?.ok === true) {
+      return { error: null, ...data };
+    }
+    logRpcRefusal("delivery_track", data);
+    return { error: orderErrorMessage(data?.error) };
+  }
+  return { error: error.message };
+}
+
+// Fase 3 (item 7): checkout online do delivery/retirada. O front NÃO manda
+// valor — a edge function `delivery-checkout` lê o pedido (pelo token de
+// rastreio, que é o que prova que quem chama é o dono do pedido), monta a
+// preferência no Mercado Pago e devolve o `init_point` do checkout hospedado.
+// O token de gateway fica no servidor (private.payment_secrets).
+export async function startDeliveryCheckout(input: {
+  orderId: string;
+  trackingToken: string;
+  email: string;
+  returnUrl: string;
+}): Promise<{ initPoint: string | null; error: string | null }> {
+  if (!supabase) return { initPoint: null, error: "Serviço não configurado. Fale com o suporte." };
+  try {
+    const { data, error } = await supabase.functions.invoke("delivery-checkout", {
+      body: {
+        orderId: input.orderId,
+        trackingToken: input.trackingToken,
+        email: input.email,
+        returnUrl: input.returnUrl,
+      },
+    });
+    if (error) {
+      const status = (error as { context?: { status?: number } }).context?.status;
+      return { initPoint: null, error: deliveryCheckoutError(status) };
+    }
+    const raw = (data ?? {}) as Record<string, unknown>;
+    if (raw.ok !== true || typeof raw.initPoint !== "string")
+      return { initPoint: null, error: deliveryCheckoutError() };
+    return { initPoint: raw.initPoint, error: null };
+  } catch {
+    return { initPoint: null, error: deliveryCheckoutError() };
+  }
+}
+
+const DELIVERY_CHECKOUT_ERRORS: Record<number, string> = {
+  400: "Pedido inválido. Recarregue a página e tente de novo.",
+  404: "Pedido não encontrado.",
+  409: "Este pedido já foi pago ou não aceita pagamento online.",
+  502: "O gateway de pagamento recusou a cobrança. Tente de novo em instantes.",
+};
+
+function deliveryCheckoutError(status?: number): string {
+  if (status && DELIVERY_CHECKOUT_ERRORS[status]) return DELIVERY_CHECKOUT_ERRORS[status];
+  return "Pagamento online indisponível no momento. Use dinheiro na entrega ou chame a equipe.";
+}
+
+export async function updateDeliveryOrderStatus(
+  orderId: string,
+  newStatus:
+    | "received"
+    | "confirmed"
+    | "preparing"
+    | "ready"
+    | "dispatched"
+    | "delivered"
+    | "cancelled",
+): Promise<string | null> {
+  if (!supabase) return "Serviço não configurado. Fale com o suporte.";
+  const { data, error } = await privateRpc<{ ok?: boolean; error?: string }>(
+    "delivery_update_status",
+    { p_order_id: orderId, p_new_status: newStatus },
+  );
+  if (!error) {
+    if (data?.ok === true) return null;
+    logRpcRefusal("delivery_update_status", data);
+    return orderErrorMessage(data?.error);
+  }
+  return error.message;
+}
+
+export async function pauseDelivery(
+  restaurantId: string,
+  pauseUntil: string | null,
+): Promise<string | null> {
+  if (!supabase) return "Serviço não configurado. Fale com o suporte.";
+  const { data, error } = await privateRpc<{
+    ok?: boolean;
+    error?: string;
+    paused_until?: string | null;
+  }>("delivery_pause", { p_restaurant_id: restaurantId, p_pause_until: pauseUntil });
+  if (!error) {
+    if (data?.ok === true) return null;
+    logRpcRefusal("delivery_pause", data);
+    return orderErrorMessage(data?.error);
+  }
+  return error.message;
+}
+
+export async function saveDeliverySettings(
+  restaurantId: string,
+  input: {
+    enabled: boolean;
+    takeout_enabled: boolean;
+    min_order_cents: number;
+    prep_time_min: number;
+    hours: any[];
+  },
+): Promise<string | null> {
+  if (!supabase) return "Serviço não configurado. Fale com o suporte.";
+  const { error } = await supabase
+    .from("delivery_settings")
+    .upsert({
+      restaurant_id: restaurantId,
+      enabled: input.enabled,
+      takeout_enabled: input.takeout_enabled,
+      min_order_cents: input.min_order_cents,
+      prep_time_min: input.prep_time_min,
+      hours: input.hours,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("restaurant_id", restaurantId);
+  return error ? error.message : null;
+}
+
+export async function saveDeliveryZone(
+  restaurantId: string,
+  zoneId: string | null,
+  input: {
+    name: string;
+    fee_cents: number;
+    min_order_cents: number;
+    polygon: any;
+  },
+): Promise<string | null> {
+  if (!supabase) return "Serviço não configurado. Fale com o suporte.";
+  const payload = {
+    restaurant_id: restaurantId,
+    name: input.name,
+    fee_cents: input.fee_cents,
+    min_order_cents: input.min_order_cents,
+    polygon: input.polygon,
+    active: true,
+  };
+  let error: any;
+  if (zoneId) {
+    const { error: e } = await supabase
+      .from("delivery_zones")
+      .update(payload)
+      .eq("id", zoneId)
+      .eq("restaurant_id", restaurantId);
+    error = e;
+  } else {
+    const { error: e } = await supabase.from("delivery_zones").insert(payload);
+    error = e;
+  }
+  return error ? error.message : null;
+}
+
+export async function deleteDeliveryZone(
+  restaurantId: string,
+  zoneId: string,
+): Promise<string | null> {
+  if (!supabase) return "Serviço não configurado. Fale com o suporte.";
+  const { error } = await supabase
+    .from("delivery_zones")
+    .delete()
+    .eq("id", zoneId)
+    .eq("restaurant_id", restaurantId);
+  return error ? error.message : null;
 }
 
 export async function updateOrderStatus(orderUid: string, status: Status): Promise<string | null> {
@@ -1051,7 +1973,13 @@ async function legacyCloseBill(input: {
 // Escopo pessoa fica de fora — cada pessoa tem a sua bill. Banco sem a 14 /
 // RLS / sem conta → null (o close_bill do servidor ainda reusa a bill aberta
 // por baixo).
-export async function fetchOpenBill(tableUid: string): Promise<{
+// D-6 (migração 20): com `qrKey` a leitura do PWA passa pela RPC
+// `table_bill` (exige o segredo do QR); sem chave é a equipe logada lendo
+// direto (policy membro) ou o caminho legado de banco antigo.
+export async function fetchOpenBill(
+  tableUid: string,
+  qrKey?: string | null,
+): Promise<{
   billId: string;
   subtotal: number;
   serviceFee: number;
@@ -1062,6 +1990,31 @@ export async function fetchOpenBill(tableUid: string): Promise<{
 } | null> {
   const client = supabase;
   if (!client) return null;
+  const mapBill = (row: Record<string, unknown>) => ({
+    billId: String(row.id ?? ""),
+    subtotal: num(row.subtotal),
+    serviceFee: num(row.service_fee),
+    discount: num(row.discount_amount),
+    tip: num(row.tip_amount),
+    total: num(row.total),
+    paidAmount: num(row.paid_amount),
+  });
+  if (qrKey) {
+    const { data, error } = await client.schema("private").rpc("table_bill", {
+      p_table_id: tableUid,
+      p_qr_key: qrKey,
+    });
+    if (!error) {
+      const raw = (data ?? {}) as {
+        ok?: boolean;
+        bill?: Record<string, unknown> | null;
+      };
+      const row = raw.ok === true ? (raw.bill ?? null) : null;
+      return row ? mapBill(row) : null;
+    }
+    if (!isMissingRpc(error)) return null;
+    // Banco sem a migração 20: cai no select direto (fail-open).
+  }
   const { data, error } = await client
     .from("bills")
     .select("id, subtotal, service_fee, discount_amount, tip_amount, total, paid_amount")
@@ -1072,16 +2025,7 @@ export async function fetchOpenBill(tableUid: string): Promise<{
     .limit(1)
     .maybeSingle();
   if (error || !data) return null;
-  const row = data as Record<string, unknown>;
-  return {
-    billId: String(row.id ?? ""),
-    subtotal: num(row.subtotal),
-    serviceFee: num(row.service_fee),
-    discount: num(row.discount_amount),
-    tip: num(row.tip_amount),
-    total: num(row.total),
-    paidAmount: num(row.paid_amount),
-  };
+  return mapBill(data as Record<string, unknown>);
 }
 
 // Cobrança Pix dinâmica (Mercado Pago) — edge function `pix-charge`. O token
@@ -1393,6 +2337,39 @@ const planCheckoutError = (status?: number): string =>
   (status && PLAN_CHECKOUT_STATUS_MESSAGES[status]) ||
   "Não foi possível abrir o checkout. Tente novamente em instantes.";
 
+// Exclusão de conta (LGPD art. 18 — auditoria 2026-10-29, item D-4): o
+// apagado real é server-side — a edge `account-delete` v2 chama a RPC
+// `private.close_restaurant_account` (migração 26), que transforma a loja
+// em TÚMULO anonimizado e retém só o financeiro (5 anos, sem dado pessoal);
+// aqui só invocamos e traduzimos o erro (409 = loja com outros membros ou
+// assinatura ativa).
+export async function deleteAccount(): Promise<{ error: string | null }> {
+  if (!supabase) return { error: "Serviço não configurado. Fale com o suporte." };
+  try {
+    const { data, error } = await supabase.functions.invoke("account-delete", {
+      body: { confirm: "EXCLUIR" },
+    });
+    if (error) {
+      const context = (error as { context?: Response }).context;
+      if (context && typeof context.json === "function") {
+        try {
+          const body = (await context.json()) as { error?: string };
+          if (typeof body.error === "string" && body.error) return { error: body.error };
+        } catch {
+          // corpo não é JSON legível — cai no genérico abaixo
+        }
+      }
+      return { error: "Não foi possível excluir a conta. Tente novamente em instantes." };
+    }
+    const raw = (data ?? {}) as { ok?: boolean; error?: string };
+    if (raw.ok !== true)
+      return { error: raw.error ?? "Não foi possível excluir a conta. Tente novamente." };
+    return { error: null };
+  } catch {
+    return { error: "Não foi possível excluir a conta. Tente novamente em instantes." };
+  }
+}
+
 export async function startPlanCheckout(input: {
   restaurantId: string;
   plan: string;
@@ -1657,6 +2634,410 @@ export async function fetchBills(
   return ((data ?? []) as unknown as BillRow[]).map(normalizeBillRow);
 }
 
+// ------------------------------------------------------------
+// Caixa do dia (migração 23) — página Fechamento & pagamentos.
+// A página inteira funciona sem a migração; só a aba Caixa avisa.
+// ------------------------------------------------------------
+export type CashSession = {
+  id: string;
+  status: "aberta" | "fechada";
+  openedAt: string;
+  closedAt: string | null;
+  openingAmount: number;
+  countedAmount: number | null;
+  expectedAmount: number | null;
+  difference: number | null;
+  notes: string | null;
+};
+
+// Sessão + quem abriu/fechou (conferência do dono/gerente).
+export type CashSessionHistory = CashSession & {
+  openedBy: string | null;
+  closedBy: string | null;
+};
+
+export type CashMovement = {
+  id: string;
+  kind: "sangria" | "suprimento";
+  amount: number;
+  reason: string;
+  createdAt: string;
+};
+
+export type CashSummary = {
+  session: CashSession;
+  byMethod: Record<string, number>;
+  total: number;
+  cash: number;
+  bills: number;
+  sangrias: number;
+  suprimentos: number;
+  expectedCash: number;
+  movements: CashMovement[];
+};
+
+const CASH_SESSION_FIELDS =
+  "id, status, opened_at, closed_at, opening_amount, counted_amount, expected_amount, difference, notes";
+
+const CASH_ERROR_MESSAGES: Record<string, string> = {
+  already_open: "Já existe um caixa aberto nesta loja. Feche o caixa atual antes de abrir outro.",
+  invalid_amount: "Informe um valor válido.",
+  session_closed: "Este caixa já foi fechado.",
+  session_not_found: "Caixa não encontrado.",
+  forbidden: "Você não tem permissão para mexer no caixa.",
+  invalid_kind: "Movimento de caixa inválido.",
+};
+
+const isMissingTable = (error: { code?: string | null; message?: string | null }) =>
+  error.code === "42P01" ||
+  error.code === "PGRST205" ||
+  /does not exist|could not find the table/i.test(error.message ?? "");
+
+const normalizeCashSession = (row: Record<string, unknown>): CashSession => ({
+  id: String(row.id ?? ""),
+  status: row.status === "fechada" ? "fechada" : "aberta",
+  openedAt: String(row.opened_at ?? ""),
+  closedAt: row.closed_at ? String(row.closed_at) : null,
+  openingAmount: num(row.opening_amount),
+  countedAmount: row.counted_amount == null ? null : num(row.counted_amount),
+  expectedAmount: row.expected_amount == null ? null : num(row.expected_amount),
+  difference: row.difference == null ? null : num(row.difference),
+  notes: (row.notes as string | null) ?? null,
+});
+
+const normalizeCashMovement = (row: Record<string, unknown>): CashMovement => ({
+  id: String(row.id ?? ""),
+  kind: row.kind === "suprimento" ? "suprimento" : "sangria",
+  amount: num(row.amount),
+  reason: String(row.reason ?? ""),
+  createdAt: String(row.created_at ?? ""),
+});
+
+const CASH_UNAVAILABLE =
+  "Caixa do dia indisponível: aplique a migração 23 e habilite as funções do caixa em Settings → API → Functions.";
+
+const cashRefusal = (code: string | undefined) =>
+  CASH_ERROR_MESSAGES[String(code ?? "")] ?? "Não foi possível concluir a operação do caixa.";
+
+export async function fetchCashSession(restaurantId: string): Promise<{
+  open: CashSession | null;
+  movements: CashMovement[];
+  lastClosed: CashSession | null;
+  unavailable: boolean;
+}> {
+  const empty = {
+    open: null,
+    movements: [] as CashMovement[],
+    lastClosed: null,
+    unavailable: false,
+  };
+  const client = supabase;
+  if (!client) return { ...empty, unavailable: true };
+
+  const { data, error } = await client
+    .from("cash_sessions")
+    .select(CASH_SESSION_FIELDS)
+    .eq("restaurant_id", restaurantId)
+    .order("opened_at", { ascending: false })
+    .limit(10);
+  if (error) return { ...empty, unavailable: isMissingTable(error) };
+
+  const sessions = (data ?? []).map((row) =>
+    normalizeCashSession(row as unknown as Record<string, unknown>),
+  );
+  const open = sessions.find((session) => session.status === "aberta") ?? null;
+  const lastClosed = sessions.find((session) => session.status === "fechada") ?? null;
+
+  let movements: CashMovement[] = [];
+  if (open) {
+    const { data: rows } = await client
+      .from("cash_movements")
+      .select("id, kind, amount, reason, created_at")
+      .eq("session_id", open.id)
+      .order("created_at", { ascending: false });
+    movements = (rows ?? []).map((row) =>
+      normalizeCashMovement(row as unknown as Record<string, unknown>),
+    );
+  }
+
+  return { open, movements, lastClosed, unavailable: false };
+}
+
+// Histórico de caixas do período (página Financeiro). A RLS da migração 23 já
+// libera leitura para a equipe; sem a migração a seção avisa e degrada.
+export async function fetchCashSessions(
+  restaurantId: string,
+  range: { from: string; to: string },
+): Promise<{ rows: CashSessionHistory[]; unavailable: boolean }> {
+  const client = supabase;
+  if (!client) return { rows: [], unavailable: true };
+  const { data, error } = await client
+    .from("cash_sessions")
+    .select(
+      "id, status, opened_at, closed_at, opening_amount, counted_amount, expected_amount, difference, notes, opened_by, closed_by",
+    )
+    .eq("restaurant_id", restaurantId)
+    .gte("opened_at", range.from)
+    .lt("opened_at", range.to)
+    .order("opened_at", { ascending: false })
+    .limit(200);
+  if (error) return { rows: [], unavailable: isMissingTable(error) };
+  return {
+    rows: (data ?? []).map((row) => ({
+      ...normalizeCashSession(row as unknown as Record<string, unknown>),
+      openedBy: (row.opened_by as string | null) ?? null,
+      closedBy: (row.closed_by as string | null) ?? null,
+    })),
+    unavailable: false,
+  };
+}
+
+export async function openCashSession(input: {
+  restaurantId: string;
+  amount: number;
+}): Promise<{ ok: boolean; error?: string; unavailable?: boolean }> {
+  if (!supabase)
+    return { ok: false, unavailable: true, error: "Serviço não configurado. Fale com o suporte." };
+  const { data, error } = await privateRpc<{ ok?: boolean; error?: string }>("open_cash_session", {
+    p_restaurant: input.restaurantId,
+    p_amount: round2(input.amount),
+  });
+  if (error) {
+    return isMissingRpc(error)
+      ? { ok: false, unavailable: true, error: CASH_UNAVAILABLE }
+      : { ok: false, error: error.message };
+  }
+  if (data?.ok !== true) return { ok: false, error: cashRefusal(data?.error) };
+  return { ok: true };
+}
+
+export async function registerCashMovement(input: {
+  sessionId: string;
+  kind: "sangria" | "suprimento";
+  amount: number;
+  reason?: string;
+}): Promise<{ ok: boolean; error?: string; unavailable?: boolean }> {
+  if (!supabase)
+    return { ok: false, unavailable: true, error: "Serviço não configurado. Fale com o suporte." };
+  const { data, error } = await privateRpc<{ ok?: boolean; error?: string }>(
+    "register_cash_movement",
+    {
+      p_session: input.sessionId,
+      p_kind: input.kind,
+      p_amount: round2(input.amount),
+      p_reason: input.reason ?? "",
+    },
+  );
+  if (error) {
+    return isMissingRpc(error)
+      ? { ok: false, unavailable: true, error: CASH_UNAVAILABLE }
+      : { ok: false, error: error.message };
+  }
+  if (data?.ok !== true) return { ok: false, error: cashRefusal(data?.error) };
+  return { ok: true };
+}
+
+export async function closeCashSession(input: {
+  sessionId: string;
+  counted: number;
+  notes?: string;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  unavailable?: boolean;
+  expectedCash?: number;
+  difference?: number;
+}> {
+  if (!supabase)
+    return { ok: false, unavailable: true, error: "Serviço não configurado. Fale com o suporte." };
+  const { data, error } = await privateRpc<{
+    ok?: boolean;
+    error?: string;
+    expected_cash?: number;
+    difference?: number;
+  }>("close_cash_session", {
+    p_session: input.sessionId,
+    p_counted: round2(input.counted),
+    p_notes: input.notes ?? null,
+  });
+  if (error) {
+    return isMissingRpc(error)
+      ? { ok: false, unavailable: true, error: CASH_UNAVAILABLE }
+      : { ok: false, error: error.message };
+  }
+  if (data?.ok !== true) return { ok: false, error: cashRefusal(data?.error) };
+  return {
+    ok: true,
+    expectedCash: num(data.expected_cash),
+    difference: num(data.difference),
+  };
+}
+
+export async function fetchCashSummary(
+  sessionId: string,
+): Promise<{ summary: CashSummary | null; unavailable: boolean }> {
+  if (!supabase) return { summary: null, unavailable: true };
+  const { data, error } = await privateRpc<Record<string, unknown>>("cash_summary", {
+    p_session: sessionId,
+  });
+  if (error) return { summary: null, unavailable: isMissingRpc(error) };
+  if (!data || data.ok !== true) return { summary: null, unavailable: false };
+  const rawSession = data.session as Record<string, unknown> | undefined;
+  if (!rawSession) return { summary: null, unavailable: false };
+  const byMethodRaw = (data.by_method ?? {}) as Record<string, unknown>;
+  const byMethod: Record<string, number> = {};
+  for (const [method, value] of Object.entries(byMethodRaw)) byMethod[method] = num(value);
+  const movements = Array.isArray(data.movements)
+    ? (data.movements as Record<string, unknown>[]).map(normalizeCashMovement)
+    : [];
+  return {
+    summary: {
+      session: normalizeCashSession(rawSession),
+      byMethod,
+      total: num(data.total),
+      cash: num(data.cash),
+      bills: Number(data.bills ?? 0),
+      sangrias: num(data.sangrias),
+      suprimentos: num(data.suprimentos),
+      expectedCash: num(data.expected_cash),
+      movements,
+    },
+    unavailable: false,
+  };
+}
+
+// Totais por forma de pagamento num período (histórico/fechamento).
+export async function fetchPaymentTotals(
+  restaurantId: string,
+  range: { from: string; to: string },
+): Promise<Record<string, number>> {
+  const client = supabase;
+  if (!client) return {};
+  const { data, error } = await client
+    .from("payment_transactions")
+    .select("method, amount")
+    .eq("restaurant_id", restaurantId)
+    .eq("status", "approved")
+    .gte("created_at", range.from)
+    .lt("created_at", range.to)
+    .limit(2000);
+  if (error) return {};
+  const totals: Record<string, number> = {};
+  for (const row of data ?? []) {
+    const method = String(row.method ?? "");
+    totals[method] = num(totals[method]) + num(row.amount);
+  }
+  for (const method of Object.keys(totals)) totals[method] = round2(totals[method]!);
+  return totals;
+}
+
+// Recebimentos de uma conta (histórico + reimpressão do recibo).
+export type BillPayment = {
+  method: string;
+  status: string;
+  amount: number;
+  receivedAmount: number | null;
+  changeAmount: number | null;
+  paidAt: string | null;
+};
+
+export async function fetchBillPayments(billId: string): Promise<BillPayment[]> {
+  const client = supabase;
+  if (!client) return [];
+  const { data, error } = await client
+    .from("payment_transactions")
+    .select("method, status, amount, received_amount, change_amount, paid_at")
+    .eq("bill_id", billId)
+    .order("created_at", { ascending: true });
+  if (error) return [];
+  return (data ?? []).map((row) => ({
+    method: String(row.method ?? ""),
+    status: String(row.status ?? ""),
+    amount: num(row.amount),
+    receivedAmount: row.received_amount == null ? null : num(row.received_amount),
+    changeAmount: row.change_amount == null ? null : num(row.change_amount),
+    paidAt: row.paid_at ? String(row.paid_at) : null,
+  }));
+}
+
+// Itens de uma conta fechada (recibo reimpresso pelo histórico).
+export type BillItemLine = { name: string; quantity: number; unitPrice: number };
+
+export async function fetchBillItems(billId: string): Promise<BillItemLine[]> {
+  const client = supabase;
+  if (!client) return [];
+  const { data, error } = await client
+    .from("bill_orders")
+    .select("orders(order_items(name, quantity, unit_price))")
+    .eq("bill_id", billId);
+  if (error) return [];
+  const lines: BillItemLine[] = [];
+  for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
+    const embedded = row.orders;
+    const orders = Array.isArray(embedded) ? embedded : embedded ? [embedded] : [];
+    for (const order of orders as Record<string, unknown>[]) {
+      const items = Array.isArray(order.order_items) ? order.order_items : [];
+      for (const item of items as Record<string, unknown>[]) {
+        lines.push({
+          name: String(item.name ?? ""),
+          quantity: Number(item.quantity ?? 0),
+          unitPrice: num(item.unit_price),
+        });
+      }
+    }
+  }
+  return lines;
+}
+
+// Conta fechada com a composição gravada (recibo fiel).
+export type BillDetail = {
+  id: string;
+  table: number | null;
+  scope: "mesa" | "pessoa";
+  customerName: string | null;
+  subtotal: number;
+  serviceFee: number;
+  discount: number;
+  tip: number;
+  total: number;
+  paidAmount: number;
+  status: "aberta" | "quitada" | "cancelled";
+  createdAt: string;
+};
+
+export async function fetchBillDetail(billId: string): Promise<BillDetail | null> {
+  const client = supabase;
+  if (!client) return null;
+  const { data, error } = await client
+    .from("bills")
+    .select(
+      "id, scope, customer_name, subtotal, service_fee, discount_amount, tip_amount, total, paid_amount, status, created_at, table:restaurant_tables(number)",
+    )
+    .eq("id", billId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const row = data as unknown as Record<string, unknown>;
+  const embedded = row.table;
+  const table = Array.isArray(embedded) ? embedded[0] : embedded;
+  return {
+    id: String(row.id ?? ""),
+    table: (table as { number?: number } | null)?.number ?? null,
+    scope: row.scope === "pessoa" ? "pessoa" : "mesa",
+    customerName: (row.customer_name as string | null) ?? null,
+    subtotal: num(row.subtotal),
+    serviceFee: num(row.service_fee),
+    discount: num(row.discount_amount),
+    tip: num(row.tip_amount),
+    total: num(row.total),
+    paidAmount: num(row.paid_amount),
+    status:
+      row.status === "aberta" || row.status === "cancelled"
+        ? (row.status as BillDetail["status"])
+        : "quitada",
+    createdAt: String(row.created_at ?? ""),
+  };
+}
+
 export async function syncProducts(
   next: Product[],
   ctx: { restaurantId: string; current: Product[]; categories: Category[] },
@@ -1698,6 +3079,8 @@ export async function syncProducts(
       // no diff é por JSON, porque o array é ordenado pelo normalizeWindows.
       stock_qty: product.stockQty,
       schedule: product.windows.length ? product.windows : null,
+      // Migração 34: preço "de"/riscado (display only). `null` = sem promo.
+      compare_at_price: product.compareAtPrice ?? null,
     };
     if (categoryId) payload.category_id = categoryId;
     if (isNew) {
@@ -1716,6 +3099,7 @@ export async function syncProducts(
       Boolean(old!.popular) !== Boolean(product.popular) ||
       old!.category !== product.category ||
       (old!.stockQty ?? null) !== (product.stockQty ?? null) ||
+      (old!.compareAtPrice ?? null) !== (product.compareAtPrice ?? null) ||
       JSON.stringify(old!.windows ?? []) !== JSON.stringify(product.windows);
     if (!changed) continue;
     const { error } = await supabase.from("products").update(payload).eq("id", product.id);
@@ -1746,6 +3130,31 @@ export async function saveProductSuggestions(input: {
       product_id: input.productId,
       suggested_id: suggestedId,
       position: index,
+    })),
+  );
+  return error ? error.message : null;
+}
+
+// Fase 1 (item 1): reescreve os vínculos adicional↔produto de UM produto
+// (molde de saveProductSuggestions). Roda SÓ depois do syncProducts dar
+// certo — o id do produto novo nasce no cliente e a FK precisa existir.
+export async function saveProductExtras(input: {
+  restaurantId: string;
+  productId: string;
+  ids: string[];
+}): Promise<string | null> {
+  if (!supabase) return "Serviço não configurado. Fale com o suporte.";
+  const { error: deleteError } = await supabase
+    .from("product_extra_links")
+    .delete()
+    .eq("product_id", input.productId);
+  if (deleteError) return deleteError.message;
+  if (!input.ids.length) return null;
+  const { error } = await supabase.from("product_extra_links").insert(
+    input.ids.map((extraId) => ({
+      restaurant_id: input.restaurantId,
+      product_id: input.productId,
+      extra_id: extraId,
     })),
   );
   return error ? error.message : null;
@@ -1899,17 +3308,35 @@ export async function addTeamMember(input: {
   role: Role;
 }): Promise<string | null> {
   if (!supabase) return "Serviço não configurado. Fale com o suporte.";
-  const { data: profile, error } = await supabase
-    .from("profiles")
-    .select("id")
-    .ilike("email", input.email)
-    .maybeSingle();
-  if (error) return error.message;
-  if (!profile)
+  // D-9 (auditoria 2026-10-29 / migração 21): o "diretório" de perfis virou
+  // a RPC private.find_profile_by_email — só dono/gerente consulta, match
+  // exato case-insensitive (sem curinga). Banco ainda sem a RPC (ou sem a
+  // função habilitada), cai no select direto, que vale ANTES da migração 21
+  // (fail-open, mesmo molde do fetchTableOrders / D-6).
+  const { data: found, error: rpcError } = await supabase
+    .schema("private")
+    .rpc("find_profile_by_email", { p_email: input.email });
+  let profileId: string | null = null;
+  if (rpcError) {
+    if (!isMissingRpc(rpcError)) return rpcError.message;
+    const { data: profile, error } = await supabase
+      .from("profiles")
+      .select("id")
+      .ilike("email", input.email)
+      .maybeSingle();
+    if (error) return error.message;
+    profileId = (profile as { id: string } | null)?.id ?? null;
+  } else {
+    // 0 linhas também quando o caller não é dono/gerente de loja nenhuma —
+    // a UI só chega aqui com perfil de equipe, então a mensagem abaixo
+    // continua certa no fluxo real.
+    profileId = ((found as { id: string }[] | null) ?? [])[0]?.id ?? null;
+  }
+  if (!profileId)
     return "Nenhuma conta encontrada com esse e-mail. Peça para a pessoa se cadastrar em /cadastro primeiro.";
   const { error: insertError } = await supabase.from("restaurant_members").insert({
     restaurant_id: input.restaurantId,
-    user_id: (profile as { id: string }).id,
+    user_id: profileId,
     role: input.role,
   });
   if (insertError) {

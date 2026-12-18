@@ -19,9 +19,12 @@ select plan(5);
 insert into auth.users (id, email) values
   ('d1200000-0000-4000-8000-000000000001', 'donoa12@teste.local');
 
-insert into public.restaurants (id, owner_id, name, slug) values
+-- Profissional de propósito (migração 30): aqui o teste é da régua de
+-- frequência, não do plano — pedido de membro em loja Básica seria recusado
+-- com plan_required antes de contar o flood.
+insert into public.restaurants (id, owner_id, name, slug, plan) values
   ('a1200000-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'd1200000-0000-4000-8000-000000000001',
-   'Loja A 12', 'teste-rate-12');
+   'Loja A 12', 'teste-rate-12', 'profissional');
 
 insert into public.restaurant_members (restaurant_id, user_id, role) values
   ('a1200000-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'd1200000-0000-4000-8000-000000000001', 'dono');

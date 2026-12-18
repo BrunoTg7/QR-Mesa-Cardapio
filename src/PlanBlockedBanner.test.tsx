@@ -9,6 +9,7 @@ import PlanBlockedBanner from "./PlanBlockedBanner";
 const renderBanner = (extra?: { state?: "vencido" | "suspenso"; note?: string | null }) => {
   const onSubscribe = vi.fn();
   const onVerify = vi.fn();
+  const onDismiss = vi.fn();
   render(
     <PlanBlockedBanner
       state={extra?.state ?? "vencido"}
@@ -16,9 +17,10 @@ const renderBanner = (extra?: { state?: "vencido" | "suspenso"; note?: string | 
       note={extra?.note ?? null}
       onSubscribe={onSubscribe}
       onVerify={onVerify}
+      onDismiss={onDismiss}
     />,
   );
-  return { onSubscribe, onVerify };
+  return { onSubscribe, onVerify, onDismiss };
 };
 describe("PlanBlockedBanner", () => {
   it("no estado vencido fala do fim do teste", () => {
@@ -58,6 +60,7 @@ describe("PlanBlockedBanner", () => {
         note={null}
         onSubscribe={vi.fn(() => pending)}
         onVerify={vi.fn()}
+        onDismiss={vi.fn()}
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: /assinar por/i }));
@@ -82,5 +85,11 @@ describe("PlanBlockedBanner", () => {
   it("sem nota não sobra role=status no banner", () => {
     renderBanner();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("o X dispensa o banner (volta só no próximo F5)", async () => {
+    const { onDismiss } = renderBanner();
+    await userEvent.click(screen.getByRole("button", { name: "Fechar aviso" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

@@ -27,6 +27,9 @@ export type QrVisual = {
   cornerSquare: QrCornerSquareType;
   cornerDot: QrCornerDotType;
   gradient?: QrGradient;
+  // Campos "panel*": o painel/moldura que existia ao redor do QR. Hoje NÃO é
+  // renderizado — o dono não quer a "área redonda": o código fica sozinho na
+  // faixa central, com o quiet zone próprio (4 módulos) que garante a leitura.
   /** Aro decorativo desenhado ao redor do painel do QR (CSS background). */
   panelRing?: string;
   /** Mesmo aro em modelo estruturado, para o renderizador de exportação. */
@@ -38,6 +41,8 @@ export type QrVisual = {
   panelRadius: number;
   /** Respiro extra do bloco branco (quiet zone) em px. */
   quietBoost: number;
+  /** Quando true, o fundo do QR fica transparente (exportação PNG/SVG). */
+  transparentBg?: boolean;
 };
 
 export function hexAlpha(hex: string, alpha: number): string {
@@ -178,6 +183,81 @@ export function getQrVisual(style: QrStyle): QrVisual {
         quietBoost: 2,
       };
 
+    // Dotted Minimal — pontos pequenos e espaçados, aro capilar.
+    case "dotted":
+      return {
+        dotsType: "dots",
+        cornerSquare: "dot",
+        cornerDot: "dot",
+        panelBorder: `1.5px dotted ${hexAlpha(fg, 0.55)}`,
+        panelGlow: "0 4px 12px rgba(0,0,0,0.05)",
+        panelPadding: 6,
+        panelRadius: 10,
+        quietBoost: 2,
+      };
+
+    // Rounded Blocks — módulos grandes e arredondados com cantos retos.
+    case "rounded-blocks":
+      return {
+        dotsType: "rounded",
+        cornerSquare: "square",
+        cornerDot: "dot",
+        panelBorder: "none",
+        panelGlow: "0 6px 16px rgba(0,0,0,0.08)",
+        panelPadding: 8,
+        panelRadius: 20,
+        quietBoost: 3,
+      };
+
+    // Pixel Art — módulos retos, sem borda, visual retrô/geométrico.
+    case "pixel":
+      return {
+        dotsType: "square",
+        cornerSquare: "square",
+        cornerDot: "square",
+        panelBorder: "none",
+        panelGlow: "0 4px 10px rgba(0,0,0,0.06)",
+        panelPadding: 6,
+        panelRadius: 0,
+        quietBoost: 2,
+      };
+
+    // Gradient Fade — o degradê "desaparece" do centro para as bordas.
+    case "fade":
+      return {
+        dotsType: "rounded",
+        cornerSquare: "extra-rounded",
+        cornerDot: "dot",
+        gradient: {
+          type: "linear",
+          rotation: 90,
+          colorStops: [
+            { offset: 0, color: shiftColor(fg, 90) },
+            { offset: 0.45, color: shiftColor(fg, 20) },
+            { offset: 1, color: fg },
+          ],
+        },
+        panelBorder: `1px solid ${hexAlpha(fg, 0.16)}`,
+        panelGlow: `0 8px 20px ${hexAlpha(fg, 0.18)}`,
+        panelPadding: 9,
+        panelRadius: 24,
+        quietBoost: 4,
+      };
+
+    // Transparent Background — fundo 100% transparente (PNG/SVG vetorial).
+    case "transparent":
+      return {
+        dotsType: "square",
+        cornerSquare: "square",
+        cornerDot: "square",
+        panelBorder: "none",
+        panelGlow: "0 4px 12px rgba(0,0,0,0.06)",
+        panelPadding: 4,
+        panelRadius: 0,
+        quietBoost: 0,
+        transparentBg: true,
+      };
+
     // Quadrado Clássico — módulos e cantos angulares tradicionais.
     case "square":
     default:
@@ -195,24 +275,94 @@ export function getQrVisual(style: QrStyle): QrVisual {
 }
 
 /**
- * Fração da largura do cartão ocupada pelo bloco do QR Code.
- * Calibrada por suporte para o código aproveitar a área central disponível
- * (a faixa entre cabeçalho e rodapé é a maior parte do cartão) e continuar
- * entre 4 cm e 6 cm físicos — leitura tranquila de longe sem disputar espaço
- * com os textos.
+ * Dimensões físicas de cada suporte (fonte única de verdade).
+ * Morava em `lib/qrExport.ts` — foi movido para cá para que a regra do QR
+ * (`getQrMm`) use exatamente a mesma largura sem importar o módulo de
+ * exportação (evita ciclo de import).
  */
-export function getQrRatio(format: QrDisplayFormat): number {
-  switch (format) {
-    case "quadrado":
-      return 0.48;
-    case "compacto":
-      return 0.52;
-    case "a5":
-      return 0.4;
-    case "tstand":
-    default:
-      return 0.52;
+export const DISPLAY_FORMAT_DIMENSIONS: Record<
+  QrDisplayFormat,
+  {
+    widthMm: number;
+    heightMm: number;
+    label: string;
+    ratio: string;
+    widthPx300: number;
+    heightPx300: number;
+    /**
+     * Altura reservada (mm) para o cabeçalho e o rodapé — o resto da folha
+     * é do QR. O tamanho do QR em mm mora em `getQrMm()` (lib/qrTheme.ts).
+     */
+    headerMm: number;
+    footerMm: number;
   }
+> = {
+  tstand: {
+    widthMm: 100,
+    heightMm: 150,
+    label: "Display T-Stand / Acrílico (10 × 15 cm - A6)",
+    ratio: "10/15",
+    widthPx300: 1181,
+    heightPx300: 1772,
+    headerMm: 38,
+    footerMm: 42,
+  },
+  quadrado: {
+    widthMm: 100,
+    heightMm: 100,
+    label: "Adesivo / Mini Display (10 × 10 cm)",
+    ratio: "1/1",
+    widthPx300: 1181,
+    heightPx300: 1181,
+    headerMm: 22,
+    footerMm: 27,
+  },
+  compacto: {
+    widthMm: 80,
+    heightMm: 120,
+    label: "Mini Display L Compacto (8 × 12 cm)",
+    ratio: "8/12",
+    widthPx300: 945,
+    heightPx300: 1417,
+    headerMm: 30,
+    footerMm: 36,
+  },
+  a5: {
+    widthMm: 148,
+    heightMm: 210,
+    label: "Folha Completa / Cardápio (15 × 21 cm - A5)",
+    ratio: "148/210",
+    widthPx300: 1748,
+    heightPx300: 2480,
+    headerMm: 42,
+    footerMm: 46,
+  },
+};
+
+/**
+ * Proporção do QR Code em relação à LARGURA do cartão.
+ *
+ * Regra única para TODOS os suportes: o QR ocupa sempre 45% da largura do
+ * cartão. Antes cada formato tinha uma medida solta (56 / 45 / 42 / 82 mm) e
+ * o dono via um card com o QR enorme e outro com o QR pequeno — não fazia
+ * sentido. Com a proporção fixa, todos os formatos mostram o MESMO QR
+ * (relativo ao cartão) e o 10 × 10 continua exatamente como ele aprovou.
+ */
+export const QR_WIDTH_RATIO = 0.45;
+
+/**
+ * Largura do QR Code em MILÍMETROS por suporte (fonte única).
+ *
+ * Medir em mm garante: (1) QR grande o bastante para ler de longe, (2) o
+ * mesmo tamanho físico na tela e no arquivo exportado, (3) espaço para o
+ * texto SEM cortar frase.
+ *
+ * Regra: `qrMm` é sempre 45% da largura do cartão — o QR nunca invade o
+ * cabeçalho/rodapé e nunca fica "do tamanho do mundo".
+ */
+export function getQrMm(format: QrDisplayFormat): number {
+  const dims = DISPLAY_FORMAT_DIMENSIONS[format] || DISPLAY_FORMAT_DIMENSIONS.tstand;
+  return Math.round(dims.widthMm * QR_WIDTH_RATIO);
 }
 
 /** Cria um gradiente linear em canvas a partir do mesmo modelo usado na tela. */

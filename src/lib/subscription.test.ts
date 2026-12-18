@@ -8,6 +8,7 @@ import {
   planLabel,
   planPrice,
   planPriceLabel,
+  planStatusLabel,
   subscriptionState,
   tableLimit,
   tableLimitMessage,
@@ -94,6 +95,16 @@ describe("helpers de plano", () => {
     expect(planLabel("  Basico ")).toBe("Plano Básico");
     expect(planLabel("")).toBe("Plano Básico");
     expect(planPrice("nada-a-ver")).toBe(49.9);
+  });
+
+  it("planStatusLabel só mostra plano quando existe; sem plano ativo fala 'Sem plano'", () => {
+    expect(planStatusLabel("ativo", "basico")).toBe("Plano Básico");
+    expect(planStatusLabel("ativo", "profissional")).toBe("Plano Profissional");
+    expect(planStatusLabel("trial", "basico")).toBe("Teste grátis");
+    expect(planStatusLabel("vencido", "basico")).toBe("Sem plano");
+    expect(planStatusLabel("suspenso", "profissional")).toBe("Sem plano");
+    expect(planStatusLabel("desconhecido", "basico")).toBe("Sem plano");
+    expect(planStatusLabel(null, "basico")).toBe("");
   });
 
   it("planPriceLabel formata em pt-BR (o preço do Settings bate com o da landing)", () => {

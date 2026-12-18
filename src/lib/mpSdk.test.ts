@@ -2,20 +2,34 @@
 // entra UMA vez na página e o carregamento é compartilhado por todos os
 // chamadores (memo de Promise). jsdom não executa scripts externos — os
 // eventos load/error são disparados manualmente, o que torna cada caminho
-// determinístico (sucesso, falha, retry e timeout de 15s).
+// determinístico (sucesso, falha com fallback, retry e timeout de 15s).
+//
+// Auditoria 2026-10-29, item 15: a versão do SDK fica FIXADA em
+// /mp-sdk/v2-2026-10-30.js (snapshot oficial hospedado por nós — o MP não
+// publica URL versionada). Se o arquivo local falhar, cai para a URL
+// oficial (fail-open), para o checkout nunca ficar sem SDK.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const SDK_SRC = "https://sdk.mercadopago.com/js/v2";
-const sdkScripts = () =>
-  Array.from(document.querySelectorAll<HTMLScriptElement>(`script[src="${SDK_SRC}"]`));
+const PINNED_SRC = "/mp-sdk/v2-2026-10-30.js";
+const OFFICIAL_SRC = "https://sdk.mercadopago.com/js/v2";
+const scriptBy = (src: string) =>
+  Array.from(document.querySelectorAll<HTMLScriptElement>(`script[src="${src}"]`));
+const pinnedScripts = () => scriptBy(PINNED_SRC);
+const officialScripts = () => scriptBy(OFFICIAL_SRC);
 
 const loadModule = async () => {
   vi.resetModules();
   return import("./mpSdk");
 };
 
+// Dois microturnos: rejeição → catch → injeção do próximo src.
+const settle = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+};
+
 beforeEach(() => {
-  for (const el of sdkScripts()) el.remove();
+  for (const el of [...pinnedScripts(), ...officialScripts()]) el.remove();
   delete (window as { MercadoPago?: unknown }).MercadoPago;
 });
 
@@ -24,13 +38,14 @@ afterEach(() => {
 });
 
 describe("loadMpSdk", () => {
-  it("injeta o script do SDK uma vez, com src e async", async () => {
+  it("injeta primeiro o SDK versão-fixada local, com src e async", async () => {
     const { loadMpSdk } = await loadModule();
     const pending = loadMpSdk();
     pending.catch(() => {});
-    expect(sdkScripts()).toHaveLength(1);
-    expect(sdkScripts()[0].getAttribute("src")).toBe(SDK_SRC);
-    expect(sdkScripts()[0].async).toBe(true);
+    expect(pinnedScripts()).toHaveLength(1);
+    expect(pinnedScripts()[0].getAttribute("src")).toBe(PINNED_SRC);
+    expect(pinnedScripts()[0].async).toBe(true);
+    expect(officialScripts()).toHaveLength(0);
   });
 
   it("reusa a promessa na segunda chamada e não duplica o script", async () => {
@@ -38,36 +53,52 @@ describe("loadMpSdk", () => {
     const first = loadMpSdk();
     const second = loadMpSdk();
     expect(second).toBe(first);
-    expect(sdkScripts()).toHaveLength(1);
+    expect(pinnedScripts()).toHaveLength(1);
     first.catch(() => {});
   });
 
   it("resolve quando o script carrega", async () => {
     const { loadMpSdk } = await loadModule();
     const pending = loadMpSdk();
-    sdkScripts()[0].dispatchEvent(new Event("load"));
+    pinnedScripts()[0].dispatchEvent(new Event("load"));
     await expect(pending).resolves.toBeUndefined();
   });
 
-  it("rejeita quando o script falha e permite nova tentativa", async () => {
+  it("falha do arquivo local injeta o SDK oficial (fail-open)", async () => {
     const { loadMpSdk } = await loadModule();
     const pending = loadMpSdk();
-    const failed = sdkScripts()[0];
-    failed.dispatchEvent(new Event("error"));
+    pending.catch(() => {});
+    const pinned = pinnedScripts()[0];
+    pinned.dispatchEvent(new Event("error"));
+    await settle();
+    // O script que falhou sai do DOM; o oficial assume.
+    expect(pinnedScripts()).toHaveLength(0);
+    expect(officialScripts()).toHaveLength(1);
+    expect(officialScripts()[0].getAttribute("src")).toBe(OFFICIAL_SRC);
+  });
+
+  it("falha nos DOIS src rejeita e a nova tentativa recomeça pelo local", async () => {
+    const { loadMpSdk } = await loadModule();
+    const pending = loadMpSdk();
+    pending.catch(() => {});
+    pinnedScripts()[0].dispatchEvent(new Event("error"));
+    await settle();
+    officialScripts()[0].dispatchEvent(new Event("error"));
     await expect(pending).rejects.toThrow("mp_sdk_load_failed");
 
     const retry = loadMpSdk();
     retry.catch(() => {});
-    // O script que falhou sai do DOM; a tentativa nova injeta outro.
-    expect(sdkScripts()).toHaveLength(1);
-    expect(sdkScripts()[0]).not.toBe(failed);
+    // A tentativa nova injeta de novo o arquivo versionado.
+    expect(pinnedScripts()).toHaveLength(1);
+    expect(pinnedScripts()[0]).not.toBeUndefined();
   });
 
   it("resolve sem injetar script quando o SDK já está global na página", async () => {
     (window as { MercadoPago?: unknown }).MercadoPago = class {};
     const { loadMpSdk } = await loadModule();
     await expect(loadMpSdk()).resolves.toBeUndefined();
-    expect(sdkScripts()).toHaveLength(0);
+    expect(pinnedScripts()).toHaveLength(0);
+    expect(officialScripts()).toHaveLength(0);
   });
 
   it("rejeita após 15s sem carregar e libera nova tentativa", async () => {
@@ -77,6 +108,9 @@ describe("loadMpSdk", () => {
     const expectation = expect(pending).rejects.toThrow("mp_sdk_timeout");
     await vi.advanceTimersByTimeAsync(15_000);
     await expectation;
+    const retry = loadMpSdk();
+    retry.catch(() => {});
+    expect(pinnedScripts()).toHaveLength(1);
   });
 });
 

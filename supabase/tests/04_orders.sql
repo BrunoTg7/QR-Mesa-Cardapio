@@ -19,11 +19,15 @@ insert into auth.users (id, email) values
   ('44444444-4444-4444-8444-444444444444', 'cozinhaa04@teste.local'),
   ('66666666-6666-4666-8666-666666666666', 'outsider04@teste.local');
 
-insert into public.restaurants (id, owner_id, name, slug) values
+-- Lojas Profissional de propósito (migração 30): o pedido de EQUIPE (membro,
+-- via create_order) só existe no Profissional. Aqui o teste é de isolamento
+-- entre tenants, não de plano — numa Básica o gate devolveria plan_required
+-- antes de chegar ao que este arquivo valida.
+insert into public.restaurants (id, owner_id, name, slug, plan) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', '11111111-1111-4111-8111-111111111111',
-   'Restaurante A', 'teste-rls-a-04'),
+   'Restaurante A', 'teste-rls-a-04', 'profissional'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222',
-   'Restaurante B', 'teste-rls-b-04');
+   'Restaurante B', 'teste-rls-b-04', 'profissional');
 
 insert into public.restaurant_members (restaurant_id, user_id, role) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', '11111111-1111-4111-8111-111111111111', 'dono'),

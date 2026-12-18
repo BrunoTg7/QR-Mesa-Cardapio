@@ -1,10 +1,22 @@
-export type Section = "cardapio" | "customer" | "kitchen" | "cashier" | "manager" | "notificacoes";
+export type Section =
+  | "cardapio"
+  | "customer"
+  | "kitchen"
+  | "cashier"
+  | "garcom"
+  | "fechamento"
+  | "financeiro"
+  | "manager"
+  | "notificacoes";
 
 export const SECTION_IDS: Section[] = [
   "cardapio",
   "customer",
   "kitchen",
   "cashier",
+  "garcom",
+  "fechamento",
+  "financeiro",
   "manager",
   "notificacoes",
 ];
@@ -17,7 +29,12 @@ export type QrDots =
   | "gradient"
   | "minimal"
   | "rounded"
-  | "extra-rounded";
+  | "extra-rounded"
+  | "dotted"
+  | "rounded-blocks"
+  | "pixel"
+  | "fade"
+  | "transparent";
 export type QrFrame =
   | "nenhuma"
   | "solido"
@@ -26,9 +43,93 @@ export type QrFrame =
   | "tropical"
   | "neon"
   | "dourado"
-  | "vintage";
+  | "vintage"
+  | "minimalista-dark"
+  | "gradiente-suave"
+  | "geometrico"
+  | "marble"
+  | "paper-craft"
+  | "glassmorphism"
+  | "neon-gradient"
+  | "watercolor"
+  | "industrial"
+  | "vintage-paper"
+  | "holografico"
+  | "minimal-line";
 export type QrDisplayFormat = "tstand" | "quadrado" | "compacto" | "a5";
 export type QrPrintSheet = "a4" | "a5";
+
+/**
+ * Listas canônicas dos modelos de QR e das molduras.
+ *
+ * IMPORTANTE: `normalizeQrStyle` usa estas listas como filtro. Antes elas
+ * existiam só "inline" com os 7 modelos / 8 molduras antigos — o que fazia
+ * o estilo salvo no banco (moldura ou modelo novo) voltar ao padrão sempre
+ * que a página recarregava. Qualquer novo modelo/moldura precisa entrar
+ * aqui, senão não persiste.
+ */
+export const QR_DOTS_VALUES: readonly QrDots[] = [
+  "square",
+  "dots",
+  "classy",
+  "gradient",
+  "minimal",
+  "rounded",
+  "extra-rounded",
+  "dotted",
+  "rounded-blocks",
+  "pixel",
+  "fade",
+  "transparent",
+] as const;
+
+export const QR_FRAME_VALUES: readonly QrFrame[] = [
+  "nenhuma",
+  "solido",
+  "floral",
+  "madeira",
+  "tropical",
+  "neon",
+  "dourado",
+  "vintage",
+  "minimalista-dark",
+  "gradiente-suave",
+  "geometrico",
+  "marble",
+  "paper-craft",
+  "glassmorphism",
+  "neon-gradient",
+  "watercolor",
+  "industrial",
+  "vintage-paper",
+  "holografico",
+  "minimal-line",
+] as const;
+
+/** Fontes do cartão — chave → pilha CSS (mesma chave vale para o canvas). */
+export const QR_FONT_OPTIONS: readonly { value: string; label: string; stack: string }[] = [
+  { value: "dm-sans", label: "DM Sans (padrão)", stack: '"DM Sans", "Segoe UI", sans-serif' },
+  { value: "serif", label: "Serifada clássica", stack: 'Georgia, "Times New Roman", serif' },
+  { value: "slab", label: "Slab robusta", stack: 'Rockwell, "Courier New", serif' },
+  { value: "rounded", label: "Arredondada", stack: '"Trebuchet MS", "Segoe UI", sans-serif' },
+  {
+    value: "condensed",
+    label: "Condensada",
+    stack: '"Arial Narrow", "Roboto Condensed", sans-serif',
+  },
+  { value: "mono", label: "Monoespaçada", stack: '"Courier New", ui-monospace, monospace' },
+] as const;
+
+export const QR_FONT_STACKS: Record<string, string> = Object.fromEntries(
+  QR_FONT_OPTIONS.map((f) => [f.value, f.stack]),
+);
+
+export const DEFAULT_QR_FONT = "dm-sans";
+
+export function qrFontStack(font?: string | null): string {
+  if (!font) return QR_FONT_STACKS[DEFAULT_QR_FONT];
+  return QR_FONT_STACKS[font] || QR_FONT_STACKS[DEFAULT_QR_FONT];
+}
 
 export type QrStyle = {
   fg: string;
@@ -38,6 +139,12 @@ export type QrStyle = {
   dots: QrDots;
   frame: QrFrame;
   displayFormat?: QrDisplayFormat;
+  /** Tamanho do QR em % do tamanho padrão (80–130). */
+  qrScale?: number;
+  /** Deslocamento vertical do QR em % da faixa central (-25 a 25). */
+  qrOffsetY?: number;
+  /** Chave da fonte do cartão (ver QR_FONT_OPTIONS). */
+  font?: string;
 };
 
 export const defaultQrStyle: QrStyle = {
@@ -48,6 +155,9 @@ export const defaultQrStyle: QrStyle = {
   dots: "square",
   frame: "nenhuma",
   displayFormat: "tstand",
+  qrScale: 100,
+  qrOffsetY: 0,
+  font: DEFAULT_QR_FONT,
 };
 
 export function normalizeQrStyle(raw: unknown): QrStyle {
@@ -66,15 +176,11 @@ export function normalizeQrStyle(raw: unknown): QrStyle {
       ? (r.printSheet as QrPrintSheet)
       : (legacySheet ?? defaults.printSheet);
   const dots =
-    typeof r.dots === "string" &&
-    ["square", "dots", "classy", "gradient", "minimal", "rounded", "extra-rounded"].includes(r.dots)
+    typeof r.dots === "string" && QR_DOTS_VALUES.includes(r.dots as QrDots)
       ? (r.dots as QrDots)
       : defaults.dots;
   const frame =
-    typeof r.frame === "string" &&
-    ["nenhuma", "solido", "floral", "madeira", "tropical", "neon", "dourado", "vintage"].includes(
-      r.frame,
-    )
+    typeof r.frame === "string" && QR_FRAME_VALUES.includes(r.frame as QrFrame)
       ? (r.frame as QrFrame)
       : defaults.frame;
   const displayFormat =
@@ -83,7 +189,19 @@ export function normalizeQrStyle(raw: unknown): QrStyle {
       ? (r.displayFormat as QrDisplayFormat)
       : defaults.displayFormat;
 
-  return { fg, bg, logo, printSheet, dots, frame, displayFormat };
+  // Ajustes finos (tamanho/posição do QR e fonte) — clamp para não quebrar
+  // o layout se vier valor corrompido do banco.
+  const rawScale =
+    typeof r.qrScale === "number" && Number.isFinite(r.qrScale) ? r.qrScale : defaults.qrScale!;
+  const qrScale = Math.min(130, Math.max(80, Math.round(rawScale)));
+  const rawOffset =
+    typeof r.qrOffsetY === "number" && Number.isFinite(r.qrOffsetY)
+      ? r.qrOffsetY
+      : defaults.qrOffsetY!;
+  const qrOffsetY = Math.min(25, Math.max(-25, Math.round(rawOffset)));
+  const font = typeof r.font === "string" && QR_FONT_STACKS[r.font] ? r.font : defaults.font;
+
+  return { fg, bg, logo, printSheet, dots, frame, displayFormat, qrScale, qrOffsetY, font };
 }
 export type Table = {
   id: number;
@@ -107,7 +225,15 @@ export const initialTables: Table[] = Array.from({ length: 15 }, (_, index) => (
   location: index < 8 ? "Salão principal" : "Varanda",
   active: true,
 }));
-export type Status = "received" | "preparing" | "ready";
+export type Status =
+  | "received"
+  | "preparing"
+  | "ready"
+  | "paid"
+  | "cancelled"
+  | "confirmed"
+  | "dispatched"
+  | "delivered";
 
 // Janela de venda de um produto (spec S4, D2). `days`: 0 = Dom … 6 = Sáb.
 // `from`/`to` no formato "HH:MM" e no relógio local do cliente (D10);
@@ -133,6 +259,11 @@ export type Product = {
   stockQty: number | null;
   // `[]` = sempre à venda; fora das janelas o produto some do cardápio (D12).
   windows: ProductWindow[];
+  // "Desconto no prato": preço "DE" (original/referência), opcional, SÓ para
+  // exibição. Quando `compareAtPrice > price`, o cardápio mostra
+  // "~~compareAtPrice~~ price". O preço cobrado é sempre `price` (o servidor
+  // não muda — `compare_at_price` é display, migração 34).
+  compareAtPrice?: number | null;
 };
 export type OrderItem = {
   id: string;
@@ -167,9 +298,23 @@ export type Order = {
   requiresConfirmation?: boolean;
   confirmationReason?: string;
   gpsUnverified?: boolean;
+  // Fase 3: delivery próprio — campos extras para pedidos de delivery/retirada
+  total?: number;
+  paidAt?: number | null;
+  deliveryType?: "delivery" | "takeout" | "dinein";
+  address?: string;
+  zoneName?: string;
+  paymentType?: "online" | "cash";
+  paymentStatus?: "pending" | "paid" | "failed" | "refunded";
+  trackingToken?: string;
+  changeForCents?: number | null;
 };
 export type Extra = { label: string; price: number };
-export type Role = "dono" | "gerente" | "cozinha" | "caixa";
+// Fase 1 (item 1): adicional do catálogo — id + quais produtos o oferecem
+// (product_extra_links, migração 27). `productIds` vazio = não aparece em
+// nenhum produto; o cliente/garçom sempre filtram por produto.
+export type CatalogExtra = Extra & { id: string; productIds: string[] };
+export type Role = "dono" | "gerente" | "cozinha" | "caixa" | "garcom";
 
 // S7: preferências de impressão térmica do restaurante (migração 10, jsonb
 // `restaurants.print_settings`). `paperWidth` define quantas colunas a comanda

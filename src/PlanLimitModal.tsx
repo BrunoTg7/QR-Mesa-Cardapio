@@ -19,12 +19,20 @@ export default function PlanLimitModal({ open, onClose, go }: Props) {
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
+      // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha o modal —
+      // mesmo comportamento de Notifications e PlanCheckoutModal.
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="plan-limit-title"
-        className="w-full max-w-[430px] rounded-2xl bg-white p-6 shadow-2xl"
+        // Foco inicial no diálogo ao abrir (D-8): teclado já cai dentro.
+        tabIndex={-1}
+        autoFocus
+        className="w-full max-w-[430px] rounded-2xl bg-white p-6 shadow-2xl focus:outline-none"
       >
         <div className="flex items-start justify-between gap-4">
           <h2 id="plan-limit-title" className="section-title">
@@ -34,7 +42,7 @@ export default function PlanLimitModal({ open, onClose, go }: Props) {
             type="button"
             aria-label="Fechar"
             onClick={onClose}
-            className="text-[13px] font-semibold text-[#8b988c] hover:text-[#1e3d2c]"
+            className="text-[13px] font-semibold text-[#617460] hover:text-[#1e3d2c]"
           >
             Fechar
           </button>
@@ -69,7 +77,7 @@ export default function PlanLimitModal({ open, onClose, go }: Props) {
             onClose();
             go(PLANS_PATH);
           }}
-          className="mt-5 w-full text-center text-[11px] font-semibold text-[#8b988c] underline decoration-[#dfe5dd] underline-offset-4 hover:text-[#1e3d2c]"
+          className="mt-5 w-full text-center text-[11px] font-semibold text-[#617460] underline decoration-[#dfe5dd] underline-offset-4 hover:text-[#1e3d2c]"
         >
           Já pagou? Veja as condições em Planos
         </button>

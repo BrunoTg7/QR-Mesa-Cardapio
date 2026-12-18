@@ -14,6 +14,15 @@ const STATUS_META: Record<Status, { label: string; dot: string; chip: string }> 
   received: { label: "Novo pedido", dot: "bg-[#e7ac40]", chip: "bg-[#fff3da] text-[#ad7523]" },
   preparing: { label: "Em preparo", dot: "bg-[#6d9dd3]", chip: "bg-[#e9f2fb] text-[#608abd]" },
   ready: { label: "Pronto", dot: "bg-[#69b97d]", chip: "bg-[#e7f5e9] text-[#398450]" },
+  paid: { label: "Pago", dot: "bg-[#69b97d]", chip: "bg-[#e7f5e9] text-[#398450]" },
+  cancelled: { label: "Cancelado", dot: "bg-[#e74c3c]", chip: "bg-[#fdeaea] text-[#c0392b]" },
+  confirmed: { label: "Confirmado", dot: "bg-[#e7ac40]", chip: "bg-[#fff3da] text-[#ad7523]" },
+  dispatched: {
+    label: "Saiu para entrega",
+    dot: "bg-[#9b59b6]",
+    chip: "bg-[#f3e8fc] text-[#8e44ad]",
+  },
+  delivered: { label: "Entregue", dot: "bg-[#69b97d]", chip: "bg-[#e7f5e9] text-[#398450]" },
 };
 
 const ago = (timestamp: number) => {
@@ -150,7 +159,7 @@ export function NotificationsModal({
             </span>
             <div>
               <h2 className="text-[14px] font-extrabold text-[#26382d]">Notificações</h2>
-              <p className="text-[11px] text-[#98a398]">
+              <p className="text-[11px] text-[#617460]">
                 {unread > 0 ? `${unread} não lida(s)` : "Tudo em dia"}
               </p>
             </div>

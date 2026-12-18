@@ -7,9 +7,11 @@ import {
   ChevronDown,
   Clock3,
   CreditCard,
+  Download,
   ExternalLink,
   Filter,
   LayoutGrid,
+  MapPin,
   MoreHorizontal,
   Package,
   Plus,
@@ -19,28 +21,29 @@ import {
   ShieldAlert,
   ShoppingBag,
   Smartphone,
+  Star,
   ToggleLeft,
   ToggleRight,
   Trash2,
   TriangleAlert,
+  Truck,
+  Tv,
   Users,
   UtensilsCrossed,
   Wallet,
   X,
 } from "lucide-react";
-import { QrStyled } from "./QrStyled";
-import QrStudio from "./QrStudio";
-import PlanLimitModal from "./PlanLimitModal";
-import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   DEFAULT_PAYMENT_CONFIG,
   DEFAULT_PRINT_SETTINGS,
   DEFAULT_SECURITY_SETTINGS,
-  money,
-  normalizeSecuritySettings,
   defaultQrStyle,
+  money,
   normalizeQrStyle,
+  normalizeSecuritySettings,
+  type CatalogExtra,
   type Coupon,
   type DiscountType,
   type Order,
@@ -54,6 +57,16 @@ import {
   type Status,
   type Table,
 } from "./data";
+import ImageField from "./ImageField";
+import RatingsPanel from "./RatingsPanel";
+import { buildMenuLines, downloadMenuPdf, generateMenuPdf } from "./lib/menuPdf";
+import {
+  demotePlatformAdmin,
+  invitePlatformAdmin,
+  listPlatformAdmins,
+  promotePlatformAdmin,
+  type PlatformAdmin,
+} from "./lib/platform";
 import { printTicket } from "./lib/print";
 import {
   connectSerial,
@@ -67,33 +80,33 @@ import {
   ticketEscpos,
   type PrinterState,
 } from "./lib/printer";
-import ImageField from "./ImageField";
 import {
   addTeamMember,
+  deleteExtra,
   fetchAdminRestaurants,
-  fetchBills,
   fetchCoupons,
+  fetchExtrasAdmin,
   fetchOauthStatus,
   fetchTeam,
+  fetchTvConfig,
+  generateTvToken,
   removeTeamMember,
   saveCoupon,
+  saveExtra,
+  saveTvConfig,
   updateAdminRestaurantStatus,
   updateTeamRole,
+  type AdminExtra,
   type AdminRestaurant,
-  type Bill,
   type OauthStatus,
   type TeamMember,
+  type TvConfig,
 } from "./lib/realdata";
-import { subscriptionState, trialDaysLeft, trialEndsIn } from "./lib/subscription";
 import { DAY_LABELS_PT, isOpenNow, normalizeWindows, windowLabel } from "./lib/schedule";
-import {
-  demotePlatformAdmin,
-  invitePlatformAdmin,
-  listPlatformAdmins,
-  promotePlatformAdmin,
-  type PlatformAdmin,
-} from "./lib/platform";
+import { subscriptionState, trialDaysLeft, trialEndsIn } from "./lib/subscription";
+import { friendlyError, toast } from "./lib/toast";
 import { Heading, Stat } from "./PanelUi";
+import QrStudio from "./QrStudio";
 
 const QR_FG_PRESETS = ["#1e4433", "#204a34", "#0f172a", "#7a1f2b", "#1d4ed8"];
 const QR_BG_PRESETS = ["#ffffff", "#fdfdf6", "#f2f7f1"];
@@ -126,22 +139,28 @@ const downloadQrPng = (card: Element | null, filename: string) => {
       link.download = `${filename}.png`;
       link.click();
     } catch {
-      window.alert(
+      toast(
         "Não foi possível gerar o PNG (imagem do logo bloqueada pelo navegador). Use Imprimir / Salvar PDF.",
+        "error",
       );
     }
   };
   image.onerror = () => {
     URL.revokeObjectURL(url);
-    window.alert("Não foi possível gerar o PNG. Use Imprimir / Salvar PDF.");
+    toast("Não foi possível gerar o PNG. Use Imprimir / Salvar PDF.", "error");
   };
   image.src = url;
 };
 
 const statusLabel: Record<Status, string> = {
   received: "Recebidos",
+  confirmed: "Confirmados",
   preparing: "Em preparo",
   ready: "Prontos",
+  dispatched: "Saiu para entrega",
+  delivered: "Entregues",
+  paid: "Pagos",
+  cancelled: "Cancelados",
 };
 const columnStyle: Record<
   Status,
@@ -158,6 +177,12 @@ const columnStyle: Record<
     border: "border-[#f4dca8]",
     button: "bg-[#eeb94e] hover:bg-[#e2a938] text-[#48351b]",
   },
+  confirmed: {
+    surface: "bg-[#fff8e9]",
+    dot: "bg-[#e7ac40]",
+    border: "border-[#f4dca8]",
+    button: "bg-[#eeb94e] hover:bg-[#e2a938] text-[#48351b]",
+  },
   preparing: {
     surface: "bg-[#ecf4fd]",
     dot: "bg-[#6d9dd3]",
@@ -169,6 +194,30 @@ const columnStyle: Record<
     dot: "bg-[#69b97d]",
     border: "border-[#cde9d3]",
     button: "bg-[#39885a] hover:bg-[#2e764d] text-white",
+  },
+  dispatched: {
+    surface: "bg-[#f3e8fc]",
+    dot: "bg-[#9b59b6]",
+    border: "border-[#e8d5f7]",
+    button: "bg-[#9b59b6] hover:bg-[#8a4aad] text-white",
+  },
+  delivered: {
+    surface: "bg-[#ebf7ed]",
+    dot: "bg-[#69b97d]",
+    border: "border-[#cde9d3]",
+    button: "bg-[#39885a] hover:bg-[#2e764d] text-white",
+  },
+  paid: {
+    surface: "bg-[#ebf7ed]",
+    dot: "bg-[#69b97d]",
+    border: "border-[#cde9d3]",
+    button: "bg-[#39885a] hover:bg-[#2e764d] text-white",
+  },
+  cancelled: {
+    surface: "bg-[#fdeaea]",
+    dot: "bg-[#c0392b]",
+    border: "border-[#f4c5c5]",
+    button: "bg-[#c0392b] hover:bg-[#a93226] text-white",
   },
 };
 
@@ -204,6 +253,7 @@ export function Kitchen({
   // e libera o "Iniciar preparo". Sem prop o card simplesmente não trava.
   onConfirm?: (id: string) => void;
 }) {
+  const [showDelivery, setShowDelivery] = useState(true);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -286,7 +336,11 @@ export function Kitchen({
     }
   }, [orders, settings, restaurantName]);
 
-  const count = (status: Status) => orders.filter((order) => order.status === status).length;
+  // Filtra pedidos de delivery baseado no toggle
+  const filteredOrders = showDelivery ? orders : orders.filter((order) => !order.deliveryType);
+
+  const count = (status: Status) =>
+    filteredOrders.filter((order) => order.status === status).length;
   return (
     <div>
       <Heading
@@ -298,6 +352,14 @@ export function Kitchen({
             <span className="inline-flex items-center gap-2 rounded-full border border-[#dcebd7] bg-[#eff8eb] px-4 py-2 text-[11px] font-semibold text-[#45844b]">
               <span className="h-2 w-2 rounded-full bg-[#65bd6a]" /> Atualizações em tempo real
             </span>
+            <button
+              type="button"
+              onClick={() => setShowDelivery(!showDelivery)}
+              className={`btn-secondary flex items-center gap-2 ${showDelivery ? "bg-[#e8f5e9]" : ""}`}
+              title={showDelivery ? "Ocultar pedidos de delivery" : "Mostrar pedidos de delivery"}
+            >
+              <Truck size={15} /> {showDelivery ? "Ocultar delivery" : "Mostrar delivery"}
+            </button>
             <button type="button" onClick={() => setPrinterOpen(true)} className="btn-secondary">
               <Printer size={15} /> Impressora
             </button>
@@ -344,7 +406,7 @@ export function Kitchen({
               </span>
             </div>
             <div className="space-y-3">
-              {orders
+              {filteredOrders
                 .filter((order) => order.status === status)
                 .map((order) => {
                   // S8 (D3): pedido sinalizado pela régua ainda espera o
@@ -362,8 +424,20 @@ export function Kitchen({
                     >
                       <div className="flex items-start justify-between">
                         <div>
-                          <p className="text-[15px] font-extrabold text-[#25382c]">
-                            Mesa {String(order.table).padStart(2, "0")}{" "}
+                          <p className="text-[15px] font-extrabold text-[#25382c] flex items-center gap-2">
+                            {order.deliveryType ? (
+                              <>
+                                <Truck size={14} className="text-[#1e4433]" />
+                                <span className="font-bold text-[#1e4433]">
+                                  {order.deliveryType === "takeout" ? "Retirada" : "Delivery"}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                Mesa {String(order.table).padStart(2, "0")}{" "}
+                                <span className="font-normal text-[#9ba59b]">—</span>
+                              </>
+                            )}
                             <span className="font-normal text-[#9ba59b]">—</span> {order.name}
                           </p>
                           <p className="mt-1 text-[10px] text-[#9ba59c]">Pedido #{order.id}</p>
@@ -459,7 +533,7 @@ export function Kitchen({
                     </article>
                   );
                 })}
-              {count(status) === 0 && (
+              {filteredOrders.filter((order) => order.status === status).length === 0 && (
                 <div className="rounded-xl border border-dashed border-[#d3ddd0] px-5 py-12 text-center text-[12px] text-[#8f9d8f]">
                   Nenhum pedido por aqui.
                 </div>
@@ -483,12 +557,18 @@ export function Kitchen({
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setPrinterOpen(false);
           }}
+          // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha.
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setPrinterOpen(false);
+          }}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Impressora da cozinha"
-            className="w-full max-w-[470px] rounded-2xl bg-white p-6 shadow-2xl"
+            tabIndex={-1}
+            autoFocus
+            className="w-full max-w-[470px] rounded-2xl bg-white p-6 shadow-2xl focus:outline-none"
           >
             <div className="flex items-center justify-between">
               <h2 className="section-title">Impressora da cozinha</h2>
@@ -632,70 +712,6 @@ const roleOptions: { value: Role; label: string }[] = [
   { value: "caixa", label: "Caixa" },
 ];
 
-// S10: legenda dos métodos de payment_transactions na aba Fechamentos.
-const METHOD_LABELS: Record<string, string> = {
-  pix: "Pix",
-  credit_card: "Crédito",
-  debit_card: "Débito",
-  cash: "Dinheiro",
-  meal_voucher: "Voucher",
-};
-
-const BILL_STATUS_LABELS: Record<string, { label: string; className: string }> = {
-  quitada: { label: "Quitada", className: "bg-[#f3f9ef] text-[#315e40]" },
-  aberta: { label: "Aberta", className: "bg-[#fff9ec] text-[#9a6c11]" },
-  cancelled: { label: "Cancelada", className: "bg-[#fdeee8] text-[#bd6a4d]" },
-};
-
-type PeriodKey = "today" | "7d" | "30d" | "custom";
-
-const PERIODS: { id: PeriodKey; label: string }[] = [
-  { id: "today", label: "Hoje" },
-  { id: "7d", label: "7 dias" },
-  { id: "30d", label: "30 dias" },
-  { id: "custom", label: "Personalizado" },
-];
-
-const startOfDay = (value: Date) => {
-  const date = new Date(value);
-  date.setHours(0, 0, 0, 0);
-  return date;
-};
-
-const addDays = (value: Date, days: number) => {
-  const date = new Date(value);
-  date.setDate(date.getDate() + days);
-  return date;
-};
-
-// Data no formato que <input type="date"> espera, no fuso do navegador
-// (nunca via toISOString: ele viraria a dia anterior em UTC-).
-const isoDay = (value: Date) => {
-  const date = startOfDay(value);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-};
-
-// `from` inclusive, `to` exclusive, sempre em ISO completo (fuso do navegador).
-const periodRange = (period: PeriodKey, from: string, to: string) => {
-  const today = startOfDay(new Date());
-  const endOfToday = addDays(today, 1).toISOString();
-  if (period === "today") return { from: today.toISOString(), to: endOfToday };
-  if (period === "7d") return { from: addDays(today, -6).toISOString(), to: endOfToday };
-  if (period === "30d") return { from: addDays(today, -29).toISOString(), to: endOfToday };
-  const startInput = new Date(`${from}T00:00:00`);
-  const finishInput = new Date(`${to}T00:00:00`);
-  const start = Number.isNaN(startInput.getTime()) ? today : startOfDay(startInput);
-  const finish = Number.isNaN(finishInput.getTime()) ? today : startOfDay(finishInput);
-  const fromMs = Math.min(start.getTime(), finish.getTime());
-  const toMs = Math.max(start.getTime(), finish.getTime());
-  return {
-    from: new Date(fromMs).toISOString(),
-    to: addDays(new Date(toMs), 1).toISOString(),
-  };
-};
-
 const formatDay = (iso: string) =>
   new Date(iso).toLocaleDateString("pt-BR", {
     day: "2-digit",
@@ -734,11 +750,558 @@ type CouponDraft = {
   isActive: boolean;
 };
 
+// ============================================================
+// Fase 3: DeliveryTab — Configuração de delivery próprio
+// ============================================================
+function DeliveryTab({
+  restaurantId,
+  planBlocked,
+  go,
+}: {
+  restaurantId: string;
+  planBlocked: boolean;
+  go?: (destination: string) => void;
+}) {
+  const [settings, setSettings] = useState<any>(null);
+  const [zones, setZones] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  // Settings draft
+  const [enabled, setEnabled] = useState(false);
+  const [takeoutEnabled, setTakeoutEnabled] = useState(true);
+  const [minOrderCents, setMinOrderCents] = useState(0);
+  const [prepTimeMin, setPrepTimeMin] = useState(30);
+  const [hoursDraft, setHoursDraft] = useState<any[]>([]);
+  const [pauseUntil, setPauseUntil] = useState<string | null>(null);
+
+  // Zones
+  const [zoneDraft, setZoneDraft] = useState({
+    name: "",
+    feeCents: 0,
+    minOrderCents: 0,
+    polygon: null as any,
+  });
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const load = async () => {
+      setLoading(true);
+      try {
+        const [s, z] = await Promise.all([
+          import("./lib/realdata").then(({ fetchDeliverySettings }) =>
+            fetchDeliverySettings(restaurantId),
+          ),
+          import("./lib/realdata").then(({ fetchDeliveryZones }) =>
+            fetchDeliveryZones(restaurantId),
+          ),
+        ]);
+        if (s) {
+          setSettings(s);
+          setEnabled(s.enabled);
+          setTakeoutEnabled(s.takeout_enabled ?? true);
+          setMinOrderCents(s.min_order_cents ?? 0);
+          setPrepTimeMin(s.prep_time_min ?? 30);
+          setHoursDraft(s.hours ?? []);
+          setPauseUntil(s.pause_until);
+        }
+        setZones(z);
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, [restaurantId]);
+
+  const handleSaveSettings = async () => {
+    if (planBlocked) {
+      setNotice("Assinatura bloqueada — regularize o plano para editar o delivery.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const { saveDeliverySettings } = await import("./lib/realdata");
+      const error = await saveDeliverySettings(restaurantId, {
+        enabled,
+        takeout_enabled: takeoutEnabled,
+        min_order_cents: minOrderCents,
+        prep_time_min: prepTimeMin,
+        hours: hoursDraft,
+      });
+      if (error) throw new Error(error);
+      setNotice("Configurações de delivery salvas.");
+      // Recarrega settings
+      const { fetchDeliverySettings } = await import("./lib/realdata");
+      const s = await fetchDeliverySettings(restaurantId);
+      if (s) setSettings(s);
+    } catch (e: any) {
+      setNotice(e.message || "Erro ao salvar.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePauseToggle = async () => {
+    if (planBlocked) {
+      setNotice("Assinatura bloqueada — regularize o plano para pausar/retomar.");
+      return;
+    }
+    const newPauseUntil = pauseUntil ? null : new Date(Date.now() + 3600000).toISOString(); // 1 hora default
+    setSaving(true);
+    try {
+      const { pauseDelivery } = await import("./lib/realdata");
+      const error = await pauseDelivery(restaurantId, newPauseUntil);
+      if (error) throw new Error(error);
+      setPauseUntil(newPauseUntil);
+      setNotice(newPauseUntil ? "Delivery pausado por 1 hora." : "Delivery retomado.");
+    } catch (e: any) {
+      setNotice(e.message || "Erro ao pausar/retomar.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveZone = async () => {
+    if (planBlocked) {
+      setNotice("Assinatura bloqueada — regularize o plano para editar zonas.");
+      return;
+    }
+    if (!zoneDraft.name || !zoneDraft.polygon) {
+      setNotice("Preencha o nome e desenhe a zona no mapa.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const { saveDeliveryZone } = await import("./lib/realdata");
+      // Mapeia zoneDraft (camelCase) para o formato da API (snake_case)
+      const payload = {
+        name: zoneDraft.name,
+        fee_cents: zoneDraft.feeCents,
+        min_order_cents: zoneDraft.minOrderCents,
+        polygon: zoneDraft.polygon,
+      };
+      const error = editingZoneId
+        ? await saveDeliveryZone(restaurantId, editingZoneId, payload)
+        : await saveDeliveryZone(restaurantId, null, payload);
+      if (error) throw new Error(error);
+      setNotice(editingZoneId ? "Zona atualizada." : "Zona criada.");
+      setEditingZoneId(null);
+      setZoneDraft({ name: "", feeCents: 0, minOrderCents: 0, polygon: null });
+      // Recarrega zones
+      const { fetchDeliveryZones } = await import("./lib/realdata");
+      const z = await fetchDeliveryZones(restaurantId);
+      setZones(z);
+    } catch (e: any) {
+      setNotice(e.message || "Erro ao salvar zona.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteZone = async (zoneId: string) => {
+    if (
+      !window.confirm("Excluir esta zona? A taxa/mínimo dela deixarão de valer para novos pedidos.")
+    )
+      return;
+    if (planBlocked) {
+      setNotice("Assinatura bloqueada — regularize o plano para excluir zonas.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const { deleteDeliveryZone } = await import("./lib/realdata");
+      const error = await deleteDeliveryZone(restaurantId, zoneId);
+      if (error) throw new Error(error);
+      setNotice("Zona excluída.");
+      const { fetchDeliveryZones } = await import("./lib/realdata");
+      const z = await fetchDeliveryZones(restaurantId);
+      setZones(z);
+    } catch (e: any) {
+      setNotice(e.message || "Erro ao excluir zona.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEditZone = (zone: any) => {
+    setEditingZoneId(zone.id);
+    setZoneDraft({
+      name: zone.name,
+      feeCents: zone.fee_cents,
+      minOrderCents: zone.min_order_cents,
+      polygon: zone.polygon,
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-4 border-[#e3e9df] border-t-[#1e4433]" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="section-title">Delivery & Retirada</h2>
+          <p className="mt-1 text-[12px] text-[#9aa59a]">
+            Configure zonas, taxas, mínimos, horários e pausa do delivery próprio.
+          </p>
+        </div>
+        {planBlocked && (
+          <div className="rounded-lg bg-[#fff5e6] border border-[#f5e0b8] px-4 py-3 text-[11px] text-[#8b6b1e] shrink-0">
+            <span className="font-semibold">Assinatura bloqueada</span> — regularize o plano no{" "}
+            <button onClick={() => go?.("/app/config")} className="underline ml-1">
+              Settings
+            </button>{" "}
+            para editar.
+          </div>
+        )}
+      </div>
+
+      {notice && (
+        <div className="rounded-xl bg-[#edf7e9] border border-[#cfe6c9] px-4 py-3 text-[12px] font-semibold text-[#3e774a]">
+          {notice}
+        </div>
+      )}
+
+      {/* Settings */}
+      <section className="rounded-2xl border border-[#edf0ea] bg-white p-5">
+        <h3 className="mb-4 text-[15px] font-bold text-[#1f3b2a]">Configurações gerais</h3>
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <label className="flex items-center gap-3 rounded-xl border-2 p-4 transition cursor-pointer">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="h-5 w-5 accent-green-600"
+              disabled={planBlocked}
+            />
+            <div className="flex-1">
+              <p className="font-bold text-[#1f3b2a]">Delivery ativado</p>
+              <p className="text-[11px] text-[#8a968b]">Clientes podem pedir para entregar.</p>
+            </div>
+          </label>
+          <label className="flex items-center gap-3 rounded-xl border-2 p-4 transition cursor-pointer">
+            <input
+              type="checkbox"
+              checked={takeoutEnabled}
+              onChange={(e) => setTakeoutEnabled(e.target.checked)}
+              className="h-5 w-5 accent-green-600"
+              disabled={planBlocked}
+            />
+            <div className="flex-1">
+              <p className="font-bold text-[#1f3b2a]">Retirada no balcão</p>
+              <p className="text-[11px] text-[#8a968b]">Clientes retiram no local (sem taxa).</p>
+            </div>
+          </label>
+          <div className="md:col-span-2">
+            <label className="block text-[12px] font-bold text-[#354e3b] mb-2">
+              Tempo de preparo base (minutos)
+            </label>
+            <input
+              type="number"
+              min={5}
+              max={120}
+              value={prepTimeMin}
+              onChange={(e) =>
+                setPrepTimeMin(Math.max(5, Math.min(120, parseInt(e.target.value) || 30)))
+              }
+              className="input-field w-full"
+              disabled={planBlocked}
+            />
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-[12px] font-bold text-[#354e3b] mb-2">
+              Pedido mínimo global (centavos)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={minOrderCents}
+              onChange={(e) => setMinOrderCents(Math.max(0, parseInt(e.target.value) || 0))}
+              className="input-field w-full"
+              disabled={planBlocked}
+            />
+          </div>
+          <div className="md:col-span-4">
+            <label className="block text-[12px] font-bold text-[#354e3b] mb-2">
+              Horários de funcionamento (janela de venda)
+            </label>
+            <div className="space-y-2">
+              {hoursDraft.map((h, i) => (
+                <div key={i} className="flex gap-2">
+                  <select
+                    value={h.days?.join(",") || "1,2,3,4,5,6,0"}
+                    onChange={(e) =>
+                      setHoursDraft(
+                        hoursDraft.map((h2, i2) =>
+                          i2 === i ? { ...h2, days: e.target.value.split(",").map(Number) } : h2,
+                        ),
+                      )
+                    }
+                    className="input-field w-40"
+                  >
+                    <option value="1,2,3,4,5,6,0">Todos os dias</option>
+                    <option value="1,2,3,4,5">Seg a Sex</option>
+                    <option value="6,0">Sáb e Dom</option>
+                  </select>
+                  <input
+                    type="time"
+                    value={h.from || ""}
+                    onChange={(e) =>
+                      setHoursDraft(
+                        hoursDraft.map((h2, i2) =>
+                          i2 === i ? { ...h2, from: e.target.value } : h2,
+                        ),
+                      )
+                    }
+                    className="input-field w-32"
+                  />
+                  <span className="flex items-center text-[#8a968b]">até</span>
+                  <input
+                    type="time"
+                    value={h.to || ""}
+                    onChange={(e) =>
+                      setHoursDraft(
+                        hoursDraft.map((h2, i2) => (i2 === i ? { ...h2, to: e.target.value } : h2)),
+                      )
+                    }
+                    className="input-field w-32"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setHoursDraft(hoursDraft.filter((_, i2) => i2 !== i))}
+                    className="btn-secondary h-10 px-3 text-[11px]"
+                  >
+                    Remover
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setHoursDraft([
+                    ...hoursDraft,
+                    { days: [1, 2, 3, 4, 5, 6, 0], from: "18:00", to: "23:00" },
+                  ])
+                }
+                className="btn-secondary h-10 px-3 text-[11px] text-[#1e4433]"
+              >
+                + Adicionar janela
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleSaveSettings}
+            disabled={saving || planBlocked}
+            className="btn-primary h-10 disabled:opacity-70"
+          >
+            {saving ? "Salvando..." : "Salvar configurações"}
+          </button>
+        </div>
+      </section>
+
+      {/* Pause/Resume */}
+      <section className="rounded-2xl border border-[#edf0ea] bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 className="mb-1 text-[15px] font-bold text-[#1f3b2a]">Pausar delivery</h3>
+            <p className="text-[12px] text-[#8a968b]">
+              {pauseUntil
+                ? `Pausado até ${new Date(pauseUntil).toLocaleString("pt-BR")}.`
+                : "Delivery ativo — novos pedidos são aceitos."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handlePauseToggle}
+            disabled={planBlocked}
+            className={`btn-secondary h-10 px-4 disabled:opacity-70 ${pauseUntil ? "border-[#c8f179] text-[#1e4433] hover:bg-[#e8f5e9]" : "bg-[#fef2e2] border-[#f5e0b8] text-[#8b6b1e] hover:bg-[#fdf7e6]"}`}
+          >
+            {pauseUntil ? "Retomar delivery" : "Pausar por 1 hora"}
+          </button>
+        </div>
+      </section>
+
+      {/* Zones */}
+      <section className="rounded-2xl border border-[#edf0ea] bg-white p-5">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 className="section-title">Zonas de entrega</h3>
+            <p className="mt-1 text-[12px] text-[#9aa59a]">
+              Desenhe áreas no mapa (GeoJSON), defina taxa e mínimo por zona.
+            </p>
+          </div>
+        </div>
+
+        {/* Zone form */}
+        <div className="rounded-xl border border-[#edf0ea] bg-[#fafbf8] p-4 mb-5">
+          <h4 className="mb-3 text-[13px] font-bold text-[#354e3b]">
+            {editingZoneId ? "Editar zona" : "Nova zona"}
+          </h4>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="block text-[12px] font-bold text-[#354e3b]">
+              Nome
+              <input
+                value={zoneDraft.name}
+                onChange={(e) => setZoneDraft({ ...zoneDraft, name: e.target.value })}
+                placeholder="Ex: Centro, Zona Sul"
+                className="input-field mt-2 w-full"
+                disabled={planBlocked}
+              />
+            </label>
+            <label className="block text-[12px] font-bold text-[#354e3b]">
+              Taxa (centavos)
+              <input
+                type="number"
+                min={0}
+                value={zoneDraft.feeCents}
+                onChange={(e) =>
+                  setZoneDraft({
+                    ...zoneDraft,
+                    feeCents: Math.max(0, parseInt(e.target.value) || 0),
+                  })
+                }
+                className="input-field mt-2 w-full"
+                disabled={planBlocked}
+              />
+            </label>
+            <label className="block text-[12px] font-bold text-[#354e3b]">
+              Pedido mínimo (centavos)
+              <input
+                type="number"
+                min={0}
+                value={zoneDraft.minOrderCents}
+                onChange={(e) =>
+                  setZoneDraft({
+                    ...zoneDraft,
+                    minOrderCents: Math.max(0, parseInt(e.target.value) || 0),
+                  })
+                }
+                className="input-field mt-2 w-full"
+                disabled={planBlocked}
+              />
+            </label>
+            <div className="md:col-span-2">
+              <label className="block text-[12px] font-bold text-[#354e3b] mb-2">
+                Área (GeoJSON Polygon)
+              </label>
+              <textarea
+                value={zoneDraft.polygon ? JSON.stringify(zoneDraft.polygon, null, 2) : ""}
+                onChange={(e) => {
+                  try {
+                    setZoneDraft({ ...zoneDraft, polygon: JSON.parse(e.target.value) });
+                  } catch {}
+                }}
+                placeholder='{ "type": "Polygon", "coordinates": [[[lon, lat], ...]] }'
+                rows={4}
+                className="input-field w-full font-mono text-[11px]"
+                disabled={planBlocked}
+              ></textarea>
+              <p className="mt-1 text-[11px] text-[#8a968b]">
+                Cole o GeoJSON do polígono (ex: do geojson.io). Formato: {"{"}"type": "Polygon",
+                "coordinates": [[[lon, lat], ...]]{"}"}
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              onClick={handleSaveZone}
+              disabled={saving || planBlocked}
+              className="btn-primary h-10 disabled:opacity-70"
+            >
+              {saving ? "Salvando..." : editingZoneId ? "Atualizar zona" : "Criar zona"}
+            </button>
+            {editingZoneId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingZoneId(null);
+                  setZoneDraft({ name: "", feeCents: 0, minOrderCents: 0, polygon: null });
+                }}
+                className="btn-secondary h-10 px-4"
+              >
+                Cancelar
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Zones list */}
+        {zones.length === 0 ? (
+          <div className="empty-state flex flex-col items-center gap-2 py-8">
+            <MapPin size={22} className="text-[#a9b5a8]" />
+            <p className="text-[13px] text-[#849287]">
+              Nenhuma zona cadastrada. Crie a primeira acima para começar a entregar.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {zones.map((z) => (
+              <div
+                key={z.id}
+                className="flex items-center justify-between gap-4 rounded-xl border border-[#edf0ea] bg-white p-4"
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-3">
+                    <h4 className="font-bold text-[#1f3b2a]">{z.name}</h4>
+                    <span className="rounded-full bg-[#e8f5e9] px-2.5 py-1 text-[10px] font-bold text-[#2e7d32]">
+                      Taxa: {money(z.fee_cents / 100)}
+                    </span>
+                    <span className="rounded-full bg-[#fff4e2] px-2.5 py-1 text-[10px] font-bold text-[#b37b26]">
+                      Mínimo: {money(z.min_order_cents / 100)}
+                    </span>
+                    {z.active && (
+                      <span className="rounded-full bg-[#e7f5e8] px-2.5 py-1 text-[10px] font-bold text-[#39844f]">
+                        Ativa
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#8a968b] font-mono truncate max-w-[400px]">
+                    {JSON.stringify(z.polygon).slice(0, 120)}...
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    onClick={() => handleEditZone(z)}
+                    disabled={planBlocked}
+                    className="btn-secondary h-9 px-3 text-[11px] disabled:opacity-70"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    onClick={() => handleDeleteZone(z.id)}
+                    disabled={planBlocked}
+                    className="rounded-lg border border-[#f0d6c9] bg-[#fff1ed] px-3 py-2 text-[11px] font-bold text-[#ba604d] hover:bg-[#ffe8e0] disabled:opacity-70"
+                  >
+                    Excluir
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 export function Manager({
   products,
   categories,
   tables,
   suggestions,
+  menuExtras = [],
   onProducts,
   onCategories,
   restaurantId,
@@ -748,6 +1311,7 @@ export function Manager({
   planBlocked = false,
   restaurantName = "",
   logoUrl = "",
+  accent = "#1e4433",
   qrStyle,
   onQrStyle,
   security = null,
@@ -755,15 +1319,24 @@ export function Manager({
   canManagePayments = false,
   paymentConfig = null,
   onPaymentConfig,
+  go,
 }: {
   products: Product[];
   categories: string[];
   tables: Table[];
   // S5: pares já salvos (origem → ids), usados para pré-preencher o modal.
   suggestions: Record<string, string[]>;
+  // Fase 2 (item 4): catálogo de adicionais para o PDF do cardápio.
+  menuExtras: CatalogExtra[];
+  // Cor de destaque do restaurante (theme_color).
+  accent?: string;
   // O 2º argumento é opcional: só o save de produto leva o payload de
-  // sugestões (D15) — toggles, renomear categoria e delete continuam sem.
-  onProducts: (products: Product[], suggestions?: { productId: string; ids: string[] }) => void;
+  // sugestões e de adicionais (D15 + Fase 1 item 1) — toggles, renomear
+  // categoria e delete continuam sem.
+  onProducts: (
+    products: Product[],
+    edit?: { productId: string; ids: string[]; extraIds?: string[] },
+  ) => void;
   onCategories: (categories: string[]) => void;
   restaurantId: string;
   selfId: string;
@@ -785,10 +1358,118 @@ export function Manager({
   canManagePayments?: boolean;
   paymentConfig?: PaymentConfig | null;
   onPaymentConfig?: (config: PaymentConfig) => Promise<string | null>;
+  // Atalho para a página dedicada de fechamento/caixa. Sem o callback o botão
+  // simplesmente não aparece (ex.: telas isoladas em teste).
+  go?: (destination: string) => void;
 }) {
   const [tab, setTab] = useState<
-    "products" | "categories" | "team" | "qr" | "bills" | "security" | "payments"
+    | "products"
+    | "categories"
+    | "extras"
+    | "team"
+    | "qr"
+    | "security"
+    | "payments"
+    | "tv"
+    | "delivery"
+    | "avaliacoes"
   >("products");
+  // Fase 1 (item 2): aba "TV de pedidos" — config das colunas da migração 28
+  // lida/salva direto na `restaurants` (molde do securityDraft: rascunho
+  // local + save explícito). Carrega só quando a aba é aberta.
+  const [tvConfig, setTvConfig] = useState<TvConfig | null>(null);
+  const [tvLoaded, setTvLoaded] = useState(false);
+  const [tvHoldDraft, setTvHoldDraft] = useState("60");
+  const [tvNotice, setTvNotice] = useState("");
+  const [tvBusy, setTvBusy] = useState(false);
+  const [tvCopied, setTvCopied] = useState(false);
+  useEffect(() => {
+    if (tab !== "tv") return;
+    let cancelled = false;
+    void fetchTvConfig(restaurantId).then((config) => {
+      if (cancelled) return;
+      setTvConfig(config);
+      setTvLoaded(true);
+      setTvNotice("");
+      if (config) setTvHoldDraft(String(config.hold));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, restaurantId]);
+
+  const saveTvPatch = async (patch: { token?: string | null; hold?: number }, success: string) => {
+    if (planBlocked) {
+      setTvNotice("Assinatura bloqueada — regularize o plano para editar a TV.");
+      return;
+    }
+    setTvBusy(true);
+    const error = await saveTvConfig(restaurantId, patch);
+    setTvBusy(false);
+    if (error) {
+      setTvNotice(error);
+      return;
+    }
+    setTvNotice(success);
+    setTvConfig((config) => {
+      if (!config) return config;
+      const next = { ...config };
+      if ("token" in patch) next.token = patch.token ?? null;
+      if (patch.hold !== undefined) next.hold = Math.round(patch.hold);
+      return next;
+    });
+  };
+
+  const activateTv = async () => {
+    await saveTvPatch({ token: generateTvToken() }, "TV ativada — copie o link abaixo.");
+    setTvCopied(false);
+  };
+
+  const rotateTvToken = async () => {
+    if (!window.confirm("Gerar um novo link? O link atual para de funcionar na hora.")) return;
+    await saveTvPatch(
+      { token: generateTvToken() },
+      "Novo link gerado — o antigo parou de funcionar.",
+    );
+    setTvCopied(false);
+  };
+
+  const revokeTv = async () => {
+    if (
+      !window.confirm(
+        "Desativar a TV? O link atual para de funcionar e a tela mostra o aviso de inválido.",
+      )
+    )
+      return;
+    await saveTvPatch({ token: null }, "TV desativada.");
+  };
+
+  const saveTvHold = async () => {
+    const hold = Math.round(Number(tvHoldDraft));
+    if (!Number.isFinite(hold) || hold < 10 || hold > 600) {
+      setTvNotice("Tempo fora da faixa: use 10 a 600 segundos.");
+      return;
+    }
+    await saveTvPatch({ hold }, "Tempo do Pronto salvo.");
+  };
+
+  const copyTvLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setTvCopied(true);
+      window.setTimeout(() => setTvCopied(false), 2000);
+    } catch {
+      setTvNotice("Não foi possível copiar — selecione o link e copie manualmente.");
+    }
+  };
+
+  const handleExportMenuPdf = async () => {
+    const lines = buildMenuLines(products, categories, menuExtras);
+    const pdf = generateMenuPdf(lines, restaurantName, accent);
+    downloadMenuPdf(pdf, `${restaurantName.replace(/\s+/g, "_")}_cardapio.pdf`);
+    toast("Cardápio exportado em PDF", "success");
+  };
+
   const [qrDraft, setQrDraft] = useState<QrStyle>(() =>
     normalizeQrStyle(qrStyle ?? defaultQrStyle),
   );
@@ -808,7 +1489,7 @@ export function Manager({
     const error = await onSecurity(securityDraft);
     setSavingSecurity(false);
     if (error) {
-      window.alert(`Não foi possível salvar: ${error}`);
+      toast(friendlyError(error, "Não foi possível salvar."), "error");
       return;
     }
     setSecurityNotice("Régua anti-fraude salva.");
@@ -830,7 +1511,7 @@ export function Manager({
     const error = await onPaymentConfig(payDraft);
     setSavingPayments(false);
     if (error) {
-      window.alert(`Não foi possível salvar: ${error}`);
+      toast(friendlyError(error, "Não foi possível salvar."), "error");
       return;
     }
     setPaymentsNotice("Pagamentos salvos.");
@@ -870,7 +1551,7 @@ export function Manager({
     // Ativo/inativo sem modal: save reenvia a linha inteira (o toggle é a
     // única coluna que muda; sem DELETE na tabela, is_active desliga o cupom.
     if (planBlocked) {
-      window.alert("Assinatura bloqueada — assine para religar o cardápio.");
+      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
       return;
     }
     const error = await saveCoupon({
@@ -887,7 +1568,7 @@ export function Manager({
       isActive: !coupon.isActive,
     });
     if (error) {
-      window.alert(`Não foi possível atualizar: ${error}`);
+      toast(friendlyError(error, "Não foi possível atualizar."), "error");
       return;
     }
     await reloadCoupons();
@@ -907,29 +1588,29 @@ export function Manager({
   const saveCouponDraft = async () => {
     if (!couponDraft) return;
     if (planBlocked) {
-      window.alert("Assinatura bloqueada — assine para religar o cardápio.");
+      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
       return;
     }
     const code = couponDraft.code.trim().toUpperCase();
     const value = Number(couponDraft.discountValue);
     if (!code) {
-      window.alert("Informe o código do cupom.");
+      toast("Informe o código do cupom.", "error");
       return;
     }
     if (!Number.isFinite(value) || value <= 0) {
-      window.alert("Informe o valor do desconto.");
+      toast("Informe o valor do desconto.", "error");
       return;
     }
     if (couponDraft.discountType === "percentage" && value > 100) {
-      window.alert("Percentual de desconto não pode passar de 100.");
+      toast("Percentual de desconto não pode passar de 100.", "error");
       return;
     }
     if (!couponDraft.validFrom || !couponDraft.validUntil) {
-      window.alert("Informe a validade do cupom.");
+      toast("Informe a validade do cupom.", "error");
       return;
     }
     if (couponDraft.validUntil < couponDraft.validFrom) {
-      window.alert("A data final deve ser depois da data inicial.");
+      toast("A data final deve ser depois da data inicial.", "error");
       return;
     }
     setCouponBusy(true);
@@ -948,7 +1629,7 @@ export function Manager({
     const rows = error ? null : await fetchCoupons(restaurantId);
     setCouponBusy(false);
     if (error || !rows) {
-      window.alert(`Não foi possível salvar: ${error ?? "tente de novo."}`);
+      toast(friendlyError(error, "Não foi possível salvar o cupom. Tente de novo."), "error");
       return;
     }
     setCoupons(rows);
@@ -957,7 +1638,7 @@ export function Manager({
   // Preenche lat/lng com a posição do dono (o mesmo geolocation do QR).
   const useMyLocation = () => {
     if (!navigator.geolocation) {
-      window.alert("Este navegador não expõe localização.");
+      toast("Este navegador não expõe localização.", "error");
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -967,7 +1648,7 @@ export function Manager({
           latitude: Number(position.coords.latitude.toFixed(6)),
           longitude: Number(position.coords.longitude.toFixed(6)),
         })),
-      () => window.alert("Não foi possível ler a localização. Digite as coordenadas à mão."),
+      () => toast("Não foi possível ler a localização. Digite as coordenadas à mão.", "error"),
       { timeout: 8000 },
     );
   };
@@ -977,6 +1658,9 @@ export function Manager({
   // da lista de sugestões, no mesmo padrão de input do resto do painel.
   const [suggestedIds, setSuggestedIds] = useState<string[]>([]);
   const [suggestionSearch, setSuggestionSearch] = useState("");
+  // Fase 1 (item 1): adicionais marcados no editor — pré-preenchidos dos
+  // vínculos do produto (extras.productIds) no openEdit.
+  const [extraIds, setExtraIds] = useState<string[]>([]);
   const [form, setForm] = useState({
     name: "",
     description: "",
@@ -989,6 +1673,8 @@ export function Manager({
     stockControl: false,
     stock: "",
     windows: [] as ProductWindow[],
+    // Migração 34: preço "de"/riscado (display only). Vazio = sem desconto.
+    compareAt: "",
   });
   const [newCategory, setNewCategory] = useState("");
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
@@ -996,6 +1682,9 @@ export function Manager({
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [teamError, setTeamError] = useState("");
   const [teamVersion, setTeamVersion] = useState(0);
+  // Auditoria 2026-10-29, item 13: trava do "Remover da equipe" — sem ela,
+  // duplo clique disparava duas remoções (a 2ª nascia erro fantasma).
+  const [teamBusy, setTeamBusy] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
   const [member, setMember] = useState<{ email: string; role: Role }>({
     email: "",
@@ -1010,38 +1699,6 @@ export function Manager({
       cancelled = true;
     };
   }, [restaurantId, selfId, teamVersion]);
-  const [period, setPeriod] = useState<PeriodKey>("7d");
-  const [customFrom, setCustomFrom] = useState(() => isoDay(new Date()));
-  const [customTo, setCustomTo] = useState(() => isoDay(new Date()));
-  const [bills, setBills] = useState<Bill[]>([]);
-  const [billsLoading, setBillsLoading] = useState(true);
-  const [billsError, setBillsError] = useState("");
-  const [billsVersion, setBillsVersion] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    setBillsLoading(true);
-    const range = periodRange(period, customFrom, customTo);
-    void fetchBills(restaurantId, range).then((rows) => {
-      if (cancelled) return;
-      if (rows === null) {
-        setBillsError("Não foi possível carregar os fechamentos. Tente novamente.");
-        setBills([]);
-      } else {
-        setBillsError("");
-        setBills(rows);
-      }
-      setBillsLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [restaurantId, period, customFrom, customTo, billsVersion]);
-  // S10: Faturado soma paid_amount das quitadas — dinheiro que entrou de
-  // fato. Conta aberta (rateio em andamento) ou cancelada não conta.
-  const settledBills = bills.filter((bill) => bill.status === "quitada");
-  const billed = settledBills.reduce((sum, bill) => sum + bill.paidAmount, 0);
-  const ticket = settledBills.length ? billed / settledBills.length : 0;
-  const activeRange = periodRange(period, customFrom, customTo);
   // S5: o produto aberto nunca aparece na própria lista (o banco nem aceita
   // auto-sugestão) e a busca filtra por nome dentro de cada categoria.
   const editingId = editing && editing !== "new" ? editing.id : null;
@@ -1057,6 +1714,90 @@ export function Manager({
       ),
     }))
     .filter((group) => group.items.length > 0);
+  // Fase 1 (item 1): CRUD de adicionais. A leitura roda quando a aba abre
+  // OU quando o editor de produto precisa dos vínculos (molde dos cupons:
+  // nada de rede nas outras abas).
+  const [extras, setExtras] = useState<AdminExtra[] | null>(null);
+  const [extraDraft, setExtraDraft] = useState<{ id?: string; name: string; price: string }>({
+    name: "",
+    price: "",
+  });
+  const [extraBusy, setExtraBusy] = useState(false);
+  useEffect(() => {
+    if (tab !== "extras" && !editing) return;
+    let cancelled = false;
+    void fetchExtrasAdmin(restaurantId).then((rows) => {
+      if (!cancelled) setExtras(rows);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, editing, restaurantId]);
+  const reloadExtras = async () => setExtras(await fetchExtrasAdmin(restaurantId));
+  const saveExtraDraft = async () => {
+    const draft = extraDraft;
+    const name = draft.name.trim();
+    const price = Number(draft.price);
+    if (!name) {
+      toast("Informe o nome do adicional.", "error");
+      return;
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      toast("Informe um preço válido (0 ou mais).", "error");
+      return;
+    }
+    if (planBlocked) {
+      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
+      return;
+    }
+    setExtraBusy(true);
+    const error = await saveExtra({
+      id: draft.id,
+      restaurantId,
+      name,
+      price,
+      available: draft.id ? (extras?.find((row) => row.id === draft.id)?.available ?? true) : true,
+    });
+    setExtraBusy(false);
+    if (error) {
+      toast(friendlyError(error, "Não foi possível salvar o adicional."), "error");
+      return;
+    }
+    setExtraDraft({ name: "", price: "" });
+    await reloadExtras();
+  };
+  const applyExtraToggle = async (extra: AdminExtra) => {
+    if (planBlocked) {
+      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
+      return;
+    }
+    const error = await saveExtra({
+      id: extra.id,
+      restaurantId,
+      name: extra.label,
+      price: extra.price,
+      available: !extra.available,
+    });
+    if (error) {
+      toast(friendlyError(error, "Não foi possível atualizar."), "error");
+      return;
+    }
+    await reloadExtras();
+  };
+  const removeExtra = async (extra: AdminExtra) => {
+    if (!window.confirm(`Excluir o adicional "${extra.label}"? Pedidos antigos guardam a cópia.`))
+      return;
+    if (planBlocked) {
+      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
+      return;
+    }
+    const error = await deleteExtra(extra.id);
+    if (error) {
+      toast(friendlyError(error, "Não foi possível excluir o adicional."), "error");
+      return;
+    }
+    await reloadExtras();
+  };
   const openEdit = (product: Product | "new") => {
     // Modo consulta (spec 2026-10-18): sem o editor não existe "novo produto"
     // nem "editar" — os cards continuam legíveis.
@@ -1067,6 +1808,13 @@ export function Manager({
       product === "new"
         ? []
         : (suggestions[product.id] ?? []).filter((id) => products.some((p) => p.id === id)),
+    );
+    setExtraIds(
+      product === "new"
+        ? []
+        : (extras ?? [])
+            .filter((extra) => extra.productIds.includes(product.id))
+            .map((extra) => extra.id),
     );
     setForm(
       product === "new"
@@ -1079,6 +1827,7 @@ export function Manager({
             stockControl: false,
             stock: "",
             windows: [],
+            compareAt: "",
           }
         : {
             name: product.name,
@@ -1091,18 +1840,35 @@ export function Manager({
             stockControl: product.stockQty !== null,
             stock: product.stockQty === null ? "" : String(product.stockQty),
             windows: (product.windows ?? []).map((w) => ({ ...w, days: [...w.days] })),
+            compareAt: product.compareAtPrice != null ? String(product.compareAtPrice) : "",
           },
     );
   };
   const saveProduct = () => {
     if (!form.name.trim() || !Number(form.price) || !editing) return;
     if (form.stockControl && !form.stock.trim()) {
-      window.alert("Informe quantas unidades há em estoque, ou desmarque o controle.");
+      toast("Informe quantas unidades há em estoque, ou desmarque o controle.", "error");
       return;
     }
     if (form.windows.some((w) => !w.days.length || !w.from || !w.to)) {
-      window.alert("Marque pelo menos um dia e preencha início e fim em todas as janelas.");
+      toast("Marque pelo menos um dia e preencha início e fim em todas as janelas.", "error");
       return;
+    }
+    // Migração 34: preço "de"/riscado. Opcional; se preenchido precisa ser um
+    // valor > 0 E maior que o preço atual (senão o cardápio não mostra o
+    // riscado — evitar cadastro mudo que não aparece em lugar nenhum).
+    const compareAtRaw = form.compareAt.trim();
+    let compareAtPrice: number | null = null;
+    if (compareAtRaw !== "") {
+      compareAtPrice = Number(compareAtRaw);
+      if (!Number.isFinite(compareAtPrice) || compareAtPrice <= 0) {
+        toast("Preço 'de' inválido. Deixe vazio ou informe um valor maior que zero.", "error");
+        return;
+      }
+      if (compareAtPrice <= Number(form.price)) {
+        toast("O preço 'de' (riscado) precisa ser MAIOR que o preço atual do produto.", "error");
+        return;
+      }
     }
     const data = {
       name: form.name.trim(),
@@ -1112,21 +1878,24 @@ export function Manager({
       image: form.image.trim() || "/images/product-placeholder.jpg",
       stockQty: form.stockControl ? Math.max(0, Math.floor(Number(form.stock) || 0)) : null,
       windows: normalizeWindows(form.windows),
+      compareAtPrice,
     };
     // D15: o payload de sugestões sai só daqui (os outros call sites de
     // `onProducts` continuam sem). O id do produto novo nasce no cliente, então
     // os pares usam o mesmo id — e o insert do produto roda antes no App,
-    // mantendo a FK segura.
+    // mantendo a FK segura. Fase 1 (item 1): os vínculos de adicional seguem
+    // o mesmo caminho (`extraIds` no mesmo payload).
     if (editing === "new") {
       const id = crypto.randomUUID();
       onProducts([...products, { ...data, id, available: true }], {
         productId: id,
         ids: suggestedIds,
+        extraIds,
       });
     } else {
       onProducts(
         products.map((product) => (product.id === editing.id ? { ...product, ...data } : product)),
-        { productId: editing.id, ids: suggestedIds },
+        { productId: editing.id, ids: suggestedIds, extraIds },
       );
     }
     setEditing(null);
@@ -1138,16 +1907,23 @@ export function Manager({
         title="Gestão do restaurante"
         description="Seu cardápio, sua equipe e suas mesas, organizados em um lugar só."
         action={
-          <button
-            onClick={() => {
-              setTab("products");
-              openEdit("new");
-            }}
-            disabled={planBlocked}
-            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <Plus size={17} /> Novo produto
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {go && (
+              <button onClick={() => go("/app/financeiro")} className="btn-secondary">
+                <Wallet size={16} /> Financeiro & análise
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setTab("products");
+                openEdit("new");
+              }}
+              disabled={planBlocked}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Plus size={17} /> Novo produto
+            </button>
+          </div>
         }
       />
       <div className="mb-7 grid gap-4 sm:grid-cols-3">
@@ -1178,11 +1954,14 @@ export function Manager({
             [
               { id: "products", label: "Produtos", icon: Package },
               { id: "categories", label: "Categorias", icon: LayoutGrid },
+              { id: "extras", label: "Adicionais", icon: Plus },
               { id: "team", label: "Equipe & permissões", icon: Users },
               { id: "qr", label: "QR Codes das mesas", icon: QrCode },
               { id: "security", label: "Segurança", icon: ShieldAlert },
               { id: "payments", label: "Pagamentos", icon: CreditCard },
-              { id: "bills", label: "Fechamentos", icon: Wallet },
+              { id: "tv", label: "TV de pedidos", icon: Tv },
+              { id: "delivery", label: "Delivery", icon: Truck },
+              { id: "avaliacoes", label: "Avaliações", icon: Star },
             ] as const
           ).map((item) => (
             <button
@@ -1208,17 +1987,27 @@ export function Manager({
                     Edite preços e disponibilidade em tempo real.
                   </p>
                 </div>
-                <div className="relative">
-                  <Search
-                    size={15}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9da79e]"
-                  />
-                  <input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Buscar produto..."
-                    className="input-field h-10 pl-9 text-[12px]"
-                  />
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search
+                      size={15}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9da79e]"
+                    />
+                    <input
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                      placeholder="Buscar produto..."
+                      className="input-field h-10 pl-9 text-[12px]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportMenuPdf}
+                    className="btn-secondary h-10 px-4 text-[11px] flex items-center gap-2"
+                    title="Exportar cardápio em PDF"
+                  >
+                    <Download size={14} /> PDF do Cardápio
+                  </button>
                 </div>
               </div>
               <div className="overflow-x-auto">
@@ -1471,7 +2260,13 @@ export function Manager({
                               ? "Mova os produtos antes de excluir"
                               : "Excluir categoria"
                         }
-                        onClick={() => onCategories(categories.filter((c) => c !== category))}
+                        onClick={() => {
+                          // Auditoria 2026-10-29, item 13: confirmação antes de
+                          // excluir (mesmo molde do produto, linha 1343). Só
+                          // chega aqui categoria vazia (guarda acima).
+                          if (!window.confirm(`Excluir a categoria "${category}"?`)) return;
+                          onCategories(categories.filter((c) => c !== category));
+                        }}
                         className="rounded-lg p-2 text-[#b8beb5] hover:bg-[#fdf0ed] hover:text-[#c56b59] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Trash2 size={16} />
@@ -1510,6 +2305,130 @@ export function Manager({
                   <Plus size={16} /> Adicionar
                 </button>
               </form>
+            </div>
+          )}
+          {tab === "extras" && (
+            <div>
+              <div className="mb-5">
+                <h2 className="section-title">Adicionais</h2>
+                <p className="mt-1 text-[12px] text-[#9aa59a]">
+                  Crie opções extras (bacon, queijo...) e marque no editor de cada produto quais ele
+                  oferece. O preço sempre vem do catálogo no momento do pedido.
+                </p>
+              </div>
+              <div className="mb-5 flex flex-wrap items-end gap-3 rounded-xl border border-[#edf0ea] bg-[#fafbf8] p-4">
+                <div className="min-w-[200px] flex-1">
+                  <label
+                    htmlFor="extra-name"
+                    className="text-[11px] font-bold uppercase tracking-wider text-[#a3ada4]"
+                  >
+                    Nome
+                  </label>
+                  <input
+                    id="extra-name"
+                    value={extraDraft.name}
+                    onChange={(event) => setExtraDraft({ ...extraDraft, name: event.target.value })}
+                    placeholder="Ex.: Bacon extra"
+                    maxLength={80}
+                    className="input-field mt-1.5 h-10 text-[12px]"
+                  />
+                </div>
+                <div className="w-36">
+                  <label
+                    htmlFor="extra-price"
+                    className="text-[11px] font-bold uppercase tracking-wider text-[#a3ada4]"
+                  >
+                    Preço (R$)
+                  </label>
+                  <input
+                    id="extra-price"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={extraDraft.price}
+                    onChange={(event) =>
+                      setExtraDraft({ ...extraDraft, price: event.target.value })
+                    }
+                    placeholder="6,00"
+                    className="input-field mt-1.5 h-10 text-[12px]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void saveExtraDraft()}
+                  disabled={extraBusy}
+                  className="btn-primary h-10 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Plus size={15} /> {extraDraft.id ? "Salvar" : "Adicionar"}
+                </button>
+                {extraDraft.id && (
+                  <button
+                    type="button"
+                    onClick={() => setExtraDraft({ name: "", price: "" })}
+                    className="btn-secondary h-10"
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
+              {extras === null ? (
+                <p className="text-[12px] text-[#9aa59a]">Carregando adicionais...</p>
+              ) : extras.length === 0 ? (
+                <p className="text-[12px] text-[#9aa59a]">Nenhum adicional cadastrado ainda.</p>
+              ) : (
+                <ul className="divide-y divide-[#edf0ea] rounded-xl border border-[#edf0ea]">
+                  {extras.map((extra) => (
+                    <li key={extra.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <span className="min-w-0 flex-1 text-[13px] font-semibold text-[#304135]">
+                        {extra.label}
+                      </span>
+                      <span className="text-[12px] font-bold text-[#315e40]">
+                        {money(extra.price)}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${
+                          extra.available
+                            ? "bg-[#e5f5e8] text-[#388050]"
+                            : "bg-[#f3f4f2] text-[#9aa59a]"
+                        }`}
+                      >
+                        {extra.available ? "Disponível" : "Oculto"}
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#9aa59a]">
+                        {extra.productIds.length} produto(s)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void applyExtraToggle(extra)}
+                        className="rounded-lg border border-[#e2e7e0] px-2.5 py-1.5 text-[11px] font-semibold text-[#5f6b61] hover:bg-[#f3f6f1]"
+                      >
+                        {extra.available ? "Ocultar" : "Disponibilizar"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExtraDraft({
+                            id: extra.id,
+                            name: extra.label,
+                            price: String(extra.price),
+                          })
+                        }
+                        className="rounded-lg border border-[#e2e7e0] px-2.5 py-1.5 text-[11px] font-semibold text-[#5f6b61] hover:bg-[#f3f6f1]"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void removeExtra(extra)}
+                        aria-label={`Excluir ${extra.label}`}
+                        className="rounded-lg border border-[#e2e7e0] p-1.5 text-[#b4552f] hover:bg-[#fdf4f1]"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
           {tab === "team" && (
@@ -1586,17 +2505,24 @@ export function Manager({
                     {!entry.self && canManageTeam && (
                       <button
                         aria-label={`Remover ${entry.name}`}
+                        disabled={teamBusy}
                         onClick={async () => {
+                          if (teamBusy) return;
                           if (!window.confirm(`Remover ${entry.name} da equipe?`)) return;
+                          setTeamBusy(true);
                           setTeamError("");
-                          const error = await removeTeamMember({
-                            restaurantId,
-                            userId: entry.userId,
-                          });
-                          if (error) setTeamError(error);
-                          setTeamVersion((value) => value + 1);
+                          try {
+                            const error = await removeTeamMember({
+                              restaurantId,
+                              userId: entry.userId,
+                            });
+                            if (error) setTeamError(error);
+                            setTeamVersion((value) => value + 1);
+                          } finally {
+                            setTeamBusy(false);
+                          }
                         }}
-                        className="p-2 text-[#aab3a8] hover:text-[#bd6b5b]"
+                        className="p-2 text-[#aab3a8] hover:text-[#bd6b5b] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -1679,6 +2605,7 @@ export function Manager({
               logoUrl={logoUrl}
               restaurantName={restaurantName}
               tables={tables}
+              planBlocked={planBlocked}
             />
           )}
           {tab === "security" && (
@@ -2242,12 +3169,19 @@ export function Manager({
                   onMouseDown={(event) => {
                     if (event.target === event.currentTarget && !couponBusy) setCouponDraft(null);
                   }}
+                  // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha
+                  // — respeitando o busy, igual ao clique fora.
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && !couponBusy) setCouponDraft(null);
+                  }}
                 >
                   <div
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby="coupon-modal-title"
-                    className="max-h-[90vh] w-full max-w-[460px] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+                    tabIndex={-1}
+                    autoFocus
+                    className="max-h-[90vh] w-full max-w-[460px] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl focus:outline-none"
                   >
                     <div className="flex items-start justify-between gap-4">
                       <h2 id="coupon-modal-title" className="section-title">
@@ -2258,7 +3192,7 @@ export function Manager({
                         aria-label="Fechar"
                         onClick={() => setCouponDraft(null)}
                         disabled={couponBusy}
-                        className="text-[13px] font-semibold text-[#8b988c] hover:text-[#1e3d2c]"
+                        className="text-[13px] font-semibold text-[#617460] hover:text-[#1e3d2c]"
                       >
                         <X size={18} />
                       </button>
@@ -2417,162 +3351,140 @@ export function Manager({
               )}
             </div>
           )}
-          {tab === "bills" && (
+          {tab === "tv" && (
             <div>
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <h2 className="section-title">Fechamentos do caixa</h2>
-                  <p className="mt-1 text-[12px] text-[#9aa59a]">
-                    Contas fechadas entre {formatDay(activeRange.from)} e{" "}
-                    {formatDay(new Date(new Date(activeRange.to).getTime() - 1).toISOString())}.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {PERIODS.map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() => setPeriod(item.id)}
-                      className={`rounded-full border px-3.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                        period === item.id
-                          ? "border-[#315e40] bg-[#315e40] text-white"
-                          : "border-[#dfe6dc] bg-white text-[#7e897f] hover:border-[#b9c8ba] hover:text-[#35513d]"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
+              <div className="mb-5">
+                <h2 className="section-title">TV de pedidos</h2>
+                <p className="mt-1 text-[12px] text-[#9aa59a]">
+                  Tela em tempo real para o monitor da cozinha: número do pedido e primeiro nome (ou
+                  mesa) — sem telefone, itens ou valores. Abra o link no navegador da TV e toque em
+                  "Ativar som" para o aviso de pedido pronto.
+                </p>
               </div>
 
-              {period === "custom" && (
-                <div className="mt-5 flex flex-wrap items-end gap-3 rounded-xl border border-[#e8ece5] bg-[#fbfcfa] p-4">
-                  <label className="text-[11px] font-semibold text-[#7e897f]">
-                    De
-                    <input
-                      type="date"
-                      value={customFrom}
-                      max={customTo}
-                      onChange={(event) => setCustomFrom(event.target.value || isoDay(new Date()))}
-                      className="input-field mt-1.5 h-10 w-[160px] text-[12px]"
-                    />
-                  </label>
-                  <label className="text-[11px] font-semibold text-[#7e897f]">
-                    Até
-                    <input
-                      type="date"
-                      value={customTo}
-                      min={customFrom}
-                      onChange={(event) => setCustomTo(event.target.value || isoDay(new Date()))}
-                      className="input-field mt-1.5 h-10 w-[160px] text-[12px]"
-                    />
-                  </label>
-                  <p className="pb-2.5 text-[11px] text-[#a0aaa0]">O fim é incluído no período.</p>
-                </div>
-              )}
-
-              <div className="mt-5 grid gap-4 sm:grid-cols-3">
-                <Stat
-                  label="Faturado no período"
-                  value={money(billed)}
-                  detail="Pagamentos quitados no período"
-                  icon={Wallet}
-                />
-                <Stat
-                  label="Fechamentos"
-                  value={String(bills.length).padStart(2, "0")}
-                  detail="Contas encerradas"
-                  icon={Clock3}
-                  tone="blue"
-                />
-                <Stat
-                  label="Ticket médio"
-                  value={money(ticket)}
-                  detail="Por fechamento"
-                  icon={ArrowUpRight}
-                  tone="orange"
-                />
-              </div>
-
-              {billsLoading ? (
-                <div className="empty-state">Carregando fechamentos...</div>
-              ) : billsError ? (
-                <div className="empty-state">
-                  <p>{billsError}</p>
-                  <button
-                    onClick={() => setBillsVersion((value) => value + 1)}
-                    className="btn-secondary mt-4"
-                  >
-                    Tentar novamente
-                  </button>
-                </div>
-              ) : bills.length === 0 ? (
-                <div className="empty-state">Nenhum fechamento neste período.</div>
+              {!tvLoaded ? (
+                <p className="text-[12px] text-[#9aa59a]">Carregando configuração da TV...</p>
+              ) : tvConfig === null ? (
+                <p className="text-[12px] font-semibold text-[#b4552f]">
+                  Não foi possível carregar a TV. Confira se a migração 28 foi aplicada ao banco.
+                </p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[760px] text-left">
-                    <thead>
-                      <tr className="border-b border-[#edf0ea] text-[10px] font-bold uppercase tracking-[0.12em] text-[#9aa59a]">
-                        <th className="px-4 py-3">Data</th>
-                        <th className="px-4 py-3">Mesa</th>
-                        <th className="px-4 py-3">Cliente</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3">Método</th>
-                        <th className="px-4 py-3 text-right">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bills.map((bill) => (
-                        <tr key={bill.id} className="border-b border-[#f0f2ed] last:border-0">
-                          <td className="px-4 py-3 text-[12px] text-[#7e897f]">
-                            {new Date(bill.createdAt).toLocaleString("pt-BR", {
-                              day: "2-digit",
-                              month: "2-digit",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </td>
-                          <td className="px-4 py-3 text-[12px] font-semibold text-[#293b30]">
-                            {bill.table ? `Mesa ${String(bill.table).padStart(2, "0")}` : "—"}
-                          </td>
-                          <td className="px-4 py-3 text-[12px] text-[#7e897f]">
-                            {bill.scope === "pessoa"
-                              ? (bill.customerName ?? "Por pessoa")
-                              : "Mesa inteira"}
-                          </td>
-                          <td className="px-4 py-3 text-[11px]">
-                            <span
-                              className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                                (BILL_STATUS_LABELS[bill.status] ?? BILL_STATUS_LABELS.quitada)
-                                  .className
-                              }`}
-                            >
-                              {
-                                (BILL_STATUS_LABELS[bill.status] ?? BILL_STATUS_LABELS.quitada)
-                                  .label
-                              }
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-[12px] text-[#7e897f]">
-                            {bill.methods.length
-                              ? bill.methods
-                                  .map((method) => METHOD_LABELS[method] ?? method)
-                                  .join(" + ")
-                              : "—"}
-                          </td>
-                          <td className="px-4 py-3 text-right text-[12px] font-bold text-[#293b30]">
-                            {money(bill.status === "quitada" ? bill.paidAmount : bill.total)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="max-w-2xl space-y-5 rounded-xl border border-[#edf0ea] bg-[#fafbf8] p-5">
+                  {tvConfig.token ? (
+                    <>
+                      <div>
+                        <label className="text-[11px] font-bold uppercase tracking-wider text-[#a3ada4]">
+                          Link da TV
+                        </label>
+                        <div className="mt-1.5 flex gap-2">
+                          <input
+                            readOnly
+                            value={`${window.location.origin}/tv/${tvConfig.token}`}
+                            onFocus={(event) => event.currentTarget.select()}
+                            className="input-field h-10 flex-1 text-[12px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyTvLink(`${window.location.origin}/tv/${tvConfig.token}`)
+                            }
+                            disabled={tvBusy}
+                            className="btn-secondary h-10 disabled:opacity-70"
+                          >
+                            {tvCopied ? "Copiado!" : "Copiar"}
+                          </button>
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-[#9aa59a]">
+                          Funciona em qualquer navegador, sem login. Quem tiver o link vê os pedidos
+                          da loja — guarde como segredo.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-end gap-3 border-t border-[#edf0ea] pt-4">
+                        <label className="block">
+                          <span className="text-[11px] font-bold text-[#7e897f]">
+                            PRONTO SOME APÓS (SEGUNDOS)
+                          </span>
+                          <input
+                            type="number"
+                            min={10}
+                            max={600}
+                            value={tvHoldDraft}
+                            onChange={(event) => setTvHoldDraft(event.target.value)}
+                            className="input-field mt-1.5 h-10 w-32 text-[12px]"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void saveTvHold()}
+                          disabled={tvBusy}
+                          className="btn-primary h-10 disabled:opacity-70"
+                        >
+                          {tvBusy ? "Salvando..." : "Salvar tempo"}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap gap-3 border-t border-[#edf0ea] pt-4">
+                        <button
+                          type="button"
+                          onClick={() => void rotateTvToken()}
+                          disabled={tvBusy}
+                          className="btn-secondary h-10 disabled:opacity-70"
+                        >
+                          Gerar novo link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void revokeTv()}
+                          disabled={tvBusy}
+                          className="btn-secondary h-10 disabled:opacity-70"
+                        >
+                          <span className="text-[#b4552f]">Desativar TV</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <p className="text-[13px] font-semibold text-[#35513d]">
+                        TV desativada — nenhum link ativo.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void activateTv()}
+                        disabled={tvBusy}
+                        className="btn-primary mt-4 h-10 disabled:opacity-70"
+                      >
+                        {tvBusy ? "Ativando..." : "Ativar TV"}
+                      </button>
+                    </div>
+                  )}
+
+                  {tvNotice && (
+                    <p role="status" className="text-[12px] font-semibold text-[#315e40]">
+                      {tvNotice}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
           )}
         </div>
       </div>
+
+      {/* Fase 3: Aba Delivery */}
+      {tab === "delivery" && (
+        <div>
+          <DeliveryTab restaurantId={restaurantId} planBlocked={planBlocked} go={go} />
+        </div>
+      )}
+
+      {/* #2: Aba Avaliações — lê o nps_ratings que o cliente já grava (S6) */}
+      {tab === "avaliacoes" && (
+        <div className="rounded-2xl border border-[#e8ece5] bg-white p-5 sm:p-7">
+          <RatingsPanel restaurantId={restaurantId} tables={tables} />
+        </div>
+      )}
+
       {editing && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#10251b]/55 sm:items-center sm:p-5"
@@ -2642,6 +3554,22 @@ export function Manager({
                   </select>
                 </label>
               </div>
+              <label className="block text-[12px] font-semibold">
+                Preço "de" — riscado no cardápio (opcional)
+                <input
+                  min="0.01"
+                  step="0.01"
+                  type="number"
+                  value={form.compareAt}
+                  onChange={(event) => setForm({ ...form, compareAt: event.target.value })}
+                  placeholder="Ex.: 50,00 — o preço original, para mostrar desconto"
+                  className="input-field mt-2 w-full"
+                />
+                <span className="mt-1.5 block text-[10.5px] font-normal leading-4 text-[#9aa59a]">
+                  Quando maior que o Preço, o cardápio mostra o antigo riscado (ex: <s>R$ 50,00</s>{" "}
+                  R$ 35,00). Vazio = sem desconto. O valor cobrado é sempre o Preço.
+                </span>
+              </label>
               <ImageField
                 value={form.image}
                 onChange={(image) => setForm({ ...form, image })}
@@ -2702,7 +3630,7 @@ export function Manager({
                     className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold ${
                       form.windows.length
                         ? "bg-[#315e40] text-white"
-                        : "border border-[#e0e6de] bg-white text-[#8b988c]"
+                        : "border border-[#e0e6de] bg-white text-[#617460]"
                     }`}
                   >
                     {form.windows.length ? "Ligado" : "Desligado"}
@@ -2738,7 +3666,7 @@ export function Manager({
                                 className={`h-7 rounded-full px-2.5 text-[10px] font-bold ${
                                   active
                                     ? "bg-[#315e40] text-white"
-                                    : "border border-[#e0e6de] bg-white text-[#8b988c] hover:border-[#315e40] hover:text-[#315e40]"
+                                    : "border border-[#e0e6de] bg-white text-[#617460] hover:border-[#315e40] hover:text-[#315e40]"
                                 }`}
                               >
                                 {chip.label}
@@ -2884,6 +3812,62 @@ export function Manager({
                 {suggestedIds.length > 0 && (
                   <p className="mt-2.5 text-[11px] font-semibold leading-4 text-[#5f7163]">
                     {suggestedIds.length} marcado(s) · o pop-up mostra até 3
+                  </p>
+                )}
+              </div>
+              <div className="rounded-xl border border-[#edf0ea] bg-[#fafbf8] p-4">
+                <p className="text-[12px] font-semibold text-[#304135]">Adicionais</p>
+                <p className="mt-1 text-[11px] leading-4 text-[#9aa59a]">
+                  Quais opções extras este produto oferece no cardápio do cliente
+                </p>
+                {extras === null ? (
+                  <p className="mt-3 text-[11px] leading-4 text-[#a0aaa0]">
+                    Carregando adicionais...
+                  </p>
+                ) : extras.length === 0 ? (
+                  <p className="mt-3 text-[11px] leading-4 text-[#a0aaa0]">
+                    Nenhum adicional cadastrado — crie na aba Adicionais.
+                  </p>
+                ) : (
+                  <div className="mt-3 max-h-[220px] space-y-1.5 overflow-y-auto pr-1">
+                    {extras.map((extra) => {
+                      const checked = extraIds.includes(extra.id);
+                      return (
+                        <label
+                          key={extra.id}
+                          className="flex cursor-pointer items-center gap-3 rounded-lg border border-[#e8ece5] bg-white p-2.5"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setExtraIds(
+                                checked
+                                  ? extraIds.filter((id) => id !== extra.id)
+                                  : [...extraIds, extra.id],
+                              )
+                            }
+                            className="h-4 w-4 accent-[#315e40]"
+                          />
+                          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[#304135]">
+                            {extra.label}
+                          </span>
+                          {!extra.available && (
+                            <span className="whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-[#a3ada4]">
+                              oculto
+                            </span>
+                          )}
+                          <span className="whitespace-nowrap text-[11px] font-semibold text-[#7f8d81]">
+                            {money(extra.price)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+                {extraIds.length > 0 && (
+                  <p className="mt-2.5 text-[11px] font-semibold leading-4 text-[#5f7163]">
+                    {extraIds.length} marcado(s)
                   </p>
                 )}
               </div>
@@ -3414,7 +4398,7 @@ export function SuperAdmin() {
                                 value,
                               );
                               if (error) {
-                                window.alert(`Não foi possível atualizar: ${error}`);
+                                toast(friendlyError(error, "Não foi possível atualizar."), "error");
                                 setVersion((current) => current + 1);
                               }
                             }}

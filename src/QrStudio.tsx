@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   FileImage,
@@ -6,6 +6,8 @@ import {
   Globe,
   Info,
   Layers,
+  Maximize2,
+  Package,
   Palette,
   Printer,
   QrCode,
@@ -20,6 +22,10 @@ import { Placemat, PrintCard } from "./QrFrame";
 import {
   exportCardPng,
   exportCardPdf,
+  exportAllCardsPdf,
+  exportQrSvg,
+  exportQrPngTransparent,
+  exportPackZip,
   DISPLAY_FORMAT_DIMENSIONS,
   computePrintLayout,
   waitForQrReady,
@@ -28,8 +34,9 @@ import {
   setPrintPageRule,
 } from "./lib/qrExport";
 import type { QrStyle, QrDots, QrFrame, QrDisplayFormat, QrPrintSheet, Table } from "./data";
-import { defaultQrStyle, normalizeQrStyle } from "./data";
+import { defaultQrStyle, normalizeQrStyle, DEFAULT_QR_FONT, QR_FONT_OPTIONS } from "./data";
 import { DEMO_SLUG, menuUrl, tableQrSecretPath } from "./lib/routes";
+import { getQrMm, QR_WIDTH_RATIO } from "./lib/qrTheme";
 
 const DISPLAY_OPTIONS: {
   value: QrDisplayFormat;
@@ -97,6 +104,36 @@ const DOTS_OPTIONS: { value: QrDots; label: string; desc: string; badge: string 
     desc: "Módulos sutis com visual contemporâneo",
     badge: "Minimal",
   },
+  {
+    value: "dotted",
+    label: "Dotted Minimal",
+    desc: "Pontos pequenos e espaçados",
+    badge: "Minimal",
+  },
+  {
+    value: "rounded-blocks",
+    label: "Rounded Blocks",
+    desc: "Blocos arredondados grandes",
+    badge: "Moderno",
+  },
+  {
+    value: "pixel",
+    label: "Pixel Art",
+    desc: "Estilo pixelado retrô",
+    badge: "Retrô",
+  },
+  {
+    value: "fade",
+    label: "Gradient Fade",
+    desc: "Degradê do centro para as bordas",
+    badge: "Futurista",
+  },
+  {
+    value: "transparent",
+    label: "Transparent Background",
+    desc: "Fundo transparente (PNG)",
+    badge: "Exportação",
+  },
 ];
 
 const FRAME_OPTIONS: { value: QrFrame; label: string; desc: string; sampleBg: string }[] = [
@@ -148,6 +185,78 @@ const FRAME_OPTIONS: { value: QrFrame; label: string; desc: string; sampleBg: st
     desc: "Selo de cervejaria & cantoneiras clássicas",
     sampleBg: "#f4ece0",
   },
+  {
+    value: "minimalista-dark",
+    label: "Minimalista Dark",
+    desc: "Fundo escuro com QR branco",
+    sampleBg: "#1a1a1a",
+  },
+  {
+    value: "gradiente-suave",
+    label: "Gradiente Suave",
+    desc: "Cores pastel com transição suave",
+    sampleBg: "linear-gradient(135deg, #fbc2eb 0%, #a6c1ee 100%)",
+  },
+  {
+    value: "geometrico",
+    label: "Geométrico Moderno",
+    desc: "Formas geométricas abstratas",
+    sampleBg: "#e0e0e0",
+  },
+  {
+    value: "marble",
+    label: "Marble Elegante",
+    desc: "Textura de mármore com detalhes dourados",
+    sampleBg: "#f5f5f5",
+  },
+  {
+    value: "paper-craft",
+    label: "Paper Craft",
+    desc: "Estilo papel reciclado com bordas irregulares",
+    sampleBg: "#f4f1e8",
+  },
+  {
+    value: "glassmorphism",
+    label: "Glassmorphism",
+    desc: "Efeito vidro fosco com blur",
+    sampleBg: "rgba(255,255,255,0.2)",
+  },
+  {
+    value: "neon-gradient",
+    label: "Neon Gradient",
+    desc: "Cores neon com gradiente vibrante",
+    sampleBg: "linear-gradient(135deg, #ff00cc 0%, #3333ff 100%)",
+  },
+  {
+    value: "watercolor",
+    label: "Watercolor",
+    desc: "Aquarela suave com cores orgânicas",
+    sampleBg: "#e8f4f8",
+  },
+  {
+    value: "industrial",
+    label: "Industrial",
+    desc: "Estilo industrial com metal e concreto",
+    sampleBg: "#3a3a3a",
+  },
+  {
+    value: "vintage-paper",
+    label: "Vintage Paper",
+    desc: "Papel envelhecido com bordas queimadas",
+    sampleBg: "#e8dcc4",
+  },
+  {
+    value: "holografico",
+    label: "Holográfico",
+    desc: "Efeito holográfico com mudança de cor",
+    sampleBg: "linear-gradient(135deg, #ff6ec4 0%, #7873f5 100%)",
+  },
+  {
+    value: "minimal-line",
+    label: "Minimal Line",
+    desc: "Apenas linhas finas delimitando o QR",
+    sampleBg: "#ffffff",
+  },
 ];
 
 type Props = {
@@ -158,6 +267,8 @@ type Props = {
   restaurantName?: string;
   tables?: Table[];
   activeTableId?: number;
+  // Modo consulta (assinatura vencida/suspensa): visualiza, não exporta.
+  planBlocked?: boolean;
 };
 
 export default function QrStudio({
@@ -167,6 +278,7 @@ export default function QrStudio({
   logoUrl = "",
   restaurantName = "QR Mesa",
   tables = [],
+  planBlocked = false,
 }: Props) {
   const [style, setStyle] = useState<QrStyle>(normalizeQrStyle(qrStyle ?? defaultQrStyle));
   const [busy, setBusy] = useState(false);
@@ -176,6 +288,20 @@ export default function QrStudio({
   const [showControls, setShowControls] = useState(true);
   const [calloutText, setCalloutText] = useState("Acesse nosso Cardápio Digital");
   const [wifiText, setWifiText] = useState("");
+  // Visualização ampliada (modal): o dono precisa conferir o cartão como ele
+  // vai sair impresso — na tela pequena do grid dá para errar a leitura.
+  const [zoom, setZoom] = useState<{ kind: "mesa"; table: Table } | { kind: "generico" } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!zoom) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setZoom(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoom]);
 
   const flash = (tone: "ok" | "error", text: string) => {
     setNotice({ tone, text });
@@ -210,6 +336,11 @@ export default function QrStudio({
   const activeTables = tables.filter((t) => t.active);
   const currentFormat = style.displayFormat || "tstand";
   const formatInfo = DISPLAY_FORMAT_DIMENSIONS[currentFormat] || DISPLAY_FORMAT_DIMENSIONS.tstand;
+  // Tamanho do QR em mm (recomendado do suporte × ajuste do dono) — é o
+  // número que o dono precisa ver para não criar um QR "gigante" que invade
+  // o texto do cartão.
+  const qrMmRecommended = getQrMm(currentFormat);
+  const qrMmNow = Math.round(qrMmRecommended * ((style.qrScale ?? 100) / 100));
 
   const genericSlug = qrPrefix.match(/^\/([^/]+)\/mesa\//)?.[1] ?? "";
   const genericValue = genericSlug ? menuUrl(genericSlug) : menuUrl(DEMO_SLUG);
@@ -222,6 +353,10 @@ export default function QrStudio({
 
   // Exportação individual da mesa com suporte a renderização nativa 300 DPI
   const handleExportTablePng = async (table: Table) => {
+    if (planBlocked) {
+      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      return;
+    }
     const tableId = table.id;
     const containerId = `qr-card-table-${tableId}`;
     setExportingId(`${containerId}-png`);
@@ -254,6 +389,10 @@ export default function QrStudio({
   };
 
   const handleExportTablePdf = async (table: Table) => {
+    if (planBlocked) {
+      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      return;
+    }
     const tableId = table.id;
     const containerId = `qr-card-table-${tableId}`;
     setExportingId(`${containerId}-pdf`);
@@ -292,6 +431,10 @@ export default function QrStudio({
 
   // Exportação individual do QR genérico com suporte a renderização nativa 300 DPI
   const handleExportGenericPng = async () => {
+    if (planBlocked) {
+      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      return;
+    }
     setExportingId("qr-generic-png");
     try {
       const container = document.getElementById("qr-card-generic");
@@ -318,6 +461,10 @@ export default function QrStudio({
   };
 
   const handleExportGenericPdf = async () => {
+    if (planBlocked) {
+      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      return;
+    }
     setExportingId("qr-generic-pdf");
     try {
       const container = document.getElementById("qr-card-generic");
@@ -346,8 +493,149 @@ export default function QrStudio({
     }
   };
 
+  // EXPORTAÇÃO EM LOTE: todos os cards em UM PDF (múltiplos por página A4)
+  const handleExportAllPdf = async () => {
+    if (planBlocked) {
+      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      return;
+    }
+    if (!activeTables.length) return;
+    setExportingId("all-pdf");
+    try {
+      const cards = activeTables.map((table) => ({
+        exportData: {
+          restaurantName,
+          tableNumber: table.id,
+          value: tableValue(table),
+          style,
+          logoSrc: logoUrl,
+          titleCallout: calloutText,
+          instruction: "Aponte a câmera do celular para pedir",
+          wifiInfo: wifiText,
+          url: tableValue(table),
+          displayFormat: currentFormat,
+        },
+        filename: `mesa-${String(table.id).padStart(2, "0")}`,
+      }));
+      await exportAllCardsPdf(cards, `qr-todas-mesas-${Date.now()}.pdf`, style.printSheet || "a4");
+      flash(
+        "ok",
+        `PDF com ${cards.length} mesa(s) baixado (${printLayout.perSheet} por folha A4).`,
+      );
+    } catch (err) {
+      console.error(err);
+      flash("error", "Erro ao exportar PDF em lote.");
+    } finally {
+      setExportingId(null);
+    }
+  };
+
+  // QR VETORIAL (SVG) de uma mesa — arquivo de vetor para a gráfica
+  const handleExportTableSvg = async (table: Table) => {
+    if (planBlocked) {
+      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      return;
+    }
+    const tableId = table.id;
+    setExportingId(`qr-card-table-${tableId}-svg`);
+    try {
+      await exportQrSvg(
+        {
+          restaurantName,
+          tableNumber: tableId,
+          value: tableValue(table),
+          style,
+          logoSrc: logoUrl,
+          titleCallout: calloutText,
+          instruction: "Aponte a câmera do celular para pedir",
+          wifiInfo: wifiText,
+          url: tableValue(table),
+          displayFormat: currentFormat,
+        },
+        `qr-mesa-${String(tableId).padStart(2, "0")}.svg`,
+      );
+      flash("ok", `SVG vetorial da Mesa ${String(tableId).padStart(2, "0")} baixado.`);
+    } catch (err) {
+      console.error(err);
+      flash("error", `Erro ao exportar SVG da Mesa ${tableId}.`);
+    } finally {
+      setExportingId(null);
+    }
+  };
+
+  // PNG TRANSPARENTE do QR (sem cartão, sem fundo) — para montar no layout
+  const handleExportTablePngTransparent = async (table: Table) => {
+    if (planBlocked) {
+      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      return;
+    }
+    const tableId = table.id;
+    setExportingId(`qr-card-table-${tableId}-png-transp`);
+    try {
+      await exportQrPngTransparent(
+        {
+          restaurantName,
+          tableNumber: tableId,
+          value: tableValue(table),
+          style,
+          logoSrc: logoUrl,
+          titleCallout: calloutText,
+          instruction: "Aponte a câmera do celular para pedir",
+          wifiInfo: wifiText,
+          url: tableValue(table),
+          displayFormat: currentFormat,
+        },
+        `qr-mesa-${String(tableId).padStart(2, "0")}-transparente.png`,
+      );
+      flash("ok", `PNG transparente da Mesa ${String(tableId).padStart(2, "0")} baixado.`);
+    } catch (err) {
+      console.error(err);
+      flash("error", `Erro ao exportar PNG transparente da Mesa ${tableId}.`);
+    } finally {
+      setExportingId(null);
+    }
+  };
+
+  // PACOTE COMPLETO (ZIP): PNG 300 DPI + SVG de todas as mesas
+  const handleExportPackZip = async () => {
+    if (planBlocked) {
+      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      return;
+    }
+    if (!activeTables.length) return;
+    setExportingId("all-zip");
+    try {
+      const cards = activeTables.map((table) => ({
+        exportData: {
+          restaurantName,
+          tableNumber: table.id,
+          value: tableValue(table),
+          style,
+          logoSrc: logoUrl,
+          titleCallout: calloutText,
+          instruction: "Aponte a câmera do celular para pedir",
+          wifiInfo: wifiText,
+          url: tableValue(table),
+          displayFormat: currentFormat,
+        },
+        filename: `mesa-${String(table.id).padStart(2, "0")}`,
+      }));
+      await exportPackZip(cards, `qr-pack-mesas-${Date.now()}.zip`);
+      flash("ok", `Pacote ZIP com ${cards.length} mesa(s) baixado (PNG 300 DPI + SVG).`);
+    } catch (err) {
+      console.error(err);
+      flash("error", "Erro ao gerar o pacote ZIP.");
+    } finally {
+      setExportingId(null);
+    }
+  };
+
   // IMPRESSÃO NATIVA FIEL (Com Tema, Cores, Molduras, Espaçamento & Marcas de Corte)
   const handlePrint = () => {
+    if (planBlocked) {
+      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      return;
+    }
     setPrintPageRule(style.printSheet || "a4");
     // Espera todos os QR da folha terminarem de desenhar (trocar de estilo
     // logo antes de imprimir recomeça o desenho do svg).
@@ -399,7 +687,7 @@ export default function QrStudio({
           </button>
           <button
             onClick={handlePrint}
-            disabled={!activeTables.length}
+            disabled={!activeTables.length || planBlocked}
             className="btn-primary text-[12px] py-2 px-3.5 disabled:opacity-50"
             title={activeTables.length ? undefined : "Nenhuma mesa ativa para imprimir."}
           >
@@ -408,8 +696,42 @@ export default function QrStudio({
             folha
           </button>
           <button
+            onClick={handleExportAllPdf}
+            disabled={!activeTables.length || !!exportingId || planBlocked}
+            className="btn-secondary text-[12px] py-2 px-3.5 disabled:opacity-50"
+            title={activeTables.length ? undefined : "Nenhuma mesa ativa para exportar."}
+          >
+            <FileText size={14} />
+            {exportingId === "all-pdf" ? (
+              <>
+                <Loader2 size={12} className="animate-spin" /> Gerando...
+              </>
+            ) : (
+              <>PDF Todas ({activeTables.length})</>
+            )}
+          </button>
+          <button
+            onClick={handleExportPackZip}
+            disabled={!activeTables.length || !!exportingId || planBlocked}
+            className="btn-secondary text-[12px] py-2 px-3.5 disabled:opacity-50"
+            title={
+              activeTables.length
+                ? "Pacote completo: PNG 300 DPI + SVG vetorial de cada mesa"
+                : "Nenhuma mesa ativa para exportar."
+            }
+          >
+            <Package size={14} />
+            {exportingId === "all-zip" ? (
+              <>
+                <Loader2 size={12} className="animate-spin" /> Gerando...
+              </>
+            ) : (
+              <>Pacote ZIP ({activeTables.length})</>
+            )}
+          </button>
+          <button
             onClick={handleSave}
-            disabled={busy}
+            disabled={busy || planBlocked}
             className="btn-primary text-[12px] py-2 px-3.5"
           >
             {busy ? "Salvando..." : "Salvar"} <Save size={14} />
@@ -433,6 +755,14 @@ export default function QrStudio({
         >
           <Sparkles size={16} />
           {notice.text}
+        </div>
+      )}
+
+      {planBlocked && (
+        <div className="rounded-xl border border-[#f0d7ce] bg-[#fdf3ef] px-4 py-3 text-[12px] font-semibold text-[#a4513a] flex items-center gap-2">
+          <Sparkles size={16} />
+          Assinatura bloqueada — assine para religar o cardápio e voltar a editar. Você pode
+          visualizar os modelos, mas não exportar ou salvar alterações.
         </div>
       )}
 
@@ -479,11 +809,10 @@ export default function QrStudio({
                         </span>
                       </div>
                       <p className="text-[10.5px] text-[#6b776a] leading-tight">{opt.desc}</p>
-                      {opt.recommended && (
-                        <span className="text-[9.5px] font-bold text-[#2d6a4f] mt-0.5">
-                          ★ Formato mais comum e equilibrado
-                        </span>
-                      )}
+                      <span className="text-[9.5px] font-bold text-[#2d6a4f] mt-0.5">
+                        QR Code: {QR_WIDTH_RATIO * 100}% do cartão
+                        {opt.recommended ? " · ★ formato mais comum" : ""}
+                      </span>
                     </button>
                   );
                 })}
@@ -590,7 +919,7 @@ export default function QrStudio({
                         type="color"
                         value={style.bg || "#ffffff"}
                         onChange={(e) => handleChange({ bg: e.target.value })}
-                        className="h-6 w-7 cursor-pointer rounded border border-[#ccd4c8]"
+                        className="h-6 w-7 cursor-pointer rounded border border-[#ccd4c8] disabled:opacity-50"
                         title="Escolha qualquer cor personalizada de fundo"
                       />
                       <span className="text-[10px] font-mono text-[#445544] font-semibold">
@@ -637,7 +966,7 @@ export default function QrStudio({
                         type="color"
                         value={style.fg}
                         onChange={(e) => handleChange({ fg: e.target.value })}
-                        className="h-6 w-7 cursor-pointer rounded border border-[#ccd4c8]"
+                        className="h-6 w-7 cursor-pointer rounded border border-[#ccd4c8] disabled:opacity-50"
                         title="Escolha qualquer cor para o código QR"
                       />
                       <span className="text-[10px] font-mono text-[#445544] font-semibold">
@@ -728,6 +1057,16 @@ export default function QrStudio({
                     placeholder="Ex: Wi-Fi: Restaurante (senha: 1234)"
                     className="input-field text-[11px] py-1 w-full mt-0.5"
                   />
+                  {wifiText.trim() !== "" && (
+                    <p
+                      role="note"
+                      className="mt-1.5 rounded-lg border border-[#f2e0c4] bg-[#fff6e8] px-2.5 py-2 text-[10.5px] leading-4 text-[#7d531c]"
+                    >
+                      A senha sai impressa no QR Code, visível a qualquer pessoa que escaneie na
+                      mesa. Use a rede de convidados (guest), sem acesso à rede da casa, e troque a
+                      senha com frequência.
+                    </p>
+                  )}
                 </div>
 
                 <div className="pt-1 flex items-center justify-between border-t border-[#f0f3ed]">
@@ -745,6 +1084,98 @@ export default function QrStudio({
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* BLOCO 4: AJUSTES FINOS (compacto — QR, posição e fonte) */}
+          <div className="rounded-2xl border border-[#e8ece5] bg-white p-4 shadow-xs">
+            <div className="flex items-center gap-2">
+              <Sliders size={15} className="text-[var(--accent)]" />
+              <h2 className="text-[13px] font-bold text-[#1e4433]">Ajustes Finos</h2>
+            </div>
+            <p className="mt-0.5 text-[10.5px] leading-4 text-[#8c968e]">
+              O QR ocupa sempre <strong className="text-[#445544]">{QR_WIDTH_RATIO * 100}%</strong>{" "}
+              da largura do cartão ( <strong className="text-[#445544]">{qrMmNow} mm</strong> em{" "}
+              {formatInfo.widthMm} × {formatInfo.heightMm} mm). Use os ajustes só se precisar.
+            </p>
+
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <div className="flex items-center justify-between gap-1">
+                  <label htmlFor="qr-scale" className="text-[10px] font-semibold text-[#556655]">
+                    Tamanho do QR
+                  </label>
+                  <span className="text-[10px] font-mono font-bold text-[#1e4433]">
+                    {qrMmNow} mm
+                  </span>
+                </div>
+                <input
+                  id="qr-scale"
+                  type="range"
+                  min={85}
+                  max={120}
+                  step={5}
+                  value={style.qrScale ?? 100}
+                  onChange={(e) => handleChange({ qrScale: Number(e.target.value) })}
+                  className="w-full accent-[var(--accent)]"
+                  title="Recomendado: 100%"
+                />
+                <p className="text-[9px] text-[#8c968e] leading-tight">
+                  Recomendado 100% ({qrMmRecommended} mm). Acima de 115% o QR invade o texto.
+                </p>{" "}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-1">
+                  <label htmlFor="qr-offset" className="text-[10px] font-semibold text-[#556655]">
+                    Deslocar QR
+                  </label>
+                  <span className="text-[10px] font-mono font-bold text-[#1e4433]">
+                    {(style.qrOffsetY ?? 0) > 0 ? "+" : ""}
+                    {style.qrOffsetY ?? 0}%
+                  </span>
+                </div>
+                <input
+                  id="qr-offset"
+                  type="range"
+                  min={-20}
+                  max={20}
+                  step={5}
+                  value={style.qrOffsetY ?? 0}
+                  onChange={(e) => handleChange({ qrOffsetY: Number(e.target.value) })}
+                  className="w-full accent-[var(--accent)]"
+                  title="Recomendado: 0%"
+                />
+                <p className="text-[9px] text-[#8c968e] leading-tight">
+                  Recomendado 0%. Só use se o nome da casa for muito longo.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-3">
+              <label htmlFor="qr-font" className="text-[10px] font-semibold text-[#556655] block">
+                Fonte do cartão
+              </label>
+              <select
+                id="qr-font"
+                value={style.font || DEFAULT_QR_FONT}
+                onChange={(e) => handleChange({ font: e.target.value })}
+                className="input-field text-[11px] py-1 w-full mt-0.5"
+              >
+                {QR_FONT_OPTIONS.map((font) => (
+                  <option key={font.value} value={font.value}>
+                    {font.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleChange({ qrScale: 100, qrOffsetY: 0 })}
+              className="mt-2.5 w-full btn-secondary text-[10.5px] py-1.5"
+            >
+              Voltar ao recomendado
+            </button>
           </div>
         </div>
       )}
@@ -825,14 +1256,13 @@ export default function QrStudio({
                   return (
                     <div
                       key={table.id}
-                      className="w-full max-w-[310px] flex flex-col items-center bg-[#fafbf9] p-3.5 rounded-2xl border border-[#e5eae1] shadow-xs hover:border-[#ccd4c8] transition-all"
+                      className="w-full max-w-[310px] flex flex-col items-center bg-[#fafbf9] p-3.5 rounded-2xl border border-[#e5eae1] shadow-xs hover:border-[#ccd4c8] transition-all min-w-0"
                     >
-                      {/* O CARD DO PLACEMAT */}
+                      {/* O CARD DO PLACEMAT — width 100% para escalar no container */}
                       <Placemat
                         cardId={tableCardId}
                         style={style}
                         value={tableValue(table)}
-                        width={280}
                         logoSrc={logoUrl}
                         restaurantName={restaurantName}
                         tableNumber={table.id}
@@ -845,9 +1275,13 @@ export default function QrStudio({
                           <button
                             type="button"
                             onClick={() => handleExportTablePng(table)}
-                            disabled={!!exportingId}
+                            disabled={!!exportingId || planBlocked}
                             className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
-                            title="Baixar imagem em 300 DPI"
+                            title={
+                              planBlocked
+                                ? "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+                                : "Baixar imagem em 300 DPI"
+                            }
                           >
                             {isExportingPng ? (
                               <Loader2 size={12} className="animate-spin" />
@@ -859,9 +1293,13 @@ export default function QrStudio({
                           <button
                             type="button"
                             onClick={() => handleExportTablePdf(table)}
-                            disabled={!!exportingId}
+                            disabled={!!exportingId || planBlocked}
                             className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
-                            title={`Baixar PDF nas dimensões (${formatInfo.widthMm} × ${formatInfo.heightMm} mm)`}
+                            title={
+                              planBlocked
+                                ? "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+                                : `Baixar PDF nas dimensões (${formatInfo.widthMm} × ${formatInfo.heightMm} mm)`
+                            }
                           >
                             {isExportingPdf ? (
                               <Loader2 size={12} className="animate-spin" />
@@ -869,6 +1307,55 @@ export default function QrStudio({
                               <FileText size={12} />
                             )}
                             PDF Gráfica
+                          </button>
+                        </div>
+
+                        {/* EXPORTAÇÕES VETORIAIS / TRANSPARENTES */}
+                        <div className="w-full mt-1.5 bg-white p-1.5 rounded-xl border border-[#e5e8e2] shadow-xs flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleExportTableSvg(table)}
+                            disabled={!!exportingId || planBlocked}
+                            className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
+                            title={
+                              planBlocked
+                                ? "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+                                : "QR Code em SVG vetorial (escala sem perda, ideal para gráfica)"
+                            }
+                          >
+                            {exportingId === `${tableCardId}-svg` ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <FileText size={12} />
+                            )}
+                            SVG vetorial
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExportTablePngTransparent(table)}
+                            disabled={!!exportingId || planBlocked}
+                            className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
+                            title={
+                              planBlocked
+                                ? "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+                                : "PNG do QR Code com fundo transparente"
+                            }
+                          >
+                            {exportingId === `${tableCardId}-png-transp` ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <Layers size={12} />
+                            )}
+                            PNG transparente
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setZoom({ kind: "mesa", table })}
+                            className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
+                            title="Ver o cartão em tamanho grande"
+                          >
+                            <Maximize2 size={12} />
+                            Ver grande
                           </button>
                         </div>
                       </Placemat>
@@ -893,12 +1380,11 @@ export default function QrStudio({
               </p>
             </div>
 
-            <div className="bg-[#fafbf9] p-4 sm:p-5 rounded-2xl border border-[#e5eae1] flex flex-col items-center shadow-xs w-full max-w-[320px]">
+            <div className="bg-[#fafbf9] p-4 sm:p-5 rounded-2xl border border-[#e5eae1] flex flex-col items-center shadow-xs w-full max-w-[320px] min-w-0">
               <Placemat
                 cardId="qr-card-generic"
                 style={style}
                 value={genericValue}
-                width={280}
                 logoSrc={logoUrl}
                 restaurantName={restaurantName}
                 titleCallout="Cardápio Digital Completo"
@@ -910,7 +1396,7 @@ export default function QrStudio({
                   <button
                     type="button"
                     onClick={handleExportGenericPng}
-                    disabled={!!exportingId}
+                    disabled={!!exportingId || planBlocked}
                     className="flex-1 btn-secondary text-[11px] py-2 justify-center gap-1.5 font-bold"
                   >
                     {exportingId === "qr-generic-png" ? (
@@ -923,7 +1409,7 @@ export default function QrStudio({
                   <button
                     type="button"
                     onClick={handleExportGenericPdf}
-                    disabled={!!exportingId}
+                    disabled={!!exportingId || planBlocked}
                     className="flex-1 btn-secondary text-[11px] py-2 justify-center gap-1.5 font-bold"
                   >
                     {exportingId === "qr-generic-pdf" ? (
@@ -935,10 +1421,73 @@ export default function QrStudio({
                   </button>
                 </div>
               </Placemat>
+              <button
+                type="button"
+                onClick={() => setZoom({ kind: "generico" })}
+                className="btn-secondary text-[11px] py-2 px-3 mt-3 flex items-center gap-1.5"
+                title="Ver o cartão em tamanho grande"
+              >
+                <Maximize2 size={13} />
+                Ver em tamanho grande
+              </button>
             </div>
           </div>
         )}
       </div>
+
+      {/* ================= MODAL DE VISUALIZAÇÃO AMPLIADA ================= */}
+      {zoom &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+            onClick={() => setZoom(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Prévia ampliada do cartão"
+          >
+            <div
+              className="relative max-h-[94vh] w-full max-w-[560px] overflow-auto rounded-2xl bg-white p-5 shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setZoom(null)}
+                aria-label="Fechar"
+                className="absolute top-3 right-3 rounded-lg border border-[#e5eae1] bg-white p-1.5 text-[#556655] hover:bg-[#f4f7f2]"
+              >
+                <X size={16} />
+              </button>
+
+              <p className="mb-3 text-center text-[11px] font-bold uppercase tracking-wider text-[#8c968e]">
+                {formatInfo.label} · {formatInfo.widthMm} × {formatInfo.heightMm} mm
+              </p>
+
+              <Placemat
+                style={style}
+                value={zoom.kind === "mesa" ? tableValue(zoom.table) : genericValue}
+                logoSrc={logoUrl}
+                restaurantName={restaurantName}
+                tableNumber={zoom.kind === "mesa" ? zoom.table.id : undefined}
+                titleCallout={zoom.kind === "mesa" ? calloutText : "Cardápio Digital Completo"}
+                instruction={
+                  zoom.kind === "mesa"
+                    ? "Aponte a câmera do celular para pedir"
+                    : "Aponte a câmera e veja nosso cardápio"
+                }
+                wifiInfo={wifiText}
+                url={zoom.kind === "mesa" ? tableValue(zoom.table) : genericValue}
+                width={460}
+                maxWidth={460}
+              />
+
+              <p className="mt-3 text-center text-[10.5px] leading-4 text-[#8c968e]">
+                O QR do link impresso vai sem a chave secreta ({`?chave=…`}) — o segredo fica apenas
+                no QR codificado.
+              </p>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* ================= FOLHA DE IMPRESSÃO NATIVA FIEL (tamanho físico real) ================= */}
       {createPortal(

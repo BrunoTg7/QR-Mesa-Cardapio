@@ -8,11 +8,13 @@ import {
   KeyRound,
   LayoutGrid,
   Plus,
+  Printer,
   QrCode,
   Search,
   ShoppingBag,
   ToggleLeft,
   ToggleRight,
+  Truck,
   UtensilsCrossed,
   Wallet,
   X,
@@ -36,6 +38,7 @@ import {
   orderTotal,
   defaultQrStyle,
   normalizeQrStyle,
+  type CatalogExtra,
   type Order,
   type OrderItem,
   type PaymentConfig,
@@ -61,6 +64,7 @@ type StaffCartLine = {
   product: Product;
   quantity: number;
   note: string;
+  extras: string[];
 };
 
 // Pedido manual do garçom/caixa (v1): nome + busca/categoria + quantidade e
@@ -70,12 +74,14 @@ function StaffOrderModal({
   table,
   products,
   categories,
+  extras,
   onClose,
   onSubmit,
 }: {
   table: number;
   products: Product[];
   categories: string[];
+  extras: CatalogExtra[];
   onClose: () => void;
   onSubmit: (name: string, items: OrderItem[]) => Promise<string | null>;
 }) {
@@ -93,7 +99,19 @@ function StaffOrderModal({
     if (needle && !product.name.toLowerCase().includes(needle)) return false;
     return true;
   });
-  const total = cart.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
+  const total = cart.reduce(
+    (sum, line) =>
+      sum +
+      (line.product.price +
+        line.extras
+          .map((label) => {
+            const extra = extras.find((e) => e.label === label);
+            return extra?.price ?? 0;
+          })
+          .reduce((a, b) => a + b, 0)) *
+        line.quantity,
+    0,
+  );
 
   const addProduct = (product: Product) => {
     if (!product.available || product.stockQty === 0) return;
@@ -104,7 +122,7 @@ function StaffOrderModal({
           position === index ? { ...line, quantity: line.quantity + 1 } : line,
         );
       }
-      return [...current, { id: crypto.randomUUID(), product, quantity: 1, note: "" }];
+      return [...current, { id: crypto.randomUUID(), product, quantity: 1, note: "", extras: [] }];
     });
   };
   const changeQuantity = (id: string, delta: number) => {
@@ -129,7 +147,7 @@ function StaffOrderModal({
         name: line.product.name,
         price: line.product.price,
         quantity: line.quantity,
-        extras: [],
+        extras: line.extras,
         note: line.note.trim(),
       })),
     );
@@ -304,6 +322,53 @@ function StaffOrderModal({
                     placeholder="Observação (ex.: sem cebola)"
                     className="mt-2 w-full rounded-lg border border-[#edf0ea] px-3 py-2 text-[12px] outline-none focus:border-[#3f7a58]"
                   />
+                  {/* Adicionais da linha (Fase 1 item 1) */}
+                  {(() => {
+                    const productExtras = extras.filter((extra) =>
+                      extra.productIds.includes(line.product.id),
+                    );
+                    if (productExtras.length === 0) return null;
+                    return (
+                      <div
+                        key={`${line.id}-extras`}
+                        className="mt-2 flex flex-wrap gap-1.5"
+                        role="group"
+                        aria-label={`Adicionais de ${line.product.name}`}
+                      >
+                        {productExtras.map((extra) => (
+                          <button
+                            key={extra.id}
+                            type="button"
+                            role="button"
+                            aria-pressed={line.extras.includes(extra.label)}
+                            onClick={() =>
+                              setCart((current) =>
+                                current.map((l) =>
+                                  l.id === line.id
+                                    ? {
+                                        ...l,
+                                        extras: l.extras.includes(extra.label)
+                                          ? l.extras.filter((e) => e !== extra.label)
+                                          : [...l.extras, extra.label],
+                                      }
+                                    : l,
+                                ),
+                              )
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium transition ${
+                              line.extras.includes(extra.label)
+                                ? "bg-[#2f5b45] text-white"
+                                : "border border-[#e3e9df] text-[#647469] hover:bg-[#f3f8f0]"
+                            }`}
+                          >
+                            <span>
+                              {extra.label} +{money(extra.price)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               ))}
             </div>
@@ -331,6 +396,7 @@ function StaffOrderModal({
 
 export default function Cashier({
   orders,
+  deliveryOrders = [],
   onPay,
   onRegisterPayment,
   restaurantId,
@@ -350,9 +416,13 @@ export default function Cashier({
   onRelease,
   products = [],
   categories = [],
+  extras = [],
   onStaffOrder,
+  onUpdate,
+  onPrint,
 }: {
   orders: Order[];
+  deliveryOrders?: Order[];
   // S10 (Fase 2): o drawer manda a composição (taxa/desconto/gorjeta/cupom/
   // método/troco) e recebe a conta gravada de volta — sem `total`, que agora
   // é recalculado no servidor (D4).
@@ -388,11 +458,15 @@ export default function Cashier({
   // o botão "+ Novo pedido" simplesmente não aparece no drawer.
   products?: Product[];
   categories?: string[];
+  extras?: CatalogExtra[];
   onStaffOrder?: (table: number, order: Order) => Promise<string | null>;
+  onUpdate?: (orderId: string, newStatus: string) => Promise<void>;
+  onPrint?: (order: Order) => void;
 }) {
   const navigate = go ?? ((destination: string) => window.location.assign(destination));
   const style = normalizeQrStyle(qrStyle ?? defaultQrStyle);
   const [selectedTable, setSelectedTable] = useState<number | null>(null);
+  const [deliveryTab, setDeliveryTab] = useState<"salao" | "delivery">("salao");
   const [mode, setMode] = useState<"full" | "person" | "split" | "fixed">("full");
   const [person, setPerson] = useState("");
   const [message, setMessage] = useState("");
@@ -411,6 +485,7 @@ export default function Cashier({
     code: string;
     preview: CouponPreview;
   } | null>(null);
+  const now = Date.now();
   const [couponError, setCouponError] = useState("");
   const [tipInput, setTipInput] = useState("");
   const [splitCount, setSplitCount] = useState(2);
@@ -1141,454 +1216,622 @@ export default function Cashier({
                   </div>
                 </div>
               )}
-              {tableOrders.length ? (
-                step === "summary" ? (
-                  <>
-                    <div className="space-y-5">
-                      {people.map((name) => (
-                        <div key={name} className="rounded-xl border border-[#e9ece5] p-4">
-                          <div className="flex justify-between">
-                            <p className="text-[13px] font-bold">{name}</p>
-                            <strong className="text-[13px] text-[#315e40]">
-                              {money(
-                                tableOrders
-                                  .filter((order) => order.name === name)
-                                  .reduce((sum, order) => sum + orderTotal(order), 0),
-                              )}
-                            </strong>
-                          </div>
-                          <div className="mt-3 space-y-2 border-t border-[#f0f2ec] pt-3">
-                            {tableOrders
-                              .filter((order) => order.name === name)
-                              .flatMap((order) =>
-                                order.items.map((item) => (
-                                  <div
-                                    key={item.id}
-                                    className="flex justify-between gap-3 text-[11px] text-[#7b887e]"
-                                  >
-                                    <span>
-                                      {item.quantity}x {item.name}
-                                    </span>
-                                    <span>{money(item.price * item.quantity)}</span>
-                                  </div>
-                                )),
-                              )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    {/* Composição financeira (D12): taxa, desconto, cupom,
-                        gorjeta — tudo validado de novo no servidor. */}
-                    <div className="mt-7 space-y-3">
-                      {cfg.serviceFeeEnabled && (
-                        <div className="flex items-center justify-between gap-3 rounded-xl border border-[#e9ece5] p-4">
-                          <div>
-                            <p className="text-[12px] font-bold">Taxa de serviço</p>
-                            <p className="mt-0.5 text-[11px] text-[#89958a]">
-                              {cfg.serviceFeePercentage}% sobre o subtotal · {money(feePreview)}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={feeOn}
-                            aria-label="Taxa de serviço"
-                            onClick={() => setFeeOn((value) => !value)}
-                            className="shrink-0"
-                          >
-                            {feeOn ? (
-                              <ToggleRight size={30} className="text-[#315e40]" />
-                            ) : (
-                              <ToggleLeft size={30} className="text-[#b7c1b8]" />
-                            )}
-                          </button>
-                        </div>
-                      )}
-                      {canDiscount && (
-                        <>
-                          <div className="rounded-xl border border-[#e9ece5] p-4">
-                            <p className="text-[12px] font-bold">Desconto</p>
-                            <div className="mt-2 flex gap-2">
-                              <select
-                                aria-label="Tipo de desconto"
-                                value={discountMode}
-                                onChange={(event) =>
-                                  setDiscountMode(event.target.value as "value" | "percent")
-                                }
-                                className="input-field h-10 w-[104px] text-[12px]"
-                              >
-                                <option value="value">R$</option>
-                                <option value="percent">%</option>
-                              </select>
-                              <input
-                                inputMode="decimal"
-                                value={discountInput}
-                                onChange={(event) => setDiscountInput(event.target.value)}
-                                placeholder={discountMode === "value" ? "0,00" : "0"}
-                                className="input-field h-10 flex-1 text-right text-[12px]"
-                              />
+              {/* Tabs: Salão / Delivery */}
+              <div className="mb-4 flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => setDeliveryTab("salao")}
+                  className={`flex-1 rounded-lg px-3 py-2 text-[11px] font-bold transition ${
+                    deliveryTab === "salao"
+                      ? "bg-[#e8f5e9] text-[#2d6040]"
+                      : "text-[#7b887e] hover:bg-[#f3f8f0]"
+                  }`}
+                >
+                  🏠 Salão
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeliveryTab("delivery")}
+                  className={`flex-1 rounded-lg px-3 py-2 text-[11px] font-bold transition ${
+                    deliveryTab === "delivery"
+                      ? "bg-[#e8f5e9] text-[#2d6040]"
+                      : "text-[#7b887e] hover:bg-[#f3f8f0]"
+                  }`}
+                >
+                  <Truck size={12} className="inline" /> Delivery
+                </button>
+              </div>
+              {deliveryTab === "salao" ? (
+                tableOrders.length ? (
+                  step === "summary" ? (
+                    <>
+                      <div className="space-y-5">
+                        {people.map((name) => (
+                          <div key={name} className="rounded-xl border border-[#e9ece5] p-4">
+                            <div className="flex justify-between">
+                              <p className="text-[13px] font-bold">{name}</p>
+                              <strong className="text-[13px] text-[#315e40]">
+                                {money(
+                                  tableOrders
+                                    .filter((order) => order.name === name)
+                                    .reduce((sum, order) => sum + orderTotal(order), 0),
+                                )}
+                              </strong>
                             </div>
-                            {discountAbove && (
-                              <p className="mt-2 text-[11px] font-semibold text-[#bd6a4d]">
-                                Desconto maior que o valor da conta.
-                              </p>
-                            )}
-                          </div>
-                          <div className="rounded-xl border border-[#e9ece5] p-4">
-                            <p className="text-[12px] font-bold">Cupom</p>
-                            {couponApplied ? (
-                              <div className="mt-2 flex items-center justify-between rounded-lg bg-[#f3f9ef] px-3 py-2.5">
-                                <span className="text-[12px] font-bold text-[#315e40]">
-                                  {couponApplied.code} · −{money(couponDiscount)}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => setCouponApplied(null)}
-                                  className="text-[11px] font-bold text-[#bd6a4d] hover:underline"
-                                >
-                                  remover
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="mt-2 flex gap-2">
-                                <input
-                                  value={couponInput}
-                                  onChange={(event) => {
-                                    setCouponInput(event.target.value);
-                                    setCouponError("");
-                                  }}
-                                  placeholder="Código"
-                                  className="input-field h-10 flex-1 text-[12px] uppercase"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => void applyCoupon()}
-                                  disabled={!couponInput.trim()}
-                                  className="btn-secondary h-10 px-4 text-[12px] disabled:opacity-50"
-                                >
-                                  Aplicar
-                                </button>
-                              </div>
-                            )}
-                            {couponError && (
-                              <p className="mt-2 text-[11px] font-semibold text-[#bd6a4d]">
-                                {couponError}
-                              </p>
-                            )}
-                          </div>
-                        </>
-                      )}
-                      {cfg.tipEnabled && (
-                        <div className="flex items-center justify-between gap-3 rounded-xl border border-[#e9ece5] p-4">
-                          <div>
-                            <p className="text-[12px] font-bold">Gorjeta</p>
-                            <p className="mt-0.5 text-[11px] text-[#89958a]">
-                              Opcional — vai integral para a equipe.
-                            </p>
-                          </div>
-                          <input
-                            inputMode="decimal"
-                            value={tipInput}
-                            onChange={(event) => setTipInput(event.target.value)}
-                            placeholder="0,00"
-                            aria-label="Gorjeta"
-                            className="input-field h-10 w-[110px] text-right text-[12px]"
-                          />
-                        </div>
-                      )}
-                    </div>
-                    {/* Resumo da conta (D12). */}
-                    <div className="mt-5 rounded-xl bg-[#f6f8f4] p-4 text-[12px]">
-                      <div className="flex justify-between py-0.5">
-                        <span className="text-[#7b887e]">Subtotal</span>
-                        <span>{money(subtotal)}</span>
-                      </div>
-                      {feePreview > 0 && (
-                        <div className="flex justify-between py-0.5">
-                          <span className="text-[#7b887e]">
-                            Taxa de serviço ({cfg.serviceFeePercentage}%)
-                          </span>
-                          <span>{money(feePreview)}</span>
-                        </div>
-                      )}
-                      {discountPreview > 0 && (
-                        <div className="flex justify-between py-0.5">
-                          <span className="text-[#7b887e]">Desconto</span>
-                          <span className="text-[#bd6a4d]">− {money(discountPreview)}</span>
-                        </div>
-                      )}
-                      {tipPreview > 0 && (
-                        <div className="flex justify-between py-0.5">
-                          <span className="text-[#7b887e]">Gorjeta</span>
-                          <span>{money(tipPreview)}</span>
-                        </div>
-                      )}
-                      <div className="mt-2 flex justify-between border-t border-[#e4e9e1] pt-2.5 text-[14px] font-bold">
-                        <span>Total a pagar</span>
-                        <span className="text-[#244d36]">{money(totalPreview)}</span>
-                      </div>
-                    </div>
-                    <div className="mt-7">
-                      <h3 className="mb-3 text-[13px] font-bold">Como deseja receber?</h3>
-                      <label
-                        className={`mb-2 flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${
-                          mode === "full" ? "border-[#86ad82] bg-[#f3f9ef]" : "border-[#e9ece6]"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="payment"
-                          checked={mode === "full"}
-                          onChange={() => setMode("full")}
-                          className="accent-[#2d6040]"
-                        />
-                        <div>
-                          <p className="text-[12px] font-bold">Receber total da mesa</p>
-                          <p className="mt-1 text-[11px] text-[#89958a]">
-                            Um único pagamento para toda a comanda.
-                          </p>
-                        </div>
-                      </label>
-                      <label
-                        className={`flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${
-                          mode === "person" ? "border-[#86ad82] bg-[#f3f9ef]" : "border-[#e9ece6]"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="payment"
-                          checked={mode === "person"}
-                          onChange={() => {
-                            setMode("person");
-                            setPerson(people[0] || "");
-                          }}
-                          className="accent-[#2d6040]"
-                        />
-                        <div>
-                          <p className="text-[12px] font-bold">Receber por pessoa</p>
-                          <p className="mt-1 text-[11px] text-[#89958a]">
-                            Cobrar individualmente, sem dividir na mão.
-                          </p>
-                        </div>
-                      </label>
-                      {mode === "person" && (
-                        <select
-                          aria-label="Selecionar pessoa"
-                          className="input-field mt-3 w-full"
-                          value={person}
-                          onChange={(event) => setPerson(event.target.value)}
-                        >
-                          {people.map((name) => (
-                            <option key={name} value={name}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <label
-                        className={`mt-2 flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${
-                          mode === "split" ? "border-[#86ad82] bg-[#f3f9ef]" : "border-[#e9ece6]"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="payment"
-                          checked={mode === "split"}
-                          onChange={() => setMode("split")}
-                          className="accent-[#2d6040]"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[12px] font-bold">Dividir em partes iguais</p>
-                          <p className="mt-1 text-[11px] text-[#89958a]">
-                            N cobranças na mesma conta, uma por vez.
-                          </p>
-                          {mode === "split" && (
-                            <div className="mt-2 flex items-center gap-2">
-                              <input
-                                type="number"
-                                min={1}
-                                max={20}
-                                aria-label="Número de partes"
-                                value={splitCount}
-                                onChange={(event) =>
-                                  setSplitCount(
-                                    Math.min(Math.max(Number(event.target.value) || 1, 1), 20),
-                                  )
-                                }
-                                className="input-field h-9 w-[72px] text-[12px]"
-                              />
-                              <span className="text-[11px] text-[#7b887e]">
-                                partes de{" "}
-                                <strong>
-                                  {money(splitCount > 0 ? totalPreview / splitCount : 0)}
-                                </strong>
-                              </span>
+                            <div className="mt-3 space-y-2 border-t border-[#f0f2ec] pt-3">
+                              {tableOrders
+                                .filter((order) => order.name === name)
+                                .flatMap((order) =>
+                                  order.items.map((item) => (
+                                    <div
+                                      key={item.id}
+                                      className="flex justify-between gap-3 text-[11px] text-[#7b887e]"
+                                    >
+                                      <span>
+                                        {item.quantity}x {item.name}
+                                      </span>
+                                      <span>{money(item.price * item.quantity)}</span>
+                                    </div>
+                                  )),
+                                )}
                             </div>
-                          )}
-                        </div>
-                      </label>
-                      <label
-                        className={`mt-2 flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${
-                          mode === "fixed" ? "border-[#86ad82] bg-[#f3f9ef]" : "border-[#e9ece6]"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="payment"
-                          checked={mode === "fixed"}
-                          onChange={() => setMode("fixed")}
-                          className="mt-0.5 accent-[#2d6040]"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[12px] font-bold">Valores fixos por pessoa</p>
-                          <p className="mt-1 text-[11px] text-[#89958a]">
-                            Informe quanto cada um paga; o restante aparece abaixo.
-                          </p>
-                          {mode === "fixed" && (
-                            <div className="mt-3 space-y-2">
-                              {people.map((name) => (
-                                <div key={name} className="flex items-center gap-2">
-                                  <span className="w-[110px] truncate text-[11px] text-[#7b887e]">
-                                    {name}
-                                  </span>
-                                  <input
-                                    inputMode="decimal"
-                                    aria-label={`Valor de ${name}`}
-                                    value={fixedValues[name] ?? ""}
-                                    onChange={(event) =>
-                                      setFixedValues((values) => ({
-                                        ...values,
-                                        [name]: event.target.value,
-                                      }))
-                                    }
-                                    placeholder="0,00"
-                                    className="input-field h-9 flex-1 text-right text-[12px]"
-                                  />
-                                </div>
-                              ))}
-                              <div className="flex justify-between border-t border-[#e4e9e1] pt-2 text-[11px] font-semibold">
-                                <span className="text-[#7b887e]">Restante</span>
-                                <span
-                                  className={
-                                    fixedRestante < 0 ? "text-[#bd6a4d]" : "text-[#315e40]"
-                                  }
-                                >
-                                  {money(fixedRestante)}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </label>
-                    </div>
-                  </>
-                ) : (
-                  <div className="space-y-5">
-                    {splitMode && (
-                      <div className="rounded-xl border border-[#e9ece5] bg-[#fbfcfa] p-4">
-                        <p className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#89958a]">
-                          Rateio
-                        </p>
-                        <p className="mt-1 text-[13px] font-bold">
-                          {partsDone < parts.length
-                            ? `Parcela ${partsDone + 1} de ${parts.length}`
-                            : "Parcelas registradas — cobrar restante"}
-                        </p>
-                        {liveRemaining !== null && (
-                          <p className="mt-1 text-[11px] text-[#7b887e]">
-                            Restante na conta:{" "}
-                            <strong className="text-[#315e40]">{money(liveRemaining)}</strong>
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    <div>
-                      <h3 className="mb-3 text-[13px] font-bold">Forma de pagamento</h3>
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                        {methodOptions.map((option) => (
-                          <button
-                            key={option.id}
-                            type="button"
-                            onClick={() => {
-                              setMethod(option.id);
-                              setReceivedInput("");
-                            }}
-                            className={`flex flex-col items-center gap-1.5 rounded-xl border p-3.5 text-[11px] font-bold transition-colors ${
-                              method === option.id
-                                ? "border-[#86ad82] bg-[#f3f9ef] text-[#244d36]"
-                                : "border-[#e9ece5] bg-white text-[#7b887e] hover:border-[#c9d6c8]"
-                            }`}
-                          >
-                            <option.icon size={20} />
-                            {option.label}
-                          </button>
+                          </div>
                         ))}
                       </div>
-                    </div>
-                    {method === "cash" && (
-                      <div className="rounded-xl border border-[#e9ece5] p-4">
-                        <label className="block text-[12px] font-bold">
-                          Valor recebido
-                          <input
-                            inputMode="decimal"
-                            value={receivedInput}
-                            onChange={(event) => setReceivedInput(event.target.value)}
-                            placeholder={currentAmount.toFixed(2).replace(".", ",")}
-                            className="input-field mt-2 h-10 w-full text-right"
-                          />
-                        </label>
-                        <div className="mt-3 flex items-center justify-between rounded-lg bg-[#f3f9ef] px-3 py-2">
-                          <span className="text-[12px] font-semibold text-[#315e40]">Troco</span>
-                          <strong className="text-[15px] text-[#244d36]">
-                            {money(Math.max(parseAmount(receivedInput) - currentAmount, 0))}
-                          </strong>
-                        </div>
-                        {parseAmount(receivedInput) > 0 &&
-                          parseAmount(receivedInput) < currentAmount && (
-                            <p className="mt-2 text-[11px] font-semibold text-[#bd6a4d]">
-                              Valor recebido menor que o total.
-                            </p>
-                          )}
-                      </div>
-                    )}
-                    {method === "pix" && (
-                      <div className="rounded-xl border border-[#e9ece5] bg-[#fbfcfa] p-4">
-                        {pixPayload ? (
-                          <div className="flex flex-col items-center gap-3 text-center">
-                            <QrStyled
-                              value={pixPayload}
-                              size={184}
-                              className="rounded-lg bg-white p-2 ring-1 ring-[#e9ece5]"
-                            />
+                      {/* Composição financeira (D12): taxa, desconto, cupom,
+                        gorjeta — tudo validado de novo no servidor. */}
+                      <div className="mt-7 space-y-3">
+                        {cfg.serviceFeeEnabled && (
+                          <div className="flex items-center justify-between gap-3 rounded-xl border border-[#e9ece5] p-4">
                             <div>
-                              <p className="text-[13px] font-bold text-[#244d36]">
-                                Pix de {money(currentAmount)}
-                              </p>
-                              <p className="mt-1 text-[11px] leading-5 text-[#7b887e]">
-                                Aponte a câmera para pagar. Após transferir, apresente o comprovante
-                                ao caixa — a baixa é manual.
+                              <p className="text-[12px] font-bold">Taxa de serviço</p>
+                              <p className="mt-0.5 text-[11px] text-[#89958a]">
+                                {cfg.serviceFeePercentage}% sobre o subtotal · {money(feePreview)}
                               </p>
                             </div>
                             <button
                               type="button"
-                              onClick={() => void copyPixCode()}
-                              className="btn-secondary h-9 px-4 text-[12px]"
+                              role="switch"
+                              aria-checked={feeOn}
+                              aria-label="Taxa de serviço"
+                              onClick={() => setFeeOn((value) => !value)}
+                              className="shrink-0"
                             >
-                              <Copy size={14} /> {pixCopied ? "Copiado!" : "Copiar código Pix"}
+                              {feeOn ? (
+                                <ToggleRight size={30} className="text-[#315e40]" />
+                              ) : (
+                                <ToggleLeft size={30} className="text-[#b7c1b8]" />
+                              )}
                             </button>
                           </div>
-                        ) : (
-                          <p className="text-[11px] leading-5 text-[#7b887e]">
-                            Configure a chave Pix na aba Pagamentos para exibir o QR. Enquanto isso,
-                            confirme o comprovante manualmente antes de concluir.
-                          </p>
+                        )}
+                        {canDiscount && (
+                          <>
+                            <div className="rounded-xl border border-[#e9ece5] p-4">
+                              <p className="text-[12px] font-bold">Desconto</p>
+                              <div className="mt-2 flex gap-2">
+                                <select
+                                  aria-label="Tipo de desconto"
+                                  value={discountMode}
+                                  onChange={(event) =>
+                                    setDiscountMode(event.target.value as "value" | "percent")
+                                  }
+                                  className="input-field h-10 w-[104px] text-[12px]"
+                                >
+                                  <option value="value">R$</option>
+                                  <option value="percent">%</option>
+                                </select>
+                                <input
+                                  inputMode="decimal"
+                                  value={discountInput}
+                                  onChange={(event) => setDiscountInput(event.target.value)}
+                                  placeholder={discountMode === "value" ? "0,00" : "0"}
+                                  className="input-field h-10 flex-1 text-right text-[12px]"
+                                />
+                              </div>
+                              {discountAbove && (
+                                <p className="mt-2 text-[11px] font-semibold text-[#bd6a4d]">
+                                  Desconto maior que o valor da conta.
+                                </p>
+                              )}
+                            </div>
+                            <div className="rounded-xl border border-[#e9ece5] p-4">
+                              <p className="text-[12px] font-bold">Cupom</p>
+                              {couponApplied ? (
+                                <div className="mt-2 flex items-center justify-between rounded-lg bg-[#f3f9ef] px-3 py-2.5">
+                                  <span className="text-[12px] font-bold text-[#315e40]">
+                                    {couponApplied.code} · −{money(couponDiscount)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setCouponApplied(null)}
+                                    className="text-[11px] font-bold text-[#bd6a4d] hover:underline"
+                                  >
+                                    remover
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="mt-2 flex gap-2">
+                                  <input
+                                    value={couponInput}
+                                    onChange={(event) => {
+                                      setCouponInput(event.target.value);
+                                      setCouponError("");
+                                    }}
+                                    placeholder="Código"
+                                    className="input-field h-10 flex-1 text-[12px] uppercase"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => void applyCoupon()}
+                                    disabled={!couponInput.trim()}
+                                    className="btn-secondary h-10 px-4 text-[12px] disabled:opacity-50"
+                                  >
+                                    Aplicar
+                                  </button>
+                                </div>
+                              )}
+                              {couponError && (
+                                <p className="mt-2 text-[11px] font-semibold text-[#bd6a4d]">
+                                  {couponError}
+                                </p>
+                              )}
+                            </div>
+                          </>
+                        )}
+                        {cfg.tipEnabled && (
+                          <div className="flex items-center justify-between gap-3 rounded-xl border border-[#e9ece5] p-4">
+                            <div>
+                              <p className="text-[12px] font-bold">Gorjeta</p>
+                              <p className="mt-0.5 text-[11px] text-[#89958a]">
+                                Opcional — vai integral para a equipe.
+                              </p>
+                            </div>
+                            <input
+                              inputMode="decimal"
+                              value={tipInput}
+                              onChange={(event) => setTipInput(event.target.value)}
+                              placeholder="0,00"
+                              aria-label="Gorjeta"
+                              className="input-field h-10 w-[110px] text-right text-[12px]"
+                            />
+                          </div>
                         )}
                       </div>
-                    )}
-                  </div>
+                      {/* Resumo da conta (D12). */}
+                      <div className="mt-5 rounded-xl bg-[#f6f8f4] p-4 text-[12px]">
+                        <div className="flex justify-between py-0.5">
+                          <span className="text-[#7b887e]">Subtotal</span>
+                          <span>{money(subtotal)}</span>
+                        </div>
+                        {feePreview > 0 && (
+                          <div className="flex justify-between py-0.5">
+                            <span className="text-[#7b887e]">
+                              Taxa de serviço ({cfg.serviceFeePercentage}%)
+                            </span>
+                            <span>{money(feePreview)}</span>
+                          </div>
+                        )}
+                        {discountPreview > 0 && (
+                          <div className="flex justify-between py-0.5">
+                            <span className="text-[#7b887e]">Desconto</span>
+                            <span className="text-[#bd6a4d]">− {money(discountPreview)}</span>
+                          </div>
+                        )}
+                        {tipPreview > 0 && (
+                          <div className="flex justify-between py-0.5">
+                            <span className="text-[#7b887e]">Gorjeta</span>
+                            <span>{money(tipPreview)}</span>
+                          </div>
+                        )}
+                        <div className="mt-2 flex justify-between border-t border-[#e4e9e1] pt-2.5 text-[14px] font-bold">
+                          <span>Total a pagar</span>
+                          <span className="text-[#244d36]">{money(totalPreview)}</span>
+                        </div>
+                      </div>
+                      <div className="mt-7">
+                        <h3 className="mb-3 text-[13px] font-bold">Como deseja receber?</h3>
+                        <label
+                          className={`mb-2 flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${
+                            mode === "full" ? "border-[#86ad82] bg-[#f3f9ef]" : "border-[#e9ece6]"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="payment"
+                            checked={mode === "full"}
+                            onChange={() => setMode("full")}
+                            className="accent-[#2d6040]"
+                          />
+                          <div>
+                            <p className="text-[12px] font-bold">Receber total da mesa</p>
+                            <p className="mt-1 text-[11px] text-[#89958a]">
+                              Um único pagamento para toda a comanda.
+                            </p>
+                          </div>
+                        </label>
+                        <label
+                          className={`flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${
+                            mode === "person" ? "border-[#86ad82] bg-[#f3f9ef]" : "border-[#e9ece6]"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="payment"
+                            checked={mode === "person"}
+                            onChange={() => {
+                              setMode("person");
+                              setPerson(people[0] || "");
+                            }}
+                            className="accent-[#2d6040]"
+                          />
+                          <div>
+                            <p className="text-[12px] font-bold">Receber por pessoa</p>
+                            <p className="mt-1 text-[11px] text-[#89958a]">
+                              Cobrar individualmente, sem dividir na mão.
+                            </p>
+                          </div>
+                        </label>
+                        {mode === "person" && (
+                          <select
+                            aria-label="Selecionar pessoa"
+                            className="input-field mt-3 w-full"
+                            value={person}
+                            onChange={(event) => setPerson(event.target.value)}
+                          >
+                            {people.map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <label
+                          className={`mt-2 flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${
+                            mode === "split" ? "border-[#86ad82] bg-[#f3f9ef]" : "border-[#e9ece6]"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="payment"
+                            checked={mode === "split"}
+                            onChange={() => setMode("split")}
+                            className="accent-[#2d6040]"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[12px] font-bold">Dividir em partes iguais</p>
+                            <p className="mt-1 text-[11px] text-[#89958a]">
+                              N cobranças na mesma conta, uma por vez.
+                            </p>
+                            {mode === "split" && (
+                              <div className="mt-2 flex items-center gap-2">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={20}
+                                  aria-label="Número de partes"
+                                  value={splitCount}
+                                  onChange={(event) =>
+                                    setSplitCount(
+                                      Math.min(Math.max(Number(event.target.value) || 1, 1), 20),
+                                    )
+                                  }
+                                  className="input-field h-9 w-[72px] text-[12px]"
+                                />
+                                <span className="text-[11px] text-[#7b887e]">
+                                  partes de{" "}
+                                  <strong>
+                                    {money(splitCount > 0 ? totalPreview / splitCount : 0)}
+                                  </strong>
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </label>
+                        <label
+                          className={`mt-2 flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${
+                            mode === "fixed" ? "border-[#86ad82] bg-[#f3f9ef]" : "border-[#e9ece6]"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="payment"
+                            checked={mode === "fixed"}
+                            onChange={() => setMode("fixed")}
+                            className="mt-0.5 accent-[#2d6040]"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[12px] font-bold">Valores fixos por pessoa</p>
+                            <p className="mt-1 text-[11px] text-[#89958a]">
+                              Informe quanto cada um paga; o restante aparece abaixo.
+                            </p>
+                            {mode === "fixed" && (
+                              <div className="mt-3 space-y-2">
+                                {people.map((name) => (
+                                  <div key={name} className="flex items-center gap-2">
+                                    <span className="w-[110px] truncate text-[11px] text-[#7b887e]">
+                                      {name}
+                                    </span>
+                                    <input
+                                      inputMode="decimal"
+                                      aria-label={`Valor de ${name}`}
+                                      value={fixedValues[name] ?? ""}
+                                      onChange={(event) =>
+                                        setFixedValues((values) => ({
+                                          ...values,
+                                          [name]: event.target.value,
+                                        }))
+                                      }
+                                      placeholder="0,00"
+                                      className="input-field h-9 flex-1 text-right text-[12px]"
+                                    />
+                                  </div>
+                                ))}
+                                <div className="flex justify-between border-t border-[#e4e9e1] pt-2 text-[11px] font-semibold">
+                                  <span className="text-[#7b887e]">Restante</span>
+                                  <span
+                                    className={
+                                      fixedRestante < 0 ? "text-[#bd6a4d]" : "text-[#315e40]"
+                                    }
+                                  >
+                                    {money(fixedRestante)}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </label>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="space-y-5">
+                      {splitMode && (
+                        <div className="rounded-xl border border-[#e9ece5] bg-[#fbfcfa] p-4">
+                          <p className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#89958a]">
+                            Rateio
+                          </p>
+                          <p className="mt-1 text-[13px] font-bold">
+                            {partsDone < parts.length
+                              ? `Parcela ${partsDone + 1} de ${parts.length}`
+                              : "Parcelas registradas — cobrar restante"}
+                          </p>
+                          {liveRemaining !== null && (
+                            <p className="mt-1 text-[11px] text-[#7b887e]">
+                              Restante na conta:{" "}
+                              <strong className="text-[#315e40]">{money(liveRemaining)}</strong>
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      <div>
+                        <h3 className="mb-3 text-[13px] font-bold">Forma de pagamento</h3>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          {methodOptions.map((option) => (
+                            <button
+                              key={option.id}
+                              type="button"
+                              onClick={() => {
+                                setMethod(option.id);
+                                setReceivedInput("");
+                              }}
+                              className={`flex flex-col items-center gap-1.5 rounded-xl border p-3.5 text-[11px] font-bold transition-colors ${
+                                method === option.id
+                                  ? "border-[#86ad82] bg-[#f3f9ef] text-[#244d36]"
+                                  : "border-[#e9ece5] bg-white text-[#7b887e] hover:border-[#c9d6c8]"
+                              }`}
+                            >
+                              <option.icon size={20} />
+                              {option.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      {method === "cash" && (
+                        <div className="rounded-xl border border-[#e9ece5] p-4">
+                          <label className="block text-[12px] font-bold">
+                            Valor recebido
+                            <input
+                              inputMode="decimal"
+                              value={receivedInput}
+                              onChange={(event) => setReceivedInput(event.target.value)}
+                              placeholder={currentAmount.toFixed(2).replace(".", ",")}
+                              className="input-field mt-2 h-10 w-full text-right"
+                            />
+                          </label>
+                          <div className="mt-3 flex items-center justify-between rounded-lg bg-[#f3f9ef] px-3 py-2">
+                            <span className="text-[12px] font-semibold text-[#315e40]">Troco</span>
+                            <strong className="text-[15px] text-[#244d36]">
+                              {money(Math.max(parseAmount(receivedInput) - currentAmount, 0))}
+                            </strong>
+                          </div>
+                          {parseAmount(receivedInput) > 0 &&
+                            parseAmount(receivedInput) < currentAmount && (
+                              <p className="mt-2 text-[11px] font-semibold text-[#bd6a4d]">
+                                Valor recebido menor que o total.
+                              </p>
+                            )}
+                        </div>
+                      )}
+                      {method === "pix" && (
+                        <div className="rounded-xl border border-[#e9ece5] bg-[#fbfcfa] p-4">
+                          {pixPayload ? (
+                            <div className="flex flex-col items-center gap-3 text-center">
+                              <QrStyled
+                                value={pixPayload}
+                                size={184}
+                                className="rounded-lg bg-white p-2 ring-1 ring-[#e9ece5]"
+                              />
+                              <div>
+                                <p className="text-[13px] font-bold text-[#244d36]">
+                                  Pix de {money(currentAmount)}
+                                </p>
+                                <p className="mt-1 text-[11px] leading-5 text-[#7b887e]">
+                                  Aponte a câmera para pagar. Após transferir, apresente o
+                                  comprovante ao caixa — a baixa é manual.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void copyPixCode()}
+                                className="btn-secondary h-9 px-4 text-[12px]"
+                              >
+                                <Copy size={14} /> {pixCopied ? "Copiado!" : "Copiar código Pix"}
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] leading-5 text-[#7b887e]">
+                              Configure a chave Pix na aba Pagamentos para exibir o QR. Enquanto
+                              isso, confirme o comprovante manualmente antes de concluir.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                ) : (
+                  <div className="empty-state">Esta mesa não tem pedidos no momento.</div>
                 )
+              ) : deliveryTab === "delivery" ? (
+                <div className="space-y-6">
+                  {deliveryOrders.length ? (
+                    <>
+                      {/* Delivery Orders List */}
+                      <div className="space-y-4">
+                        {deliveryOrders.map((order) => (
+                          <article
+                            key={order.id}
+                            className="rounded-xl border border-[#e6ebe4] bg-white p-4 shadow-sm"
+                          >
+                            <div className="flex items-start justify-between mb-3">
+                              <div className="flex items-center gap-2">
+                                <Truck size={16} className="text-[#1e4433]" />
+                                <span className="font-bold text-[#1e4433]">
+                                  {order.deliveryType === "takeout" ? "Retirada" : "Delivery"}
+                                </span>
+                                {order.zoneName && (
+                                  <span className="text-[10px] font-bold text-white px-2 py-0.5 rounded bg-[#1e4433]">
+                                    {order.zoneName}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`rounded-md px-2 py-1 text-[10px] font-bold ${
+                                    order.status === "received"
+                                      ? "bg-blue-100 text-blue-800"
+                                      : order.status === "preparing"
+                                        ? "bg-yellow-100 text-yellow-800"
+                                        : order.status === "ready"
+                                          ? "bg-green-100 text-green-800"
+                                          : order.status === "dispatched"
+                                            ? "bg-purple-100 text-purple-800"
+                                            : "bg-gray-100 text-gray-800"
+                                  }`}
+                                >
+                                  {order.status === "received" && "Recebido"}
+                                  {order.status === "preparing" && "Preparando"}
+                                  {order.status === "ready" && "Pronto"}
+                                  {order.status === "dispatched" && "Saiu para entrega"}
+                                  {order.status === "delivered" && "Entregue"}
+                                  {order.status === "cancelled" && "Cancelado"}
+                                </span>
+                                <span className="text-[11px] text-[#9ba59c]">
+                                  {Math.max(1, Math.floor((now - order.createdAt) / 60000))} min
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <p className="font-bold text-[#25382c] flex items-center gap-2">
+                                  <Truck size={14} className="text-[#1e4433]" />
+                                  <span className="font-bold text-[#1e4433]">
+                                    {order.deliveryType === "takeout" ? "Retirada" : "Delivery"}
+                                  </span>
+                                </p>
+                                <p className="mt-1 text-[10px] text-[#9ba59c]">
+                                  Pedido #{order.id}
+                                </p>
+                              </div>
+                              {order.address && (
+                                <p className="text-[11px] text-[#9ba59c] mt-1">{order.address}</p>
+                              )}
+                            </div>
+                            <div className="mt-3 border-t border-[#e4e9e0] pt-3 space-y-2">
+                              {order.items.map((item) => (
+                                <div
+                                  key={item.id}
+                                  className="flex justify-between gap-3 text-[11px] text-[#7b887e]"
+                                >
+                                  <span>
+                                    {item.quantity}x {item.name}
+                                  </span>
+                                  <span>{money(item.price * item.quantity)}</span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="mt-4 flex items-center justify-between pt-3 border-t border-[#e4e9e0]">
+                              <span className="text-[12px] font-bold text-[#1f3b2a]">
+                                {order.paymentType === "online" ? "Online (MP)" : "Dinheiro"}
+                                {order.paymentType === "cash" && order.changeForCents && (
+                                  <span className="ml-2 text-[11px] text-[#89958a]">
+                                    Troco: {money(order.changeForCents / 100)}
+                                  </span>
+                                )}
+                              </span>
+                              <strong className="text-[15px] font-extrabold text-[#1f3b2a]">
+                                {money(order.total ?? 0)}
+                              </strong>
+                            </div>
+                            <div className="mt-3 flex gap-2">
+                              {order.status !== "delivered" && order.status !== "cancelled" && (
+                                <button
+                                  onClick={() =>
+                                    onUpdate?.(
+                                      order.id,
+                                      order.status === "received"
+                                        ? "preparing"
+                                        : order.status === "preparing"
+                                          ? "ready"
+                                          : order.status === "ready"
+                                            ? "dispatched"
+                                            : "delivered",
+                                    )
+                                  }
+                                  className="flex-1 rounded-lg bg-[#1e4433] px-3 py-2 text-[12px] font-bold text-white hover:bg-[#265540]"
+                                >
+                                  {order.status === "received"
+                                    ? "Iniciar preparo"
+                                    : order.status === "preparing"
+                                      ? "Marcar pronto"
+                                      : order.status === "ready"
+                                        ? "Saiu para entrega"
+                                        : "Marcar entregue"}
+                                  <ArrowRight size={14} className="ml-1" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onPrint?.(order)}
+                                className="flex items-center justify-center gap-2 rounded-lg border border-[#e2e8de] bg-white px-3 py-2 text-[12px] font-bold text-[#55715a] hover:bg-[#f4f8f2]"
+                              >
+                                <Printer size={14} /> Imprimir
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="empty-state flex flex-col items-center justify-center gap-3 py-12">
+                      <Truck size={22} className="text-[#a9b5a8]" />
+                      <p className="text-[13px] text-[#849287]">
+                        Nenhum pedido de delivery no momento.
+                      </p>
+                    </div>
+                  )}
+                </div>
               ) : (
-                <div className="empty-state">Esta mesa não tem pedidos no momento.</div>
+                <div className="empty-state">Selecione uma aba acima.</div>
               )}
             </div>
             <div className="border-t border-[#edf0ea] p-6">
@@ -1677,6 +1920,7 @@ export default function Cashier({
           table={selectedTable}
           products={products}
           categories={categories}
+          extras={extras}
           onClose={() => setStaffOrderOpen(false)}
           onSubmit={async (name, items) => {
             if (!onStaffOrder) return "Pedido indisponível no momento.";
@@ -1696,3 +1940,5 @@ export default function Cashier({
     </div>
   );
 }
+
+export { StaffOrderModal };

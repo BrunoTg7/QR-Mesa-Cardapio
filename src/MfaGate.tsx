@@ -40,7 +40,7 @@ export default function MfaGate({ factorId, onVerified, onLogout }: Props) {
         <h1 className="mt-5 font-['Manrope'] text-[26px] font-extrabold leading-tight tracking-[-0.05em] text-[#1e3d2c]">
           Verificação em duas etapas
         </h1>
-        <p className="mt-2 text-[13px] leading-6 text-[#849388]">
+        <p className="mt-2 text-[13px] leading-6 text-[#617460]">
           Abra o aplicativo autenticador vinculado a esta conta e digite o código de 6 dígitos.
         </p>
 
