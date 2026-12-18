@@ -11,8 +11,8 @@ import {
   Eye,
   EyeOff,
   FileText,
-  MapPin,
   Mail,
+  MapPin,
   Menu,
   Package,
   Phone,
@@ -30,8 +30,17 @@ import {
   XCircle,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { money, type Product, type CatalogExtra, type OrderItem } from "./data";
-import Price from "./Price";
+import { money, type CatalogExtra, type OrderItem, type Product } from "./data";
+import {
+  clearUrlHash,
+  passwordError,
+  readRecoveryHash,
+  requestPasswordReset,
+  setUserPassword,
+  signOut,
+  type AuthApi,
+  type Restaurant,
+} from "./lib/auth";
 import {
   addDeliveryItem,
   changeDeliveryQuantity,
@@ -43,32 +52,23 @@ import {
   saveDeliveryCart,
   type DeliveryCartItem,
 } from "./lib/deliveryCart";
-import {
-  clearUrlHash,
-  passwordError,
-  readRecoveryHash,
-  requestPasswordReset,
-  setUserPassword,
-  signOut,
-  type AuthApi,
-  type Restaurant,
-} from "./lib/auth";
 import { usePublicMenu, useSession } from "./lib/hooks";
-import { verifySubscription } from "./lib/realdata";
-import { isOpenNow } from "./lib/schedule";
-import { usePageMeta } from "./lib/seo";
-import { verifyMessage, verifyTone, type VerifyOutcome } from "./lib/subscription";
 import { PLAN_MATRIX, planFeatureLabels } from "./lib/planMatrix";
+import { verifySubscription } from "./lib/realdata";
 import {
+  deliveryPath,
+  deliveryTrackPath,
   DEMO_SLUG,
   parsePublicRoute,
   tableListPath,
   tableQrPath,
-  deliveryPath,
-  deliveryTrackPath,
 } from "./lib/routes";
-import PasswordFields from "./PasswordFields";
+import { isOpenNow } from "./lib/schedule";
+import { usePageMeta } from "./lib/seo";
+import { verifyMessage, verifyTone, type VerifyOutcome } from "./lib/subscription";
 import { DEFAULT_THEME, fontLinkHref, themeVars, type ThemeSettings } from "./lib/theme";
+import PasswordFields from "./PasswordFields";
+import Price from "./Price";
 
 // Compra pela landing (2026-10-18; checkout transparente 2026-10-23):
 // presente só com sessão no App. Com `canAssinar` (dono e assinatura não
@@ -103,7 +103,7 @@ interface PlansProps {
   purchase?: Props["purchase"];
 }
 type MenuProps = Pick<Props, "go" | "products">;
-const photo = "/images/restaurant.jpg";
+const photo = "/images/restaurant.webp";
 const menuPath = `/${DEMO_SLUG}`;
 type LandingPlan = {
   id: "basico" | "profissional";
@@ -1218,14 +1218,9 @@ function Auth({ go, mode, authApi }: { go: Props["go"]; mode: AuthMode; authApi:
   };
   return (
     <div className="min-h-[calc(100vh-76px)] bg-[#f7f8f4]">
-      <div className="mx-auto grid items-stretch px-5  md:px-8 py-10 lg:grid-cols-2 lg:gap-14 lg:pb-16">
+      <div className="mx-auto grid items-stretch px-5  md:px-16 py-10 lg:grid-cols-2 lg:gap-14 lg:pb-16">
         <div className="flex flex-col justify-center">
-          <button
-            onClick={() => go("/")}
-            className="mb-9 flex items-center gap-2 self-start text-[12px] font-semibold text-[#6b866e] hover:text-[#27563b]"
-          >
-            ← Voltar para o site
-          </button>
+         
           <p className="eyebrow">{copy.eyebrow}</p>
           <h1 className="mt-3 font-['Manrope'] text-[36px] font-extrabold leading-tight tracking-[-0.055em] text-[#1e3d2c] sm:text-[43px]">
             {copy.title}

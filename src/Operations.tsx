@@ -1875,7 +1875,7 @@ export function Manager({
       description: form.description.trim(),
       price: Number(form.price),
       category: form.category,
-      image: form.image.trim() || "/images/product-placeholder.jpg",
+      image: form.image.trim() || "/images/product-placeholder.webp",
       stockQty: form.stockControl ? Math.max(0, Math.floor(Number(form.stock) || 0)) : null,
       windows: normalizeWindows(form.windows),
       compareAtPrice,
