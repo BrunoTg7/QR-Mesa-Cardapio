@@ -1334,7 +1334,14 @@ export default function App() {
 
   // Standalone demo state: local + cross-tab sync, no backend.
   const [orders, setOrders] = useStoredState<Order[]>("mesa-demo-orders", initialOrders);
-  const [products, setProducts] = useStoredState<Product[]>("mesa-demo-products", initialProducts);
+  // Chave -v2: o localStorage guarda o catálogo demo e tem prioridade sobre o
+  // initialProducts. Quem abriu o demo com os .jpg antigos ficava com storage
+  // velho (imagens 404 depois da conversão pra .webp). Nova chave descarta o
+  // estado obsoleto e o demo volta pro catálogo atual.
+  const [products, setProducts] = useStoredState<Product[]>(
+    "mesa-demo-products-v2",
+    initialProducts,
+  );
   const [tables, setTables] = useStoredState<Table[]>("mesa-demo-tables", initialTables);
   const [demoName, setDemoName] = useStoredState("mesa-demo-name", "João");
   // S8: régua anti-fraude do QR demo (sandbox da rota /mesa). Guardada por
