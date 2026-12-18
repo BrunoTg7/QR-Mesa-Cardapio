@@ -269,8 +269,12 @@ export function useTableWaiterCalls(tableUid: string | null, qrKey: string | nul
   const [available, setAvailable] = useState(false);
   const [version, setVersion] = useState(0);
 
+  // Sem o gate `!supabase`: o próprio fetchTableWaiterCalls já devolve
+  // { kind: "unavailable" } quando o client é null (backend sem env), então
+  // o available cai pra false do mesmo jeito — e o hook fica testável sem
+  // precisar de VITE_SUPABASE_URL no ambiente (o CI sobe sem envs).
   useEffect(() => {
-    if (!tableUid || !supabase) {
+    if (!tableUid) {
       setCalls([]);
       setAvailable(false);
       return;
