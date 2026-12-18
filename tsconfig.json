@@ -13,15 +13,10 @@
     "isolatedModules": true,
     "jsx": "preserve",
     "incremental": true,
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
     "paths": {
-      "@/*": ["./src/*", "./*"]
+      "@/*": ["./src/*"]
     }
   },
-  "include": ["next-env.d.ts", "vitest-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", "supabase/functions", "supabase/tests", "scripts", ".figma", "src/lib/*.test.ts", "src/lib/*.test.tsx", "lib/server/*.test.ts", "lib/server/*.test.tsx", "lib/seo/*.test.ts"]
+  "include": ["vitest-env.d.ts", "**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules", "supabase/functions", "supabase/tests", "scripts", ".figma", "src/lib/*.test.ts", "src/lib/*.test.tsx"]
 }
