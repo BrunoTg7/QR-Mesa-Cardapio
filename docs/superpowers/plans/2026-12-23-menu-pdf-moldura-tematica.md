@@ -42,7 +42,7 @@ Falhas mais prováveis de morder quem usa o PDF — cada uma tem teste/verifica�
 - Consumes: `QrFrame` e `QR_FRAME_VALUES` de `../data`; `tint(hex, percent)` já exportado em `qrFrames.ts`.
 - Produces: `frameAccent(frame: QrFrame, fg: string): string` — hex de acento seguro para papel branco. Molduras com cor-assinatura → `tint(assinatura, -30)`; demais → `fg` verbatim. Tasks 3 consome esta função.
 
-- [ ] **Step 1: Escrever o teste que falha** — `src/lib/qrFrames.test.ts`
+- [x] **Step 1: Escrever o teste que falha** — `src/lib/qrFrames.test.ts`
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -72,12 +72,12 @@ describe("frameAccent", () => {
 });
 ```
 
-- [ ] **Step 2: Rodar e verificar falha**
+- [x] **Step 2: Rodar e verificar falha**
 
 Run: `pnpm vitest run src/lib/qrFrames.test.ts`
 Expected: FAIL — `frameAccent` não é exportado.
 
-- [ ] **Step 3: Implementar em `src/lib/qrFrames.ts`**
+- [x] **Step 3: Implementar em `src/lib/qrFrames.ts`**
 
 Adicionar após `tint`:
 
@@ -109,12 +109,12 @@ export function frameAccent(frame: QrFrame, fg: string): string {
 }
 ```
 
-- [ ] **Step 4: Rodar e verificar passa**
+- [x] **Step 4: Rodar e verificar passa**
 
 Run: `pnpm vitest run src/lib/qrFrames.test.ts`
 Expected: PASS (3 testes).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/qrFrames.ts src/lib/qrFrames.test.ts
@@ -133,7 +133,7 @@ git commit -m "feat(pdf): frameAccent — cor de acento legível por moldura"
 - Consumes: `QrStyle`, `qrFontStack` de `../data`; `paintFrameCanvas`, `frameTextColors` de `./qrFrames`.
 - Produces: `renderMenuCover(input: { style: QrStyle; restaurantName: string; logoUrl?: string }): Promise<string | null>` — dataURL PNG da capa (A4 300 DPI) ou `null` quando não der (sem canvas, toDataURL bloqueado, etc.). Task 4 consome.
 
-- [ ] **Step 1: Escrever o teste que falha** — `src/lib/menuPdfCover.test.ts`
+- [x] **Step 1: Escrever o teste que falha** — `src/lib/menuPdfCover.test.ts`
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -159,12 +159,12 @@ describe("renderMenuCover", () => {
 });
 ```
 
-- [ ] **Step 2: Rodar e verificar falha**
+- [x] **Step 2: Rodar e verificar falha**
 
 Run: `pnpm vitest run src/lib/menuPdfCover.test.ts`
 Expected: FAIL — módulo `./menuPdfCover` não existe.
 
-- [ ] **Step 3: Implementar `src/lib/menuPdfCover.ts`**
+- [x] **Step 3: Implementar `src/lib/menuPdfCover.ts`**
 
 Estrutura fixa (valores do spec — o corpo é mecânico):
 
@@ -177,12 +177,12 @@ Estrutura fixa (valores do spec — o corpo é mecânico):
 - Filete + chamada: abaixo do nome (+ `0.06·COVER_H`), linha central de `0.30·COVER_W` em `colors.badgeBg` (lineWidth ~4 px); depois `"CARDÁPIO"` em `600 ${Math.round(0.032·COVER_W)}px ${font}`, cor `colors.secondary`, centralizado; se `"letterSpacing" in ctx`, aplicar `${Math.round(0.012·COVER_W)}px`.
 - Retorno: `try { return canvas.toDataURL("image/png"); } catch { return null; }` (canvas tainted por cross-origin sem CORS cai aqui).
 
-- [ ] **Step 4: Rodar e verificar passa**
+- [x] **Step 4: Rodar e verificar passa**
 
 Run: `pnpm vitest run src/lib/menuPdfCover.test.ts`
 Expected: PASS (2 testes — em jsdom a guarda devolve `null` antes de desenhar).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/menuPdfCover.ts src/lib/menuPdfCover.test.ts
@@ -216,7 +216,7 @@ git commit -m "feat(pdf): renderMenuCover — capa A4 300DPI com a moldura do QR
   ```
   Os params posicionais antigos `logoDataUrl`/`bannerDataUrl` SAEM (nenhum chamador os usa — só `Operations.tsx:1508`, que passa 3 args). Task 4 consome.
 
-- [ ] **Step 1: Escrever o teste que falha** — `src/lib/menuPdf.test.ts`
+- [x] **Step 1: Escrever o teste que falha** — `src/lib/menuPdf.test.ts`
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -288,12 +288,12 @@ describe("buildMenuLines", () => {
 });
 ```
 
-- [ ] **Step 2: Rodar e verificar falha**
+- [x] **Step 2: Rodar e verificar falha**
 
 Run: `pnpm vitest run src/lib/menuPdf.test.ts`
 Expected: FAIL em **"gera capa + internas sem estilo (fallback) sem lançar"** e em **"gera capa + internas com moldura"** — hoje o PDF sai com 1 página (sem capa). Os outros três são pin de regressão e já passam (o 4º argumento é ignorado em runtime; o vitest não type-checka).
 
-- [ ] **Step 3: Implementar em `src/lib/menuPdf.ts`**
+- [x] **Step 3: Implementar em `src/lib/menuPdf.ts`**
 
 Decisões fixas (o corpo é mecânico em cima delas):
 
@@ -311,12 +311,12 @@ Decisões fixas (o corpo é mecânico em cima delas):
   - Se `options.frame && options.fg`: para as páginas **2..total**, `setPage(i)`, `setLineWidth(0.5)`, `setDrawColor(...accentRgb)`, `roundedRect(8, 8, 194, 281, 3, 3, "S")` (sem borda na capa).
   - Para as páginas **2..total** (sempre, com ou sem moldura): `setPage(i)`, fonte 8 pt `(120,120,120)`, texto `` `${restaurantName} · Página ${i} de ${total}` `` centralizado (`align: "center"`, x=105, y=292).
 
-- [ ] **Step 4: Rodar e verificar passa**
+- [x] **Step 4: Rodar e verificar passa**
 
 Run: `pnpm vitest run src/lib/menuPdf.test.ts`
 Expected: PASS (5 testes).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/menuPdf.ts src/lib/menuPdf.test.ts
@@ -335,7 +335,7 @@ git commit -m "feat(pdf): generateMenuPdf com capa em moldura, acentos e rodapé
 - Consumes: `renderMenuCover` (Task 2), `generateMenuPdf` com `MenuPdfOptions` (Task 3), `normalizeQrStyle`/`defaultQrStyle`/`QrStyle` (já importados em Operations.tsx); props existentes do Manager: `qrStyle`, `logoUrl`, `accent`, `restaurantName`, `products`, `categories`, `menuExtras`.
 - Produces: nada novo exportado — só o comportamento do botão.
 
-- [ ] **Step 1: Escrever o teste que falha** — em `src/Operations.test.tsx`
+- [x] **Step 1: Escrever o teste que falha** — em `src/Operations.test.tsx`
 
 Junto aos mocks existentes (após o mock de `./lib/menuPdf`) e ajustando o import
 (`import { Kitchen, Manager } from "./Operations";` + `defaultQrStyle` de `./data`):
@@ -386,12 +386,12 @@ describe("Manager - PDF do Cardápio", () => {
 (`expect.anything()` no 1º argumento casa com o `[]` do mock de `buildMenuLines`; o
 `afterEach(vi.clearAllMocks)` do arquivo já limpa os mocks entre testes.)
 
-- [ ] **Step 2: Rodar e verificar falha**
+- [x] **Step 2: Rodar e verificar falha**
 
 Run: `pnpm vitest run src/Operations.test.tsx`
 Expected: FAIL — `renderMenuCover` ainda não é chamado pelo botão (e/oou `generateMenuPdf` sem o 4º argumento).
 
-- [ ] **Step 3: Implementar o wiring em `src/Operations.tsx`**
+- [x] **Step 3: Implementar o wiring em `src/Operations.tsx`**
 
 Importar `renderMenuCover` de `./lib/menuPdfCover` e substituir o corpo de `handleExportMenuPdf` por:
 
@@ -413,7 +413,7 @@ const handleExportMenuPdf = async () => {
 
 (`toast`, `normalizeQrStyle`, `defaultQrStyle`, `buildMenuLines`, `generateMenuPdf`, `downloadMenuPdf` já existem no escuro/arquivo — não reimportar o que já está lá.)
 
-- [ ] **Step 4: Rodar e verificar passa + suíte cheia**
+- [x] **Step 4: Rodar e verificar passa + suíte cheia**
 
 Run: `pnpm vitest run src/Operations.test.tsx`
 Expected: PASS (todos os testes do arquivo, incluindo os 3 de Kitchen).
@@ -421,7 +421,7 @@ Expected: PASS (todos os testes do arquivo, incluindo os 3 de Kitchen).
 Run: `pnpm test`
 Expected: suíte inteira verde.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/Operations.tsx src/Operations.test.tsx
@@ -435,17 +435,17 @@ git commit -m "feat(pdf): botão PDF do Cardápio usa a moldura salva no QR"
 **Files:**
 - Nenhum novo (correções eventuais voltam para a task dona, com commit próprio).
 
-- [ ] **Step 1: Format**
+- [x] **Step 1: Format**
 
 Run: `pnpm format`
 Se o oxfmt alterou arquivos deste trabalho: `git add` SOMENTE esses arquivos e commitar `chore: oxfmt no PDF do cardápio`.
 
-- [ ] **Step 2: Suíte completa**
+- [x] **Step 2: Suíte completa**
 
 Run: `pnpm test`
 Expected: tudo verde.
 
-- [ ] **Step 3: Checagem manual no navegador** (dev server já rodando — painel de preview)
+- [ ] **Step 3: Checagem manual no navegador** (dev server rodando em localhost:8443 — painel de preview)
 
 1. No QrStudio, salvar uma moldura chamativa (ex.: **Bistrô Floral** ou **Ouro Elegance**) com logo cadastrado.
 2. Manager → aba Produtos → **"PDF do Cardápio"**: abrir o `Santa_Terezinha_cardapio.pdf` (ou o nome do restaurante) e conferir:
