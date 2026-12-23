@@ -1030,7 +1030,10 @@ export default function App() {
   const mesaPath = path === "/mesa" || path.startsWith("/mesa/");
   const legacyQr = path === "/" && params.has("table");
   // "/<slug>/mesa..." (formato na raiz) e o legado "/cardapio/<slug>/mesa...".
-  const publicRoute = parsePublicRoute(path);
+  // S11: a query da janela entra no parse — é de lá que sai o `?chave=` do
+  // QR impresso (o estado `path` é só o pathname; sem a query o segredo
+  // nunca chegava na RPC e o cliente anon não abria a comanda).
+  const publicRoute = parsePublicRoute(path + window.location.search);
   const mesaRoute = publicRoute && publicRoute.mode !== "menu" ? publicRoute : null;
   const routeTable = mesaRoute?.mode === "order" ? mesaRoute.table : null;
   // S11: segredo da mesa vindo do QR (`?chave=`). Só a rota de pedido tem chave.
@@ -1232,7 +1235,9 @@ export default function App() {
       : null;
   // D-6 (migração 20): o qrKey da mesa acompanha o polling — é a prova que a
   // RPC table_orders exige para o aparelho do cliente ler a própria comanda.
-  const publicOrders = useTableOrders(publicTable?.uid ?? null, publicTable?.secret ?? null);
+  // O anon nunca lê `qr_secret` da tabela (migração 16/18), então o segredo
+  // da URL (`?chave=`) é a fonte dele — mesmo fallback do qrKey lá embaixo.
+  const publicOrders = useTableOrders(publicTable?.uid ?? null, publicTable?.secret ?? routeSecret);
 
   // PIN da mesa no QR para a equipe logada: `table_pins` só devolve linhas
   // para membros do restaurante (RLS da migração 11), então o visitante
