@@ -185,12 +185,16 @@ export function generateMenuPdf(
       y = margin;
     }
 
-    // Cabeçalho da categoria — no acento da moldura
+    // Cabeçalho da categoria — no acento da moldura, com quebra de linha
+    // (categoria longa não estoura a margem direita, como no PDF simples).
     pdf.setFontSize(14);
     pdf.setFont("helvetica", "bold");
     pdf.setTextColor(...accentRgb);
-    pdf.text(category.toUpperCase(), margin, y);
-    y += 3;
+    for (const line of pdf.splitTextToSize(category.toUpperCase(), contentWidth)) {
+      pdf.text(line, margin, y);
+      y += 6.5;
+    }
+    y += 0.5;
 
     // Filete fino na cor de acento
     pdf.setDrawColor(...accentRgb);

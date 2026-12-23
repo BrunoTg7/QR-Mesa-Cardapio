@@ -13,7 +13,11 @@ describe("renderMenuCover", () => {
     ).resolves.toBeNull();
   });
 
-  it("não lança com logoUrl que não carrega", async () => {
+  // Em jsdom a guarda do canvas (primeira linha) devolve null antes de
+  // loadImage/toDataURL — os caminhos de logo/wrap/tainted só exercitam em
+  // navegador (checagem manual do plano). O contrato pinado aqui é: nunca
+  // rejeita, mesmo com logoUrl inválido e nome gigante.
+  it("não rejeita sem canvas mesmo com logoUrl e nome gigante", async () => {
     await expect(
       renderMenuCover({
         style: { ...defaultQrStyle, frame: "dourado", fg: "#123456" },

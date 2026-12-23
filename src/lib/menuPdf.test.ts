@@ -50,6 +50,17 @@ describe("generateMenuPdf", () => {
     ).not.toThrow();
   });
 
+  it("aceita coverImage válida (PNG 1×1) e segue para as internas", () => {
+    const onePixelPng =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const pdf = generateMenuPdf(lines, "Casa", "#1e4433", {
+      coverImage: onePixelPng,
+      frame: "dourado",
+      fg: "#1e4433",
+    });
+    expect(pdf.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+  });
+
   it("muitas categorias paginam sem lançar", () => {
     const many = Array.from({ length: 30 }, (_, i) => ({
       category: `Categoria ${i}`,
