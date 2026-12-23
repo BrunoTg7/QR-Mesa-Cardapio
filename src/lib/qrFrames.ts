@@ -828,3 +828,35 @@ export function paintFrameCanvas(
 export function tint(hex: string, percent: number): string {
   return adjustBrightness(hex, percent);
 }
+
+/**
+ * Cor-assinatura das molduras temáticas escuras (a mesma pintada em
+ * paintFrameCanvas). Cada uma vira o acento das páginas internas do PDF do
+ * cardápio via frameAccent.
+ */
+const FRAME_SIGNATURES: Partial<Record<QrFrame, string>> = {
+  madeira: "#a27844",
+  tropical: "#10b981",
+  neon: "#00f0ff",
+  dourado: "#d4af37",
+  vintage: "#7a4e22",
+  "vintage-paper": "#7a4e22",
+  "neon-gradient": "#8a2be2",
+  holografico: "#7873f5",
+  marble: "#d4af37",
+  watercolor: "#5a8296",
+  "paper-craft": "#8a8069",
+  industrial: "#e0b23c",
+  "minimalista-dark": "#8a8a8a",
+};
+
+/**
+ * Cor de acento legível em papel branco para as páginas internas do PDF do
+ * cardápio (spec 2026-12-23): molduras com cor-assinatura escurecem a própria
+ * cor (tint -30) para o texto/linha não sumir no branco; o tom "default"
+ * (nenhuma, solido, floral…) usa a cor da casa verbatim.
+ */
+export function frameAccent(frame: QrFrame, fg: string): string {
+  const signature = FRAME_SIGNATURES[frame];
+  return signature ? tint(signature, -30) : fg;
+}
