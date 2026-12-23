@@ -62,6 +62,7 @@ import {
 import ImageField from "./ImageField";
 import RatingsPanel from "./RatingsPanel";
 import { buildMenuLines, downloadMenuPdf, generateMenuPdf } from "./lib/menuPdf";
+import { renderMenuCover } from "./lib/menuPdfCover";
 import {
   demotePlatformAdmin,
   invitePlatformAdmin,
@@ -1503,9 +1504,19 @@ export function Manager({
     }
   };
 
+  // Spec 2026-12-23: o PDF herda a moldura temática salva no QR (qr_style) —
+  // capa pintada no canvas com a mesma linguagem do designer; sem canvas/estilo,
+  // generateMenuPdf cai na capa vetorial. Exportar nunca pode falhar.
   const handleExportMenuPdf = async () => {
+    const style = normalizeQrStyle(qrStyle ?? defaultQrStyle);
     const lines = buildMenuLines(products, categories, menuExtras);
-    const pdf = generateMenuPdf(lines, restaurantName, accent);
+    const cover = await renderMenuCover({ style, restaurantName, logoUrl });
+    const pdf = generateMenuPdf(lines, restaurantName, accent, {
+      coverImage: cover ?? undefined,
+      frame: style.frame,
+      fg: style.fg,
+      logoDataUrl: cover ? undefined : logoUrl || undefined,
+    });
     downloadMenuPdf(pdf, `${restaurantName.replace(/\s+/g, "_")}_cardapio.pdf`);
     toast("Cardápio exportado em PDF", "success");
   };
