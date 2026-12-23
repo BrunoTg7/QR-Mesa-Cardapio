@@ -8,7 +8,7 @@ Status: aprovado pelo dono do produto (design validado em conversa)
 O botão **"PDF do Cardápio"** (Manager → aba Produtos, `src/Operations.tsx`) gera hoje um
 PDF A4 simples (`src/lib/menuPdf.ts`): Helvetica, cor de destaque, sem identidade visual.
 Ao mesmo tempo, o **designer de QR** (`src/QrStudio.tsx`) permite escolher uma **Moldura
-Temática** (21 estilos: Bistrô Floral, Rústico Madeira, Ouro Elegance, Cyber Neon…) junto
+Temática** (20 estilos: Bistrô Floral, Rústico Madeira, Ouro Elegance, Cyber Neon…) junto
 com cor da casa e fonte do cartão; tudo é salvo em `restaurants.qr_style` e já existe
 pintura em canvas (`paintFrameCanvas`) usada na exportação 300 DPI dos cartões de mesa —
 "a MESMA linguagem visual da prévia (DOM) — o dono precisa ver no preview exatamente o
@@ -166,8 +166,8 @@ Nenhuma mudança. O estilo já vem de `restaurants.qr_style` (jsonb) via prop `q
 ## Testes
 
 - **`src/lib/qrFrames.test.ts` (novo):** `frameAccent` devolve cor legível (hex válido)
-  para todas as 21 molduras; tom default → `fg`; molduras com assinatura → cor própria
-  (diferente de `fg`).
+  para todas as molduras de `QR_FRAME_VALUES`; tom default → `fg`; molduras com
+  assinatura → cor própria (diferente de `fg`).
 - **`src/lib/menuPdf.test.ts` (novo):**
   - gera PDF com 1 página de capa (fake `coverImage` dataURL 1×1 px) + internas;
   - sem `coverImage` → capa de fallback não lança;
