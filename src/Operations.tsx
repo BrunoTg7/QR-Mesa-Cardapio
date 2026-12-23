@@ -30,6 +30,8 @@ import {
   Tv,
   Users,
   UtensilsCrossed,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from "lucide-react";
@@ -68,6 +70,7 @@ import {
   type PlatformAdmin,
 } from "./lib/platform";
 import { printTicket } from "./lib/print";
+import { armAlert, beepTwoTone, createAlertContext } from "./lib/sound";
 import {
   connectSerial,
   connectUsb,
@@ -316,7 +319,28 @@ export function Kitchen({
 
   // D8: diff de ids `received` a partir da montagem — o que já estava no KDS
   // não imprime (não vira backlog) e a emissão automática não exibe toast.
+  // O mesmo diff dispara o beep de pedido novo quando o som foi armado.
   const seenReceived = useRef<Set<string> | null>(null);
+
+  // Alerta sonoro: mesma trava de autoplay da TV de pedidos - o AudioContext
+  // só destrava no clique do botão "Ativar som". O ref acompanha o estado
+  // para o efeito de diff não precisar re-inscrever a cada clique.
+  const [soundArmed, setSoundArmed] = useState(false);
+  const soundArmedRef = useRef(false);
+  const audioRef = useRef<AudioContext | null>(null);
+  const armSound = async () => {
+    if (soundArmed) {
+      soundArmedRef.current = false;
+      setSoundArmed(false);
+      return;
+    }
+    if (!audioRef.current) audioRef.current = createAlertContext();
+    // Sem contexto de áudio ou destravado não há beep - deixa desarmado.
+    if (!(await armAlert(audioRef.current))) return;
+    soundArmedRef.current = true;
+    setSoundArmed(true);
+  };
+
   useEffect(() => {
     const received = orders.filter((order) => order.status === "received");
     const known = seenReceived.current;
@@ -326,7 +350,9 @@ export function Kitchen({
     }
     const fresh = received.filter((order) => !known.has(order.id));
     for (const order of received) known.add(order.id);
-    if (!fresh.length || !settings.autoPrint || getPrinterState().status !== "connected") return;
+    if (!fresh.length) return;
+    if (soundArmedRef.current && audioRef.current) beepTwoTone(audioRef.current);
+    if (!settings.autoPrint || getPrinterState().status !== "connected") return;
     for (const order of fresh) {
       void printEscpos(
         ticketEscpos(order, { restaurantName, paperWidth: settings.paperWidth }),
@@ -352,6 +378,20 @@ export function Kitchen({
             <span className="inline-flex items-center gap-2 rounded-full border border-[#dcebd7] bg-[#eff8eb] px-4 py-2 text-[11px] font-semibold text-[#45844b]">
               <span className="h-2 w-2 rounded-full bg-[#65bd6a]" /> Atualizações em tempo real
             </span>
+            <button
+              type="button"
+              onClick={() => void armSound()}
+              aria-pressed={soundArmed}
+              className={`btn-secondary flex items-center gap-2 ${soundArmed ? "bg-[#e8f5e9]" : ""}`}
+              title={
+                soundArmed
+                  ? "Silenciar o alerta de novos pedidos"
+                  : "Tocar um aviso quando entrar pedido novo"
+              }
+            >
+              {soundArmed ? <Volume2 size={15} /> : <VolumeX size={15} />}
+              {soundArmed ? "Som ligado" : "Ativar som"}
+            </button>
             <button
               type="button"
               onClick={() => setShowDelivery(!showDelivery)}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./backend";
+import { createCoalescer } from "./coalesce";
 import { groupSuggestions, type CatalogExtra, type Order, type Product, type Table } from "../data";
 import type { Restaurant } from "./auth";
 import {
@@ -342,6 +343,14 @@ export function usePanelPayments(
   }, [restaurantId]);
 }
 
+// Fallback do Realtime do painel (KDS/Caixa): intervalo da releitura quando a
+// aba está visível. O canal Realtime continua sendo o caminho rápido.
+const PANEL_FALLBACK_POLL_MS = 12_000;
+
+// Rajada de eventos Realtime (ex.: 15 pedidos chegando juntos) vira uma única
+// releitura por stream; 600 ms de espera mantém o KDS responsivo.
+const PANEL_REALTIME_COALESCE_MS = 600;
+
 export type PanelState = {
   loading: boolean;
   orders: Order[];
@@ -435,13 +444,14 @@ export function usePanelData(restaurantId: string | null): PanelState {
 
   useEffect(() => {
     if (!restaurantId || !supabase) return;
+    const coalescer = createCoalescer(PANEL_REALTIME_COALESCE_MS);
     const offOrders = subscribe(
       `panel-orders:${restaurantId}`,
       {
         table: "orders",
         value: `restaurant_id=eq.${restaurantId}`,
       },
-      () => setOrdersVersion((value) => value + 1),
+      () => coalescer.schedule("orders", () => setOrdersVersion((value) => value + 1)),
     );
     const offDeliveryOrders = subscribe(
       `panel-delivery-orders:${restaurantId}`,
@@ -449,7 +459,8 @@ export function usePanelData(restaurantId: string | null): PanelState {
         table: "delivery_orders",
         value: `restaurant_id=eq.${restaurantId}`,
       },
-      () => setDeliveryOrdersVersion((value) => value + 1),
+      () =>
+        coalescer.schedule("deliveryOrders", () => setDeliveryOrdersVersion((value) => value + 1)),
     );
     const offProducts = subscribe(
       `panel-products:${restaurantId}`,
@@ -457,7 +468,7 @@ export function usePanelData(restaurantId: string | null): PanelState {
         table: "products",
         value: `restaurant_id=eq.${restaurantId}`,
       },
-      () => setProductsVersion((value) => value + 1),
+      () => coalescer.schedule("products", () => setProductsVersion((value) => value + 1)),
     );
     const offTables = subscribe(
       `panel-tables:${restaurantId}`,
@@ -465,7 +476,7 @@ export function usePanelData(restaurantId: string | null): PanelState {
         table: "restaurant_tables",
         value: `restaurant_id=eq.${restaurantId}`,
       },
-      () => setTablesVersion((value) => value + 1),
+      () => coalescer.schedule("tables", () => setTablesVersion((value) => value + 1)),
     );
     const offCategories = subscribe(
       `panel-categories:${restaurantId}`,
@@ -473,7 +484,7 @@ export function usePanelData(restaurantId: string | null): PanelState {
         table: "categories",
         value: `restaurant_id=eq.${restaurantId}`,
       },
-      () => setCategoriesVersion((value) => value + 1),
+      () => coalescer.schedule("categories", () => setCategoriesVersion((value) => value + 1)),
     );
     // Fase 1 (item 3): o INSERT/UPDATE chega na hora pelo canal do painel
     // (publication da migração 29; sem tabela, simplesmente não chega nada).
@@ -483,15 +494,44 @@ export function usePanelData(restaurantId: string | null): PanelState {
         table: "waiter_calls",
         value: `restaurant_id=eq.${restaurantId}`,
       },
-      () => setWaiterVersion((value) => value + 1),
+      () => coalescer.schedule("waiterCalls", () => setWaiterVersion((value) => value + 1)),
     );
     return () => {
+      coalescer.clear();
       offOrders();
       offDeliveryOrders();
       offProducts();
       offTables();
       offCategories();
       offWaiterCalls();
+    };
+  }, [restaurantId]);
+
+  // Fallback do Realtime: se o canal cair ou a aba do tablet hibernar, o
+  // KDS/Caixa ficariam sem eventos. A cada 12s com a aba visível (e ao voltar
+  // o foco/rede) relê tudo que o painel mostra. Sem aba visível não gasta
+  // rede - a volta da visibilidade dispara uma leitura imediata.
+  useEffect(() => {
+    if (!restaurantId || !supabase) return;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      setOrdersVersion((value) => value + 1);
+      setDeliveryOrdersVersion((value) => value + 1);
+      setProductsVersion((value) => value + 1);
+      setTablesVersion((value) => value + 1);
+      setCategoriesVersion((value) => value + 1);
+      setWaiterVersion((value) => value + 1);
+    };
+    const timer = window.setInterval(refresh, PANEL_FALLBACK_POLL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", refresh);
     };
   }, [restaurantId]);
 

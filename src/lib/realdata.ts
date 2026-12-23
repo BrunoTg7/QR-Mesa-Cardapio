@@ -840,6 +840,35 @@ export async function fetchNpsRatings(restaurantId: string): Promise<NpsRating[]
   return data as NpsRating[];
 }
 
+// Migração 36: a avaliação do cliente passa pela RPC `private.nps_submit`,
+// que exige o segredo do QR da mesa (ou membro da equipe) - o insert direto
+// em `nps_ratings` foi fechado contra spam. `unavailable` avisa o chamador
+// que o banco ainda não tem a migração, para manter o fallback antigo.
+export async function submitNpsRating(input: {
+  tableUid: string;
+  qrKey: string | null;
+  score: number;
+  comment: string;
+  guestName: string;
+}): Promise<{ ok: boolean; unavailable?: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: "db" };
+  const { data, error } = await privateRpc<{ ok?: boolean; error?: string }>("nps_submit", {
+    p_table_id: input.tableUid,
+    p_qr_key: input.qrKey,
+    p_score: input.score,
+    p_comment: input.comment,
+    p_guest_name: input.guestName,
+  });
+  if (error) {
+    return isMissingRpc(error)
+      ? { ok: false, unavailable: true }
+      : { ok: false, error: error.message };
+  }
+  if (data?.ok === true) return { ok: true };
+  if (data) logRpcRefusal("nps_submit", data);
+  return { ok: false, error: data?.error ?? "db" };
+}
+
 // Token aleatório de 24 bytes (48 hex) — acima do mínimo de 32 do check
 // da migração 28. Mesmo comprimento do qr_secret: nada de token curto.
 export function generateTvToken(): string {
@@ -1305,6 +1334,9 @@ export function orderErrorMessage(code: string | undefined): string {
 // `table_inactive` cru para o cliente que acabou de escanear.
 const SESSION_ERROR_MESSAGES: Record<string, string> = {
   table_inactive: "Esta mesa não está aceitando pedidos agora.",
+  // Migração 16/20: segredo do QR ausente, errado ou de outra mesa/loja.
+  invalid_qr_key:
+    "QR Code inválido ou desatualizado. Peça ao garçom ou escaneie novamente o código da mesa.",
   invalid_pin: "PIN incorreto. Solicite o código a quem já está na mesa.",
   already_open: "Outro aparelho abriu a comanda primeiro. Digite o PIN.",
   no_session: "A comanda da mesa não está aberta. Tente abrir de novo.",

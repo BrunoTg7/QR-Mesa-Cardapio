@@ -86,6 +86,7 @@ import {
   saveProductSuggestions,
   sessionErrorMessage,
   startPlanCheckout,
+  submitNpsRating,
   syncCategories,
   syncProducts,
   syncTables,
@@ -1695,10 +1696,19 @@ export default function App() {
                   await publicOrders.reload();
                 }}
                 // S6: QR real passa onRate para gravar a avaliação no banco
-                // (best-effort, D8). Usa o `supabase` exportado do backend; o
-                // closure já tem `restaurant.id` e `publicTable.uid`.
+                // (best-effort, D8). Migração 36: a RPC exige o segredo do QR
+                // da mesa; se o banco ainda não tem a migração, mantém o
+                // insert direto da policy antiga.
                 onRate={async ({ score, comment, guestName }) => {
                   if (!supabase) return;
+                  const result = await submitNpsRating({
+                    tableUid: publicTable.uid!,
+                    qrKey: publicTable.secret ?? routeSecret ?? null,
+                    score,
+                    comment,
+                    guestName,
+                  });
+                  if (!result.unavailable) return;
                   void supabase.from("nps_ratings").insert({
                     restaurant_id: restaurant.id,
                     table_id: publicTable.uid!,
