@@ -123,8 +123,8 @@ export function issuerHeaderLines(issuer: Issuer, restaurantName: string, width:
 Casos exatos:
 - `normalizeIssuer(null)` / `normalizeIssuer({})` → `DEFAULT_ISSUER`;
 - `normalizeIssuer({ razaoSocial: 42, docType: "xyz", documento: " 11.222.333/0001-81 " })` → `{ ...DEFAULT_ISSUER, docType: "cnpj", documento: "11.222.333/0001-81" }` (número vira string com trim; número/objeto viram "");
-- `isValidDocumento("cnpj", "11.222.333/0001-81")` → `true`; `isValidDocumento("cnpj", "11.222.333/0001-80")` → `false`; `isValidDocumento("cpf", "529.993.467.25")` → `true`; `isValidDocumento("cpf", "111.111.111-11")` → `false`; `isValidDocumento("cnpj", "")` → `false` (sequências repetidas são inválidas);
-- `formatDocumento("cnpj", "11222333000181")` → `"11.222.333/0001-81"`; `formatDocumento("cpf", "52999346725")` → `"529.993.467-25"`;
+- `isValidDocumento("cnpj", "11.222.333/0001-81")` → `true`; `isValidDocumento("cnpj", "11.222.333/0001-80")` → `false`; `isValidDocumento("cpf", "111.444.777-35")` → `true`; `isValidDocumento("cpf", "123.456.789-09")` → `true`; `isValidDocumento("cpf", "111.111.111-11")` → `false`; `isValidDocumento("cpf", "123.456.789-00")` → `false`; `isValidDocumento("cnpj", "00.000.000/0000-00")` → `false` (sequências repetidas são inválidas); (obs.: o CPF `529.993.467.25` pinado no rascunho do plano NÃO passa nos dígitos verificadores — substituído por valores conferidos);
+- `formatDocumento("cnpj", "11222333000181")` → `"11.222.333/0001-81"`; `formatDocumento("cpf", "11144477735")` → `"111.444.777-35"`;
 - `formatCep("01310100")` → `"01310-100"`;
 - `isIssuerConfigured({ ...DEFAULT_ISSUER, documento: "11.222.333/0001-81" })` → `true`; `DEFAULT_ISSUER` → `false`;
 - `issuerHeaderLines` com emitente configurado contém razão social e documento; sem emitente mas com `restaurantName` contém o nome em caixa alta; tudo vazio → `[]`.
