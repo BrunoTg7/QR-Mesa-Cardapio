@@ -78,7 +78,7 @@ formatDocumento / formatCep: masks para UI
 - Sem emitente: recibo sai com o nome do restaurante + aviso "configure os dados do
   emitente" — **nunca bloqueia** pagamento nem emissão.
 
-### 2. Tabela `receipts` + numeração (migration `39_recibos_emitente.sql`)
+### 2. Tabela `receipts` + numeração (migration `41_recibos_emitente.sql`)
 
 ```sql
 alter table public.restaurants
@@ -111,7 +111,7 @@ create index if not exists receipts_bill_idx on public.receipts (bill_id);
 - **RLS:** leitura apenas para membros do restaurante (mesmo `EXISTS` em
   `restaurant_members` usado nas demais tabelas); **sem policy de escrita** para o
   cliente — insert só pela RPC. Recibo não tem delete/UPDATE (imutável).
-- **Teste pgTAP** em `supabase/tests/19_recibos.sql`: numeração sequencial (duas
+- **Teste pgTAP** em `supabase/tests/25_recibos.sql`: numeração sequencial (duas
   emissões → 1, 2), membro externo negado, `unique(restaurant_id, number)` segura
   duplicidade. Roda no job `db-tests` do CI (`pnpm test:db` local exige Docker).
 
@@ -197,10 +197,10 @@ a anonimização de pedidos não toca no recibo — esse é justamente o propós
 
 | Mudança | Onde |
 | --- | --- |
-| `restaurants.issuer` jsonb + `restaurants.receipt_seq` int | migration 39 |
-| tabela `receipts` + índices + RLS | migration 39 |
-| RPC `private.issue_receipt` | migration 39 |
-| teste pgTAP `supabase/tests/19_recibos.sql` | migration 39 |
+| `restaurants.issuer` jsonb + `restaurants.receipt_seq` int | migration 41 |
+| tabela `receipts` + índices + RLS | migration 41 |
+| RPC `private.issue_receipt` | migration 41 |
+| teste pgTAP `supabase/tests/25_recibos.sql` | migration 41 |
 
 ## Tratamento de erros e degradação
 
@@ -225,7 +225,7 @@ a anonimização de pedidos não toca no recibo — esse é justamente o propós
   RPC; falha da RPC devolve `receiptFailed` sem lançar.
 - **`src/Closing.test.tsx` (novo):** renderiza a aba "Recibos" e o pós-pagamento com o
   número do recibo (mock dos handlers).
-- **`supabase/tests/19_recibos.sql` (pgTAP, CI `db-tests`):** ver itens em Arquitetura §2.
+- **`supabase/tests/25_recibos.sql` (pgTAP, CI `db-tests`):** ver itens em Arquitetura §2.
 - **Verificação manual:** emitir pagamento no dev server → recibo numerado no Fechamento
   → 3 formatos → reimpressão no Financeiro → emitente configurado refletido no preview.
 

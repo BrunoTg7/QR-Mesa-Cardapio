@@ -16,7 +16,7 @@
 - Strings com apóstrofo em **aspas duplas** (regra AGENTS.md — quebra o build em simples).
 - RPCs `private.*`: `security definer` + `set search_path = public, pg_temp` + retorno `jsonb {ok, error, …}` (convenção da migração 14 §7).
 - RLS de leitura: `private.is_member(restaurant_id)` (padrão `bills_select`, migração 01:549). Sem policy de escrita para o cliente — insert só pela RPC.
-- Migração sequencial: a próxima é **39**; teste pgTAP **19** (`supabase/tests/19_recibos.sql`). `pnpm test:db` exige Docker; sem ele o job `db-tests` do CI valida.
+- Migração sequencial: **41** (39_cancelamento e 40_rota já ocupados por WIP untracked da árvore); teste pgTAP **25** (`supabase/tests/25_recibos.sql` — 19_waiter_calls já existe). `pnpm test:db` exige Docker; sem ele o job `db-tests` do CI valida.
 - Documentos **não dependem de canvas** (A4 = jsPDF vetorial); térmico segue `printReceipt` (janela popup).
 - Largura do papel térmico reusa `restaurants.print_settings.paperWidth` (migração 10, via `fetchPrintSettings(restaurantId)`) — nada de estado local nem preferência nova.
 - Recibo **imutável**: sem UPDATE/DELETE para o cliente; correção é novo recibo.
@@ -26,18 +26,18 @@
 ## Review Focus
 
 - **Emissão falha durante o pagamento** (RPC fora do ar, RLS, erro de rede): pagamento precisa continuar com `receiptFailed: true` e a UI oferece "Emitir recibo". → Task 5 (teste) + Task 7 (teste).
-- **Banco sem migração 39** (deploy defasado): `issue_receipt` vira `missing RPC` → recibo não sai, pagamento intacto, `receiptFailed: true`. → Task 5 (teste).
+- **Banco sem migração 41** (deploy defasado): `issue_receipt` vira `missing RPC` → recibo não sai, pagamento intacto, `receiptFailed: true`. → Task 5 (teste).
 - **Conta parcialmente paga**: recibo do valor recebido com saldo pendente visível (linha no térmico e campo `remaining` no payload). → Task 3 (teste) + Task 5 (teste).
 - **Duas emissões simultâneas** (dois caixas): numeração sem repetição (lock de linha + `unique`). → Task 1 (pgTAP).
 - **2ª via após conta apagada/anonimizada** (`bill_id` vira `null`): recibo continua legível pelo snapshot. → Task 1 (pgTAP) + Task 5 (`fetchReceiptByBill`).
 
 ---
 
-### Task 1: Migração 39 — tabela `receipts`, `issuer` e RPC `issue_receipt` (pgTAP)
+### Task 1: Migração 41 — tabela `receipts`, `issuer` e RPC `issue_receipt` (pgTAP)
 
 **Files:**
-- Create: `supabase/39_recibos_emitente.sql`
-- Create: `supabase/tests/19_recibos.sql`
+- Create: `supabase/41_recibos_emitente.sql`
+- Create: `supabase/tests/25_recibos.sql`
 
 **Interfaces:**
 - Produces (consumido pelas Tasks 5+):
@@ -45,7 +45,7 @@
   - `restaurants.issuer jsonb not null default '{}'::jsonb` e `restaurants.receipt_seq integer not null default 0`.
   - RPC `private.issue_receipt(p_bill_id uuid, p_amount numeric, p_payload jsonb)` → `jsonb {ok: true, id, number}` ou `{ok: false, error}`.
 
-- [ ] **Step 1: Escrever o pgTAP falho (`supabase/tests/19_recibos.sql`)**
+- [x] **Step 1: Escrever o pgTAP falho (`supabase/tests/25_recibos.sql`)**
 
 Molde do `supabase/tests/13_caixa.sql` (seed com `auth.users` + trigger, `set local role authenticated` + `request.jwt.claims`). `select plan(7)` cobrindo:
 1. dono (membro) chama `private.issue_receipt` para uma `bills` quitada seedada → `ok = true` e `number = 1`;
@@ -59,7 +59,7 @@ Molde do `supabase/tests/13_caixa.sql` (seed com `auth.users` + trigger, `set lo
 UUIDs no padrão da casa (`d1900000-…`, `a1900000-…`). Rodar: `pnpm test:db`.
 Esperado: FALHA (tabela/função não existem). Sem Docker locally, o job `db-tests` do CI valida — seguir para o próximo step mesmo assim.
 
-- [ ] **Step 2: Escrever `supabase/39_recibos_emitente.sql`**
+- [x] **Step 2: Escrever `supabase/41_recibos_emitente.sql`**
 
 - DDL das duas colunas em `restaurants` e da tabela `receipts` + 2 índices (`receipts_restaurant_created_idx (restaurant_id, created_at desc)` e `receipts_bill_idx (bill_id)`), tudo com `if not exists` (padrão das migrations).
 - `alter table public.receipts enable row level security;` + `create policy receipts_select on public.receipts for select to authenticated using (private.is_member(restaurant_id));` (copiar o molde de `bills_select`).
@@ -81,15 +81,15 @@ $$;
 ```
 `restaurant_id` é derivado da conta (`select restaurant_id from bills where id = p_bill_id` — conta inexistente → `{ok:false, error:'bill_not_found'}`). Comentários header no estilo das migrations anteriores (o que cria, por quê, como testar).
 
-- [ ] **Step 3: Rodar `pnpm test:db` (ou confirmar que o CI valida)**
+- [x] **Step 3: Rodar `pnpm test:db` (ou confirmar que o CI valida)**
 
-Esperado: pgTAP verde (7 passes).
+Esperado: pgTAP verde. **Execução: `pnpm test:db` local verde — 26 arquivos / 421 testes** (9 asserções em 25_recibos — o plano original contava 7 itens, mas os itens 5 e 7 têm dois testes cada). Ajustes descobertos no run: (a) faltava `grant select on public.receipts to authenticated` (molde da migração 23); (b) `throws_ok` de 3 args no pgTAP trata o 3º como expected_msg — usar 4 args com `NULL`; (c) numeração: 39/40 já ocupados por WIP untracked (cancelamento/rota) e 19_waiter_calls existia — recibo ficou com **41/25**; (d) o teste WIP `23_cancelamento_pedidos.sql` tinha UUID inválido (`q23…` em coluna uuid) e leitura de pedido como anon barrada pela RLS — corrigido em commit separado.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
-git add supabase/39_recibos_emitente.sql supabase/tests/19_recibos.sql
-git commit -m "feat(db): migração 39 — tabela receipts, issuer e RPC issue_receipt (pgTAP)"
+git add supabase/41_recibos_emitente.sql supabase/tests/25_recibos.sql
+git commit -m "feat(db): migração 41 — tabela receipts, issuer e RPC issue_receipt (pgTAP)"
 ```
 
 ---
@@ -255,7 +255,7 @@ export async function updateIssuer(restaurantId: string, issuer: Issuer): Promis
 Seguir o molde de mock do arquivo existente (ele já mocka o cliente supabase — confirmar com `read` antes). Casos (nomes):
 - `"closeBill emite recibo e devolve número"`: RPC `close_bill` ok + `issue_receipt` ok → `result.error` null e `result.receipt?.number` é o número da RPC;
 - `"falha em issue_receipt marca receiptFailed sem derrubar o pagamento"`: `issue_receipt` devolve `{ok:false}` → `error` null, `receiptFailed === true`;
-- `"banco sem a migração 39 marca receiptFailed"`: RPC devolve erro "does not exist" (mesmo detector de `isMissingRpc` usado nas RPCs) → `receiptFailed === true`, `error` null;
+- `"banco sem a migração 41 marca receiptFailed"`: RPC devolve erro "does not exist" (mesmo detector de `isMissingRpc` usado nas RPCs) → `receiptFailed === true`, `error` null;
 - `"registerPayment parcial emite recibo do valor recebido"`: `register_payment` ok → `issue_receipt` chamado com `p_amount` = valor da parcela;
 - `"issueReceiptForBill monta payload com itens, pagamentos e saldo"`: `fetchBillDetail`/`Items`/`Payments` seedados → `issue_receipt` recebe payload com `items`, `payments`, `remaining = total - paidAmount`;
 - `"fetchReceipts normaliza linhas"`: linhas da tabela `{id, bill_id, number, amount, created_at, payload}` → `ReceiptRow` com `billId` null preservado e `receipt` = payload;
@@ -422,7 +422,7 @@ Renderizar `<Manager … issuer={{...DEFAULT_ISSUER, razaoSocial: "X LTDA"}} onI
 
 ```bash
 git add src/Operations.tsx src/Operations.test.tsx src/App.tsx src/lib/auth.ts
-git commit -m "feat(recibo): config do emitente com preview + cadeia de select (migração 39)"
+git commit -m "feat(recibo): config do emitente com preview + cadeia de select (migração 41)"
 ```
 
 ---
@@ -438,7 +438,7 @@ Run: `pnpm typecheck` → limpo. Run: `pnpm test` → tudo verde (412 + os novos
 
 - [ ] **Step 2: Migração aplicada**
 
-Confirmar com o dono: aplicar `supabase/39_recibos_emitente.sql` no Supabase Dashboard (mesmo pendente das migrations 37/38). Sem isso, a emissão cai em `receiptFailed` (degradação documentada) e a aba Recibos mostra empty state.
+Confirmar com o dono: aplicar `supabase/41_recibos_emitente.sql` no Supabase Dashboard (mesmo pendente das migrations 37-40). Sem isso, a emissão cai em `receiptFailed` (degradação documentada) e a aba Recibos mostra empty state.
 
 - [ ] **Step 3: Verificação manual no dev server (porta 8443)**
 
@@ -450,7 +450,7 @@ Checklist (reportar ao dono):
 5. Aba "Recibos" do Fechamento: busca por nº/cliente funciona; modal reimprime nos 3 formatos;
 6. Financeiro: "Recibo" abre o guardado; conta antiga (sem recibo) → "Emitir recibo" emite e abre;
 7. Caixa (perfil caixa): aba Recibos visível;Financeiro continua invisível para ele;
-8. Banco sem a migração 39 (se der para simular): pagamento ok + toast de falha + botão "Emitir recibo".
+8. Banco sem a migração 41 (se der para simular): pagamento ok + toast de falha + botão "Emitir recibo".
 
 - [ ] **Step 4: Commit final (se o format/toque qualquer coisa)**
 
