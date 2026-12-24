@@ -118,22 +118,24 @@ create index if not exists receipts_bill_idx on public.receipts (bill_id);
 ### 3. Snapshot do recibo — `ReceiptPayload` (jsonb)
 
 Montado no cliente **depois** do pagamento, com os helpers já existentes
-(`fetchBillDetail`/`fetchBillItems`/`fetchBillPayments`) + `issuer` lido do restaurante:
+(`fetchBillDetail`/`fetchBillItems`/`fetchBillPayments`) + `issuer` lido do restaurante.
+O payload jsonb **é** o `ReceiptData` de `src/lib/receipt.ts` — um tipo só para guardar
+e renderizar (térmico e A4 partem do mesmo objeto):
 
 ```ts
-type ReceiptPayload = {
-  restaurant: { name: string; issuer: Issuer };
-  bill: { id: string; customerName: string | null; tableNumber: string | null;
-          scope: string; createdAt: string };
-  items: { name: string; qty: number; unitPrice: number; total: number }[];
-  totals: { subtotal: number; serviceFee: number; discount: number; tip: number;
-            total: number; paid: number; remaining: number; change: number | null };
-  payments: { method: string; amount: number; received?: number;
-              change?: number; at: string }[];
-  issuedAt: string;
-  issuedByName: string | null;
+type ReceiptData = {
+  restaurantName: string; issuer?: Issuer | null; number?: number | null;
+  table: number | null; person?: string | null; billId?: string;
+  closedAt: string; items: ReceiptItem[];
+  subtotal: number; serviceFee: number; discount: number; tip: number;
+  total: number; paid: number; remaining?: number | null;
+  payments: ReceiptPayment[];              // { method, amount }
+  change?: number; notes?: string | null;
 };
 ```
+
+`number` e o momento da emissão **não** vão no payload: a coluna `number` e
+`created_at` são a fonte (o número sai da RPC; a leitura junta payload + colunas).
 
 `paid`/`remaining` refletem o estado **após** este recebimento (parcelas parciais geram
 recibo do valor recebido, com saldo restante visível). Snapshot é lido tal e qual na
@@ -162,8 +164,9 @@ a anonimização de pedidos não toca no recibo — esse é justamente o propós
   endereço), `RECIBO Nº 000123` (6 dígitos), corpo atual (itens, totais, pagamentos,
   troco), rodapé com local/data, linha de assinatura e aviso
   **"Documento sem valor fiscal"**. Largura 58/80 mm: deixa de ser estado local →
-  **persistida** como preferência `receiptPaperWidth` (default `"80"`) no mesmo
-  mecanismo de prefs de usuário do `src/lib/auth.ts`.
+  reusa `restaurants.print_settings.paperWidth` (migração 10 — já persistido,
+  normalizado por `normalizePrintSettings` e editável no app): o rolo da
+  impressora térmica é um só, KDS e recibo compartilham a largura.
 - **PDF A4** (`buildReceiptA4`, jsPDF — mesmo motor do `menuPdf.ts`): timbrado do
   emitente no topo (razão social em bold, doc, endereço, fone), filete, `RECIBO Nº`
   destacado, bloco "Recebi de: {cliente} — Mesa {n}", tabela de itens, resumo
