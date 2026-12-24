@@ -1,15 +1,26 @@
 import { money } from "../data";
 import { methodLabel } from "./closing";
+import { issuerHeaderLines, normalizeIssuer, type Issuer } from "./issuer";
 
 // Recibo de fechamento de conta. Mesmo molde do `printTicket` (largura de
 // rolo + janela de impressão), mas com a composição financeira completa:
 // itens, taxa, desconto, gorjeta, total e as formas recebidas.
+//
+// Follow-up 2026-12-24 (recibo funcional): o MESMO tipo é o snapshot jsonb
+// guardado na tabela `receipts` (migração 41) — `issuer`, `number` e
+// `remaining` são opcionais para recibo antigo/snapshot sem coluna. O nº
+// NÃO vai no payload: a coluna `number` da tabela é a fonte (a leitura junta
+// payload + coluna).
 
 export type ReceiptItem = { name: string; quantity: number; unitPrice: number };
 export type ReceiptPayment = { method: string; amount: number };
 
 export type ReceiptData = {
   restaurantName: string;
+  /** Emitente no momento da emissão (snapshot imutável). */
+  issuer?: Issuer | null;
+  /** Número sequencial do recibo (coluna `receipts.number`). */
+  number?: number | null;
   table: number | null;
   person?: string | null;
   billId?: string;
@@ -21,6 +32,8 @@ export type ReceiptData = {
   tip: number;
   total: number;
   paid: number;
+  /** Saldo restante APÓS este recebimento (parcelas parciais). */
+  remaining?: number | null;
   payments: ReceiptPayment[];
   change?: number;
   notes?: string | null;
@@ -59,11 +72,17 @@ export const receiptColumns = (paperWidth: 58 | 80) => (paperWidth === 58 ? 32 :
 export function buildReceipt(data: ReceiptData, columns = 48): string[] {
   const width = columns;
   const rule = "-".repeat(width);
-  const lines: string[] = [
-    center((data.restaurantName || "RECIBO").toUpperCase(), width),
-    center("COMPROVANTE DE PAGAMENTO", width),
-    leftRight(when(data.closedAt), data.table ? `Mesa ${data.table}` : "", width),
-  ];
+  // Cabeçalho do emitente (razão social, doc, endereço) ou, sem config,
+  // nome da loja + aviso — normalizeIssuer segura snapshot incompleto.
+  const header = issuerHeaderLines(normalizeIssuer(data.issuer), data.restaurantName || "", width);
+  const lines: string[] = header.length
+    ? header.map((line) => center(line, width))
+    : [center("RECIBO", width)];
+  if (data.number != null && data.number > 0) {
+    lines.push(center(`RECIBO nº ${String(data.number).padStart(6, "0")}`, width));
+  }
+  lines.push(center("COMPROVANTE DE PAGAMENTO", width));
+  lines.push(leftRight(when(data.closedAt), data.table ? `Mesa ${data.table}` : "", width));
   if (data.person) lines.push(fit(`Cliente: ${data.person}`, width));
   if (data.billId) lines.push(fit(`Conta: ${data.billId.slice(0, 8)}`, width));
   lines.push(rule);
@@ -94,12 +113,18 @@ export function buildReceipt(data: ReceiptData, columns = 48): string[] {
     if (data.change && data.change > 0) lines.push(leftRight("Troco", money(data.change), width));
   }
 
+  // Parcela parcial: quanto ainda falta daquela conta após este recibo.
+  if ((data.remaining ?? 0) > 0) {
+    lines.push(leftRight("Saldo pendente", money(data.remaining ?? 0), width));
+  }
+
   if (data.notes) {
     lines.push(rule);
     for (const chunk of data.notes.split(/\r?\n/)) lines.push(fit(chunk, width));
   }
 
   lines.push(rule);
+  lines.push(center("Documento sem valor fiscal", width));
   lines.push(center("Obrigado! Volte sempre.", width));
   return lines;
 }

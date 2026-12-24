@@ -161,14 +161,14 @@ a anonimização de pedidos não toca no recibo — esse é justamente o propós
 ### 5. Documentos — `src/lib/receipt.ts`
 
 - **Térmico** (`buildReceipt` evoluído): cabeçalho com emitente (razão social, doc,
-  endereço), `RECIBO Nº 000123` (6 dígitos), corpo atual (itens, totais, pagamentos,
+  endereço), `RECIBO nº 000123` (6 dígitos), corpo atual (itens, totais, pagamentos,
   troco), rodapé com local/data, linha de assinatura e aviso
   **"Documento sem valor fiscal"**. Largura 58/80 mm: deixa de ser estado local →
   reusa `restaurants.print_settings.paperWidth` (migração 10 — já persistido,
   normalizado por `normalizePrintSettings` e editável no app): o rolo da
   impressora térmica é um só, KDS e recibo compartilham a largura.
 - **PDF A4** (`buildReceiptA4`, jsPDF — mesmo motor do `menuPdf.ts`): timbrado do
-  emitente no topo (razão social em bold, doc, endereço, fone), filete, `RECIBO Nº`
+  emitente no topo (razão social em bold, doc, endereço, fone), filete, `RECIBO nº`
   destacado, bloco "Recebi de: {cliente} — Mesa {n}", tabela de itens, resumo
   (subtotal/taxa/desconto/gorjeta/total/pago/saldo), lista de pagamentos com método e
   troco, frase de quitação, data/local + linha de assinatura, rodapé com emitente e
@@ -185,7 +185,7 @@ a anonimização de pedidos não toca no recibo — esse é justamente o propós
   padrão do Financeiro), lista vinda de nova `fetchReceipts(restaurantId)` (select
   direto na tabela — o snapshot já traz tudo, sem join), ações por linha **Térmico ·
   PDF · Compartilhar** e modal de preview. Empty state educativo.
-- **Tela pós-pagamento** (`BillDrawer`): mostra `RECIBO Nº X emitido` + os 3 botões
+- **Tela pós-pagamento** (`BillDrawer`): mostra `RECIBO nº X emitido` + os 3 botões
   (substitui o seletor de largura solto; largura vem da preferência persistida).
 - **`Finance.tsx` — lista "Contas do período":** o botão "Recibo" existente passa a
   abrir o recibo **guardado** (`fetchReceiptByBill`); sem recibo → "Emitir recibo"

@@ -158,26 +158,28 @@ git commit -m "feat(recibo): issuer — tipo, normalização e validação CNPJ/
   - `ReceiptData` ganha campos opcionais: `issuer?: Issuer | null; number?: number | null; remaining?: number | null;` (mesmo tipo vira o payload jsonb guardado);
   - `buildReceipt(data, columns?)` e `printReceipt(data, { paperWidth })` mantêm assinatura.
 
-- [ ] **Step 1: Escrever os testes falhos (acrescentar em `src/lib/receipt.test.ts`)**
+- [x] **Step 1: Escrever os testes falhos (acrescentar em `src/lib/receipt.test.ts`)**
 
 Com o `base` já existente:
 - `{ ...base, issuer: { ...DEFAULT_ISSUER, razaoSocial: "Casa do Pátio LTDA", documento: "11.222.333/0001-81", rua: "Rua das Flores", numero: "10", bairro: "Centro", cidade: "São Paulo", uf: "SP" } }` → texto contém `"CASA DO PÁTIO LTDA"`, `"11.222.333/0001-81"`, `"Rua das Flores"`;
-- `{ ...base, number: 12 }` → contém `"RECIBO Nº 000012"`;
-- `{ ...base, number: 7 }` sem issuer → contém `"RECIBO Nº 000007"` e `"configure os dados do emitente"` (case-insensitive);
+- `{ ...base, number: 12 }` → contém `"RECIBO nº 000012"`;
+- `{ ...base, number: 7 }` sem issuer → contém `"RECIBO nº 000007"` e `"configure os dados do emitente"` (case-insensitive);
 - `{ ...base, remaining: 30 }` → contém `"Saldo pendente"` e `"R$ 30,00"` (ou o formato `money()` do projeto); `{ ...base, remaining: 0 }` → NÃO contém "Saldo pendente";
 - todo recibo (com e sem emitente) contém `"Documento sem valor fiscal"`;
 - largura 58 continua respeitada: `buildReceipt({ ...base, issuer, number: 1 }, 32).every(l => l.length <= 32)` → `true`.
 
 Rodar: `pnpm vitest run src/lib/receipt.test.ts` → FAIL.
 
-- [ ] **Step 2: Implementar em `src/lib/receipt.ts`**
+- [x] **Step 2: Implementar em `src/lib/receipt.ts`**
 
 - Importar `isIssuerConfigured`, `issuerHeaderLines` (e o tipo `Issuer`) de `./issuer`;
-- `buildReceipt`: primeira linha do header vem de `issuerHeaderLines(data.issuer, data.restaurantName, width)`; depois a linha central `"RECIBO Nº " + String(data.number ?? 0).padStart(6, "0")` (quando `number` ausente, omitir a linha do nº — recibo antigo/sem coluna); após o bloco de pagamentos, se `remaining > 0`, linha `leftRight("Saldo pendente", money(remaining))`; antes do "Obrigado!", linha central `"Documento sem valor fiscal"`. Se emitente não configurado, `issuerHeaderLines` já emite o aviso de configuração (Task 2).
+- `buildReceipt`: primeira linha do header vem de `issuerHeaderLines(normalizeIssuer(data.issuer), data.restaurantName, width)` (normalize segura snapshot incompleto); depois a linha central `` `RECIBO nº ${String(data.number).padStart(6, "0")}` `` (quando `number` ausente/0, omitir a linha do nº — recibo antigo/sem coluna); após o bloco de pagamentos, se `remaining > 0`, linha `leftRight("Saldo pendente", money(remaining))`; antes do "Obrigado!", linha central `"Documento sem valor fiscal"`. Se emitente não configurado, `issuerHeaderLines` já emite o aviso de configuração (Task 2). **Detalhe de fonte:** usar `nº` (ordinal U+00BA, presente em WinAnsi — fonte padrão do jsPDF — e no Courier), nunca `№` (U+2116, fora de WinAnsi — viraria quadrado no PDF); alínea do estilo da casa ("Lei nº", `PublicSite.tsx`).
 
-- [ ] **Step 3: Rodar testes → PASS (os 6 existentes continuam verdes); `pnpm typecheck`; `pnpm format`**
+- [x] **Step 3: Rodar testes → PASS (os 6 existentes continuam verdes); `pnpm typecheck`; `pnpm format`**
 
-- [ ] **Step 4: Commit**
+  Obs. da execução: `receipt.test.ts` 12/12 verde e suíte cheia 437/437. `pnpm typecheck` vermelho por **WIP externo em edição** (não desta task): `App.tsx:2539` passa `deliveryOrders` para `<Cashier>` que a refatoração em curso ("P3: delivery saiu do Caixa") está removendo dos props — único erro do tsc; nenhum arquivo deste plano tem erro. Commit feito só com os arquivos do recibo.
+
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/lib/receipt.ts src/lib/receipt.test.ts
@@ -212,7 +214,7 @@ Rodar: `pnpm vitest run src/lib/receiptA4.test.ts` → FAIL.
 
 - [ ] **Step 2: Implementar `src/lib/receiptA4.ts`**
 
-- `buildReceiptA4`: A4 (`new jsPDF({ unit: "mm", format: "a4" })`). Layout de cima a baixo: bloco do emitente (razão social bold 12pt; doc formatado; endereço `rua, numero - complemento, bairro - cep cidade/uf`; telefone) ou nome do restaurante quando não configurado; filete; `"RECIBO Nº 000012"` bold 14pt alinhado à direita; bloco "Recebi de: {person ?? 'Consumidor final'} — Mesa {table}" (ou "Conta {billId.slice(0,8)}"); tabela de itens (Qtd / Descrição / Valor unit / Total — `splitTextToSize` para descrições longas); resumo (subtotal, taxa, desconto, gorjeta, TOTAL bold, pago, saldo pendente quando `remaining > 0`); pagamentos (método via `methodLabel` de `./closing` + valor; troco); frase "Por ser verdade, firmo o presente."; `{cidade do emitente ?? ''}, {data formatada pt-BR}` + linha de assinatura (filete de 60mm centrado com legenda); rodapé 8pt cinza: nome+doc do emitente e "Documento sem valor fiscal." Dinheiro com o `money()` de `../data`. Envolver o corpo inteiro em `try/catch` que devolve o pdf mesmo em caso de falha parcial (nunca lança).
+- `buildReceiptA4`: A4 (`new jsPDF({ unit: "mm", format: "a4" })`). Layout de cima a baixo: bloco do emitente (razão social bold 12pt; doc formatado; endereço `rua, numero - complemento, bairro - cep cidade/uf`; telefone) ou nome do restaurante quando não configurado; filete; `"RECIBO nº 000012"` bold 14pt alinhado à direita; bloco "Recebi de: {person ?? 'Consumidor final'} — Mesa {table}" (ou "Conta {billId.slice(0,8)}"); tabela de itens (Qtd / Descrição / Valor unit / Total — `splitTextToSize` para descrições longas); resumo (subtotal, taxa, desconto, gorjeta, TOTAL bold, pago, saldo pendente quando `remaining > 0`); pagamentos (método via `methodLabel` de `./closing` + valor; troco); frase "Por ser verdade, firmo o presente."; `{cidade do emitente ?? ''}, {data formatada pt-BR}` + linha de assinatura (filete de 60mm centrado com legenda); rodapé 8pt cinza: nome+doc do emitente e "Documento sem valor fiscal." Dinheiro com o `money()` de `../data`. Envolver o corpo inteiro em `try/catch` que devolve o pdf mesmo em caso de falha parcial (nunca lança).
 - `downloadReceiptPdf`: `pdf.output("blob")` → `URL.createObjectURL` → `a.click()` → `revokeObjectURL` (mesmo molde de `downloadMenuPdf` em `menuPdf.ts`).
 - `shareReceiptPdf`: `pdf.output("blob")` → `new File([blob], filename, { type: "application/pdf" })` → se `navigator.share` e `navigator.canShare?.({ files: [file] })` → `await navigator.share({ files: [file], title: filename })` → `true`; senão `downloadReceiptPdf` → `false`. `try/catch` em tudo (share cancelado pelo usuário não é erro — capturar e seguir com `false`… exceto `AbortError`, que devolve `false` sem download).
 
@@ -340,7 +342,7 @@ git commit -m "feat(recibo): ReceiptButtons + ReceiptModal compartilhados"
 - [ ] **Step 1: Escrever o teste falho (`src/Closing.test.tsx`)**
 
 Mockar `./lib/realdata` (`fetchReceipts` → uma linha fake com `number: 12, receipt: ReceiptData`), `./lib/receipt`, `./lib/receiptA4`, `./lib/toast`. Renderizar `<Closing …>` (props mínimas do `Props` existente) e:
-- a aba "Recibos" existe e ao clicar mostra a linha com "RECIBO Nº 000012" (ou o nº formatado) e valor;
+- a aba "Recibos" existe e ao clicar mostra a linha com "RECIBO nº 000012" (ou o nº formatado) e valor;
 - busca filtra por cliente (digitar nome → linha some quando não bate).
 Rodar: `pnpm vitest run src/Closing.test.tsx` → FAIL.
 
@@ -348,7 +350,7 @@ Rodar: `pnpm vitest run src/Closing.test.tsx` → FAIL.
 
 - `type Tab` e `TAB_LABELS` com a nova aba; comportamento padrão de caixa (entra no caixa) inalterado;
 - `ReceiptsTab`: `fetchReceipts(restaurantId)` no mount; filtro de período (hoje/7/30 dias — select no molde do Financeiro) e busca client-side (nº, `receipt.bill.customerName`, mesa); linhas com nº formatado, data/hora (`when`-like local), cliente/mesa, `money(amount)`, emitido por… (não guardar — omitir); clique → `ReceiptModal`; empty state "Nenhum recibo ainda — todo pagamento emite um.";
-- **tela pós-pagamento** (`handlePay` + bloco `receipt` em ~`:682-722`): guardar `result.receipt`/`result.receiptFailed` em estado; quando houver `receipt.number` → linha "RECIBO Nº {pad6} emitido"; quando `receiptFailed` → botão **"Emitir recibo"** (`issueReceiptForBill(billId)` → sucesso atualiza o estado com o número; falha → toast);
+- **tela pós-pagamento** (`handlePay` + bloco `receipt` em ~`:682-722`): guardar `result.receipt`/`result.receiptFailed` em estado; quando houver `receipt.number` → linha "RECIBO nº {pad6} emitido"; quando `receiptFailed` → botão **"Emitir recibo"** (`issueReceiptForBill(billId)` → sucesso atualiza o estado com o número; falha → toast);
 - `loadReceipt(billId)`: primeiro tentar `fetchReceiptByBill(billId)` — se existir, usar `receiptRow.receipt` **completado com o número da linha** (é o snapshot guardado, já com emitente); senão cair no fluxo atual (`fetchBillDetail/Items/Payments` + montar `ReceiptData`) — manter compatibilidade com contas antigas;
 - substituir o `<select>` de largura solto: ler `fetchPrintSettings(restaurantId).paperWidth` uma vez (estado local) e passar para `ReceiptButtons`/`printReceipt`; o seletor some (largura é do app, não do recibo).
 
@@ -443,7 +445,7 @@ Confirmar com o dono: aplicar `supabase/41_recibos_emitente.sql` no Supabase Das
 - [ ] **Step 3: Verificação manual no dev server (porta 8443)**
 
 Checklist (reportar ao dono):
-1. Fechar uma conta (dinheiro com troco) → tela pós-pagamento mostra "RECIBO Nº 000001 emitido";
+1. Fechar uma conta (dinheiro com troco) → tela pós-pagamento mostra "RECIBO nº 000001 emitido";
 2. Térmico sai com emitente (após configurar no card), nº e "Documento sem valor fiscal";
 3. PDF A4 baixa com timbrado; Compartilhar no celular abre o sheet (desktop → download + toast);
 4. Parcela parcial → recibo do valor recebido com "Saldo pendente";
