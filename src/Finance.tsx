@@ -30,19 +30,22 @@ import {
 } from "./lib/analytics";
 import { methodLabel } from "./lib/closing";
 import {
-  fetchBillDetail,
-  fetchBillItems,
-  fetchBillPayments,
   fetchBills,
   fetchCashSessions,
   fetchOrdersInRange,
   fetchPaymentTotals,
+  fetchPrintSettings,
+  fetchReceiptByBill,
+  fetchReceipts,
   fetchTeam,
+  issueReceiptForBill,
   type Bill,
   type CashSessionHistory,
+  type ReceiptRow,
   type TeamMember,
 } from "./lib/realdata";
-import { printReceipt } from "./lib/receipt";
+import type { ReceiptData } from "./lib/receipt";
+import { ReceiptModal } from "./ReceiptActions";
 import { toast } from "./lib/toast";
 
 type Period = 1 | 7 | 30;
@@ -202,7 +205,8 @@ function ChannelBreakdown({ channels }: { channels: ChannelSlice[] }) {
             <span className="text-[#7e897f]">
               {money(slice.revenue)}
               <span className="text-[#a8b2a9]">
-                · {slice.orders} pedidos · ticket {money(slice.avgTicket)}
+                · {slice.orders} {slice.orders === 1 ? "pedido" : "pedidos"} · ticket{" "}
+                {money(slice.avgTicket)}
                 {slice.deliveryFee > 0 ? ` · taxa {money(slice.deliveryFee)}` : ""}
               </span>
             </span>
@@ -362,7 +366,11 @@ export default function Finance({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [paperWidth, setPaperWidth] = useState<58 | 80>(80);
-  const [printing, setPrinting] = useState<string | null>(null);
+  // Recibo funcional (spec 2026-12-24): a lista mostra "Recibo" (quando há o
+  // guardado) ou "Emitir recibo" (quando não há); o modal cuida dos 3 formatos.
+  const [receipts, setReceipts] = useState<ReceiptRow[]>([]);
+  const [receiptModal, setReceiptModal] = useState<ReceiptData | null>(null);
+  const [emitting, setEmitting] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -399,6 +407,27 @@ export default function Finance({
     };
   }, [restaurantId, selfId, days, version]);
 
+  // Recibos guardados + largura do papel (preferência persistida). Independentes
+  // do período: fetchReceipts traz os mais recentes; o map casa conta → recibo.
+  useEffect(() => {
+    let alive = true;
+    void fetchReceipts(restaurantId).then((rows) => {
+      if (alive) setReceipts(rows);
+    });
+    void fetchPrintSettings(restaurantId).then((settings) => {
+      if (alive && settings) setPaperWidth(settings.paperWidth);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [restaurantId, version]);
+
+  const receiptMap = useMemo(() => {
+    const map = new Map<string, ReceiptRow>();
+    for (const row of receipts) if (row.billId) map.set(row.billId, row);
+    return map;
+  }, [receipts]);
+
   const summary = useMemo(() => summarizeSales(bills, orders, days), [bills, orders, days]);
   const mix = useMemo(() => paymentMix(payments), [payments]);
   const previousRevenue = useMemo(
@@ -422,45 +451,25 @@ export default function Finance({
     0,
   );
 
-  // Reimpressão do recibo (o histórico da operação saiu; o dono/gerente
-  // continua com o comprovante na mão).
-  const reprint = async (bill: Bill) => {
-    setPrinting(bill.id);
-    const [detail, items, payments] = await Promise.all([
-      fetchBillDetail(bill.id),
-      fetchBillItems(bill.id),
-      fetchBillPayments(bill.id),
-    ]);
-    setPrinting(null);
-    if (!detail) {
-      toast("Não foi possível carregar a conta para reimprimir.", "error");
+  // Emissão sob demanda (spec 2026-12-24): conta antiga ainda sem recibo
+  // guardado — emite, recarrega o snapshot e abre o modal (os 3 formatos moram
+  // em ReceiptActions; aqui só disparamos).
+  const emitReceipt = async (bill: Bill) => {
+    setEmitting(bill.id);
+    const issued = await issueReceiptForBill(bill.id);
+    setEmitting(null);
+    if (!issued) {
+      toast("Não foi possível emitir o recibo.", "error");
       return;
     }
-    const approved = payments.filter((payment) => payment.status === "approved");
-    const lastPaidAt = [...approved].reverse().find((payment) => payment.paidAt)?.paidAt;
-    const failure = printReceipt(
-      {
-        restaurantName,
-        table: detail.table ?? bill.table,
-        person: detail.customerName,
-        billId: detail.id,
-        closedAt: lastPaidAt ?? detail.createdAt,
-        items,
-        subtotal: detail.subtotal,
-        serviceFee: detail.serviceFee,
-        discount: detail.discount,
-        tip: detail.tip,
-        total: detail.total,
-        paid: detail.paidAmount,
-        payments: approved.map((payment) => ({
-          method: payment.method,
-          amount: payment.amount,
-        })),
-        change: approved.reduce((sum, payment) => sum + (payment.changeAmount ?? 0), 0),
-      },
-      { paperWidth },
-    );
-    if (failure) toast(failure, "error");
+    const row = await fetchReceiptByBill(bill.id);
+    if (row) {
+      setReceipts((current) => [
+        row,
+        ...current.filter((existing) => existing.billId !== row.billId),
+      ]);
+      setReceiptModal(row.receipt);
+    }
   };
 
   const deltaDetail =
@@ -587,72 +596,70 @@ export default function Finance({
 
           <Card
             title="Contas do período"
-            hint="Contas do período selecionado, com reimpressão do comprovante"
-            action={
-              <label className="flex items-center gap-2 text-[11px] text-[#7b887e]">
-                Impressora
-                <select
-                  aria-label="Largura da impressora do recibo"
-                  value={paperWidth}
-                  onChange={(event) => setPaperWidth(Number(event.target.value) as 58 | 80)}
-                  className="input-field h-9 w-[100px] text-[12px]"
-                >
-                  <option value={80}>80mm</option>
-                  <option value={58}>58mm</option>
-                </select>
-              </label>
-            }
+            hint="Contas do período selecionado, com recibo numerado e 2ª via"
           >
             {bills.length === 0 ? (
               <EmptyLine>Nenhuma conta no período selecionado.</EmptyLine>
             ) : (
               <ul className="divide-y divide-[#eef2eb]">
-                {bills.map((bill) => (
-                  <li key={bill.id} className="flex flex-wrap items-center gap-3 py-3">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#f3f7f0] text-[#5f7a63]">
-                      <Receipt size={15} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[12px] font-bold text-[#315e40]">
-                        {bill.table ? `Mesa ${bill.table}` : "Balcão"}
-                        {bill.customerName ? ` · ${bill.customerName}` : ""}
-                      </p>
-                      <p className="text-[11px] text-[#8c968e]">
-                        {formatMomentMs(bill.createdAt)} ·{" "}
-                        {bill.methods.length
-                          ? bill.methods.map(methodLabel).join(", ")
-                          : "sem pagamento"}
-                      </p>
-                    </div>
-                    <span
-                      className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                        bill.status === "quitada"
-                          ? "bg-[#eaf4e5] text-[#50804b]"
+                {bills.map((bill) => {
+                  const hasReceipt = receiptMap.has(bill.id);
+                  const cancelled = bill.status === "cancelled";
+                  const isEmitting = emitting === bill.id;
+                  return (
+                    <li key={bill.id} className="flex flex-wrap items-center gap-3 py-3">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#f3f7f0] text-[#5f7a63]">
+                        <Receipt size={15} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[12px] font-bold text-[#315e40]">
+                          {bill.table ? `Mesa ${bill.table}` : "Balcão"}
+                          {bill.customerName ? ` · ${bill.customerName}` : ""}
+                        </p>
+                        <p className="text-[11px] text-[#8c968e]">
+                          {formatMomentMs(bill.createdAt)} ·{" "}
+                          {bill.methods.length
+                            ? bill.methods.map(methodLabel).join(", ")
+                            : "sem pagamento"}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                          bill.status === "quitada"
+                            ? "bg-[#eaf4e5] text-[#50804b]"
+                            : bill.status === "cancelled"
+                              ? "bg-[#fdeee8] text-[#b26447]"
+                              : "bg-[#fff4dd] text-[#8a6420]"
+                        }`}
+                      >
+                        {bill.status === "quitada"
+                          ? "Quitada"
                           : bill.status === "cancelled"
-                            ? "bg-[#fdeee8] text-[#b26447]"
-                            : "bg-[#fff4dd] text-[#8a6420]"
-                      }`}
-                    >
-                      {bill.status === "quitada"
-                        ? "Quitada"
-                        : bill.status === "cancelled"
-                          ? "Cancelada"
-                          : "Aberta"}
-                    </span>
-                    <span className="w-[92px] text-right text-[12px] font-bold text-[#26382d]">
-                      {money(bill.total)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void reprint(bill)}
-                      disabled={printing === bill.id || bill.status === "cancelled"}
-                      className="btn-secondary h-9 gap-1.5 px-3 text-[11px] disabled:opacity-40"
-                    >
-                      <Printer size={13} />
-                      {printing === bill.id ? "Abrindo..." : "Recibo"}
-                    </button>
-                  </li>
-                ))}
+                            ? "Cancelada"
+                            : "Aberta"}
+                      </span>
+                      <span className="w-[92px] text-right text-[12px] font-bold text-[#26382d]">
+                        {money(bill.total)}
+                      </span>
+                      {/* Contas canceladas seguem sem recibo (histórico intacto). */}
+                      {!cancelled && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const row = receiptMap.get(bill.id);
+                            if (row) setReceiptModal(row.receipt);
+                            else void emitReceipt(bill);
+                          }}
+                          disabled={isEmitting}
+                          className="btn-secondary h-9 gap-1.5 px-3 text-[11px] disabled:opacity-40"
+                        >
+                          <Printer size={13} />
+                          {isEmitting ? "Emitindo..." : hasReceipt ? "Recibo" : "Emitir recibo"}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Card>
@@ -765,6 +772,14 @@ export default function Finance({
             </span>
           </div>
         </>
+      )}
+
+      {receiptModal && (
+        <ReceiptModal
+          receipt={receiptModal}
+          paperWidth={paperWidth}
+          onClose={() => setReceiptModal(null)}
+        />
       )}
     </div>
   );

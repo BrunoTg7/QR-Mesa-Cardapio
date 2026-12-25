@@ -382,20 +382,22 @@ git commit -m "feat(recibo): aba Recibos no Fechamento + número na tela pós-pa
 **Interfaces:**
 - Consumes: Tasks 5/6 (`fetchReceiptByBill`, `issueReceiptForBill`, `ReceiptModal`).
 
-- [ ] **Step 1: Escrever o teste falho (`src/Finance.test.tsx`)**
+- [x] **Step 1: Escrever o teste falho (`src/Finance.test.tsx`)**
 
 Mockar `./lib/realdata` acrescentando `fetchReceiptByBill` (vi.fn(async () => null)) e `issueReceiptForBill`. Na lista "Contas do período": conta sem recibo mostra botão **"Emitir recibo"**; clicar → `issueReceiptForBill` chamado com o id da conta; com recibo disponível (mock retornando linha) → abre modal (testar pelo menos que `printReceipt` NÃO é mais chamado diretamente — o modal assume).
 Rodar: `pnpm vitest run src/Finance.test.tsx` → FAIL.
 
-- [ ] **Step 2: Implementar em `Finance.tsx`**
+- [x] **Step 2: Implementar em `Finance.tsx`**
 
 - `reprint(bill)` vira `openReceipt(bill)`: `fetchReceiptByBill(bill.id)` → payload → estado `receiptModal: ReceiptData` → `ReceiptModal`; sem recibo → botão "Emitir recibo" → `issueReceiptForBill(bill.id)` → buscar de novo → abrir modal; falha → toast;
 - remover o fluxo local de `printReceipt`/`fetchBill*` da lista (o modal/impressão mora em `ReceiptActions`); manter o select de largura **fora** — `fetchPrintSettings(restaurantId).paperWidth` passa para o modal/botões;
 - contas canceladas seguem sem recibo (comportamento atual preservado).
 
-- [ ] **Step 3: Rodar testes → PASS; suíte cheia verde; `pnpm typecheck`; `pnpm format`**
+- [x] **Step 3: Rodar testes → PASS; suíte cheia verde; `pnpm typecheck`; `pnpm format`**
 
-- [ ] **Step 4: Commit**
+  Obs.: `Finance.test.tsx` **criado do zero** (o plano assumia que existia — não existia): 2/2; suíte cheia **469/469**; typecheck limpo. Desvio do rascunho: a lista usa `fetchReceipts` (um map conta→recibo) para rotular o botão ("Recibo" vs "Emitir recibo") em vez de `fetchReceiptByBill` por clique; `fetchReceiptByBill` é usado após emitir. Contas canceladas não renderizam botão (seguem sem recibo).
+
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/Finance.tsx src/Finance.test.tsx
