@@ -418,19 +418,21 @@ git commit -m "feat(recibo): Financeiro reimprime pelo recibo guardado com emiss
 - Consumes: Tasks 2/5 (`Issuer`, `normalizeIssuer`, `isValidDocumento`, `formatDocumento`, `issuerHeaderLines`, `updateIssuer`).
 - Produces: `Manager` props += `issuer?: Issuer | null; onIssuer?: (next: Issuer) => Promise<string | null>`; `Restaurant.issuer: Issuer` (sempre normalizado).
 
-- [ ] **Step 1: Escrever o teste falho (`src/Operations.test.tsx`)**
+- [x] **Step 1: Escrever o teste falho (`src/Operations.test.tsx`)**
 
 Renderizar `<Manager … issuer={{...DEFAULT_ISSUER, razaoSocial: "X LTDA"}} onIssuer={vi.fn(async () => null)} …>`; abrir a aba Pagamentos; o card "Dados do emitente (recibo)" aparece com a razão social no campo; alterar e salvar → `onIssuer` chamado com o objeto alterado. Rodar: `pnpm vitest run src/Operations.test.tsx` → FAIL.
 
-- [ ] **Step 2: Implementar**
+- [x] **Step 2: Implementar**
 
-- `src/lib/auth.ts`: `Restaurant` += `issuer: Issuer`; `normalizeRestaurant` += `issuer: normalizeIssuer(row.issuer)`; cadeia de select: novo degrau `MEMBER_BRAND_ISSUER = ${MEMBER_BRAND_SOCIAL}, issuer` no topo de `fetchMembership` (banco sem a 39 perde só o emitente — default vazio, fail-open idêntico ao padrão `print_settings`/`cep`);
+- `src/lib/auth.ts`: `Restaurant` += `issuer: Issuer`; `normalizeRestaurant` += `issuer: normalizeIssuer(row.issuer)`; cadeia de select: novo degrau `MEMBER_BRAND_ISSUER = ${MEMBER_BRAND_SOCIAL}, issuer` no topo de `fetchMembership` (banco sem a 41 perde só o emitente — default vazio, fail-open idêntico ao padrão `print_settings`/`cep`);
 - `src/Operations.tsx`: props novas; draft `issuerDraft` (molde de `payDraft`: estado local + `useEffect` de sync + botão salvar com notice "Dados do emitente salvos."); card **"Dados do emitente (recibo)"** na aba `"payments"` (depois das seções de taxa/gorjeta): razão social, tipo doc (select CNPJ/CPF), documento (input + máscara ao blur via `formatDocumento` + aviso vermelho quando `!isValidDocumento` e não vazio), IE, rua/número/complemento/bairro, CEP (máscara `formatCep`), cidade, UF (select 2 letras), telefone; **preview ao vivo** do cabeçalho (`issuerHeaderLines(issuerDraft, restaurantName, 48).join("\n")` num `<pre>`);
 - `src/App.tsx`: `onIssuer` handler no molde de `onPaymentConfig` — `updateIssuer(restaurant.id, next)` → erro → toast; ok → recarregar membership (o valor volta do banco); passar `issuer={restaurant.issuer}` + `onIssuer` ao `<Manager>`.
 
-- [ ] **Step 3: Rodar testes → PASS; suíte cheia verde; `pnpm typecheck`; `pnpm format`**
+- [x] **Step 3: Rodar testes → PASS; suíte cheia verde; `pnpm typecheck`; `pnpm format`**
 
-- [ ] **Step 4: Commit**
+  Obs.: `Operations.test.tsx` 10/10 (9 existentes + 1 do emitente); suíte cheia **470/470**; typecheck limpo. `MenuStudio.test.tsx` é **flake intermitente pré-existente** (teste pesado do WIP de tema, ~12s isolado, estoura o timeout default de 5s sob carga paralela; passa na maioria dos runs) — não relacionado ao recibo.
+
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/Operations.tsx src/Operations.test.tsx src/App.tsx src/lib/auth.ts

@@ -2,6 +2,7 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  Ban,
   Check,
   ChefHat,
   ChevronDown,
@@ -30,8 +31,6 @@ import {
   Tv,
   Users,
   UtensilsCrossed,
-  Volume2,
-  VolumeX,
   Wallet,
   X,
 } from "lucide-react";
@@ -62,7 +61,15 @@ import {
 import ImageField from "./ImageField";
 import RatingsPanel from "./RatingsPanel";
 import { buildMenuLines, downloadMenuPdf, generateMenuPdf } from "./lib/menuPdf";
-import { renderMenuCover } from "./lib/menuPdfCover";
+import { renderFramePage, renderMenuCover, renderMenuQr } from "./lib/menuPdfCover";
+import {
+  DEFAULT_ISSUER,
+  formatCep,
+  formatDocumento,
+  issuerHeaderLines,
+  isValidDocumento,
+  type Issuer,
+} from "./lib/issuer";
 import {
   demotePlatformAdmin,
   invitePlatformAdmin,
@@ -71,7 +78,9 @@ import {
   type PlatformAdmin,
 } from "./lib/platform";
 import { printTicket } from "./lib/print";
-import { armAlert, beepTwoTone, createAlertContext } from "./lib/sound";
+import { menuUrl } from "./lib/routes";
+import { useAreaSound } from "./lib/useAreaSound";
+import SoundControls from "./SoundControls";
 import {
   connectSerial,
   connectUsb,
@@ -257,7 +266,6 @@ export function Kitchen({
   // e libera o "Iniciar preparo". Sem prop o card simplesmente não trava.
   onConfirm?: (id: string) => void;
 }) {
-  const [showDelivery, setShowDelivery] = useState(true);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -323,24 +331,10 @@ export function Kitchen({
   // O mesmo diff dispara o beep de pedido novo quando o som foi armado.
   const seenReceived = useRef<Set<string> | null>(null);
 
-  // Alerta sonoro: mesma trava de autoplay da TV de pedidos - o AudioContext
-  // só destrava no clique do botão "Ativar som". O ref acompanha o estado
-  // para o efeito de diff não precisar re-inscrever a cada clique.
-  const [soundArmed, setSoundArmed] = useState(false);
-  const soundArmedRef = useRef(false);
-  const audioRef = useRef<AudioContext | null>(null);
-  const armSound = async () => {
-    if (soundArmed) {
-      soundArmedRef.current = false;
-      setSoundArmed(false);
-      return;
-    }
-    if (!audioRef.current) audioRef.current = createAlertContext();
-    // Sem contexto de áudio ou destravado não há beep - deixa desarmado.
-    if (!(await armAlert(audioRef.current))) return;
-    soundArmedRef.current = true;
-    setSoundArmed(true);
-  };
+  // Alerta sonoro (P4): som LIGADO por padrão, preferência/volume persistidos
+  // por aparelho e destravamento do áudio no primeiro toque na tela — a tela
+  // é dona do hook; os SoundControls abaixo são só a UI da mesma instância.
+  const sound = useAreaSound("kitchen");
 
   useEffect(() => {
     const received = orders.filter((order) => order.status === "received");
@@ -352,7 +346,7 @@ export function Kitchen({
     const fresh = received.filter((order) => !known.has(order.id));
     for (const order of received) known.add(order.id);
     if (!fresh.length) return;
-    if (soundArmedRef.current && audioRef.current) beepTwoTone(audioRef.current);
+    sound.beep();
     if (!settings.autoPrint || getPrinterState().status !== "connected") return;
     for (const order of fresh) {
       void printEscpos(
@@ -361,10 +355,15 @@ export function Kitchen({
         if (error) showToast(error, true);
       });
     }
-  }, [orders, settings, restaurantName]);
+  }, [orders, settings, restaurantName, sound.beep]);
 
-  // Filtra pedidos de delivery baseado no toggle
-  const filteredOrders = showDelivery ? orders : orders.filter((order) => !order.deliveryType);
+  // P2 (migração 40): a cozinha só vê pedido que tenha item de rota cozinha —
+  // bebida/balcão mora na aba "Balcão" do Caixa, e delivery tem fluxo próprio
+  // (delivery_orders, seção Delivery do painel). Item sem rota (banco antigo)
+  // conta como cozinha: a cozinha nunca deixa de ver nada.
+  const filteredOrders = orders.filter((order) =>
+    order.items.some((item) => item.route !== "balcao"),
+  );
 
   const count = (status: Status) =>
     filteredOrders.filter((order) => order.status === status).length;
@@ -379,28 +378,12 @@ export function Kitchen({
             <span className="inline-flex items-center gap-2 rounded-full border border-[#dcebd7] bg-[#eff8eb] px-4 py-2 text-[11px] font-semibold text-[#45844b]">
               <span className="h-2 w-2 rounded-full bg-[#65bd6a]" /> Atualizações em tempo real
             </span>
-            <button
-              type="button"
-              onClick={() => void armSound()}
-              aria-pressed={soundArmed}
-              className={`btn-secondary flex items-center gap-2 ${soundArmed ? "bg-[#e8f5e9]" : ""}`}
-              title={
-                soundArmed
-                  ? "Silenciar o alerta de novos pedidos"
-                  : "Tocar um aviso quando entrar pedido novo"
-              }
-            >
-              {soundArmed ? <Volume2 size={15} /> : <VolumeX size={15} />}
-              {soundArmed ? "Som ligado" : "Ativar som"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowDelivery(!showDelivery)}
-              className={`btn-secondary flex items-center gap-2 ${showDelivery ? "bg-[#e8f5e9]" : ""}`}
-              title={showDelivery ? "Ocultar pedidos de delivery" : "Mostrar pedidos de delivery"}
-            >
-              <Truck size={15} /> {showDelivery ? "Ocultar delivery" : "Mostrar delivery"}
-            </button>
+            <SoundControls
+              on={sound.prefs.on}
+              volume={sound.prefs.volume}
+              onToggle={() => void sound.toggle()}
+              onVolume={sound.setVolume}
+            />
             <button type="button" onClick={() => setPrinterOpen(true)} className="btn-secondary">
               <Printer size={15} /> Impressora
             </button>
@@ -466,19 +449,7 @@ export function Kitchen({
                       <div className="flex items-start justify-between">
                         <div>
                           <p className="text-[15px] font-extrabold text-[#25382c] flex items-center gap-2">
-                            {order.deliveryType ? (
-                              <>
-                                <Truck size={14} className="text-[#1e4433]" />
-                                <span className="font-bold text-[#1e4433]">
-                                  {order.deliveryType === "takeout" ? "Retirada" : "Delivery"}
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                Mesa {String(order.table).padStart(2, "0")}{" "}
-                                <span className="font-normal text-[#9ba59b]">—</span>
-                              </>
-                            )}
+                            Mesa {String(order.table).padStart(2, "0")}{" "}
                             <span className="font-normal text-[#9ba59b]">—</span> {order.name}
                           </p>
                           <p className="mt-1 text-[10px] text-[#9ba59c]">Pedido #{order.id}</p>
@@ -516,24 +487,28 @@ export function Kitchen({
                         </div>
                       )}
                       <div className="my-4 border-t border-dashed border-[#e4e9e0]" />
+                      {/* P2: o card mostra só os itens que a cozinha prepara —
+                          bebida/balcão é da aba "Balcão" do Caixa. */}
                       <div className="space-y-3">
-                        {order.items.map((item) => (
-                          <div key={item.id}>
-                            <p className="text-[12px] font-bold text-[#35443a]">
-                              {item.quantity}x {item.name}
-                            </p>
-                            {(item.extras.length > 0 || item.doneness) && (
-                              <p className="mt-1 pl-4 text-[11px] text-[#7d8c7e]">
-                                {[item.doneness, ...item.extras].filter(Boolean).join(" · ")}
+                        {order.items
+                          .filter((item) => item.route !== "balcao")
+                          .map((item) => (
+                            <div key={item.id}>
+                              <p className="text-[12px] font-bold text-[#35443a]">
+                                {item.quantity}x {item.name}
                               </p>
-                            )}
-                            {item.note && (
-                              <p className="mt-1 rounded-md bg-[#fff5e4] px-2.5 py-1.5 text-[11px] font-semibold text-[#9f6c29]">
-                                Obs: {item.note}
-                              </p>
-                            )}
-                          </div>
-                        ))}
+                              {(item.extras.length > 0 || item.doneness) && (
+                                <p className="mt-1 pl-4 text-[11px] text-[#7d8c7e]">
+                                  {[item.doneness, ...item.extras].filter(Boolean).join(" · ")}
+                                </p>
+                              )}
+                              {item.note && (
+                                <p className="mt-1 rounded-md bg-[#fff5e4] px-2.5 py-1.5 text-[11px] font-semibold text-[#9f6c29]">
+                                  Obs: {item.note}
+                                </p>
+                              )}
+                            </div>
+                          ))}
                       </div>
                       <div className="mt-5 space-y-2">
                         {status !== "ready" && (
@@ -562,6 +537,26 @@ export function Kitchen({
                           >
                             <Smartphone size={15} /> Avisar no WhatsApp <ExternalLink size={12} />
                           </a>
+                        )}
+                        {/* P1: cancelar o pedido (sai do preparo e some das
+                            vendas; pagos/entregues nem mostram o botão). */}
+                        {status !== "paid" && status !== "delivered" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const onde = `Mesa ${String(order.table).padStart(2, "0")}`;
+                              if (
+                                window.confirm(
+                                  `Cancelar o pedido de ${order.name} (${onde})? Ele sai do preparo e some das vendas.`,
+                                )
+                              ) {
+                                onUpdate(order.id, "cancelled");
+                              }
+                            }}
+                            className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#f0d6c9] bg-[#fff7f4] px-3 py-2 text-[11px] font-bold text-[#b0543c] transition-colors hover:bg-[#ffefe9]"
+                          >
+                            <Ban size={13} /> Cancelar pedido
+                          </button>
                         )}
                         <button
                           type="button"
@@ -1352,6 +1347,7 @@ export function Manager({
   planBlocked = false,
   restaurantName = "",
   logoUrl = "",
+  slug = "",
   accent = "#1e4433",
   qrStyle,
   onQrStyle,
@@ -1360,6 +1356,8 @@ export function Manager({
   canManagePayments = false,
   paymentConfig = null,
   onPaymentConfig,
+  issuer = null,
+  onIssuer,
   go,
 }: {
   products: Product[];
@@ -1388,6 +1386,9 @@ export function Manager({
   planBlocked?: boolean;
   restaurantName?: string;
   logoUrl?: string;
+  // Slug público do restaurante — monta o link do cardápio (menuUrl) para o
+  // QR da capa do PDF. Sem slug, o PDF sai sem QR.
+  slug?: string;
   qrStyle?: QrStyle | null;
   onQrStyle?: (style: QrStyle) => void;
   // S8: régua anti-fraude do QR (jsonb da migração 11). `null` = banco antigo
@@ -1399,6 +1400,9 @@ export function Manager({
   canManagePayments?: boolean;
   paymentConfig?: PaymentConfig | null;
   onPaymentConfig?: (config: PaymentConfig) => Promise<string | null>;
+  // Emitente do recibo (migração 41). `null` = banco antigo (default vazio).
+  issuer?: Issuer | null;
+  onIssuer?: (next: Issuer) => Promise<string | null>;
   // Atalho para a página dedicada de fechamento/caixa. Sem o callback o botão
   // simplesmente não aparece (ex.: telas isoladas em teste).
   go?: (destination: string) => void;
@@ -1504,15 +1508,23 @@ export function Manager({
     }
   };
 
-  // Spec 2026-12-23: o PDF herda a moldura temática salva no QR (qr_style) —
-  // capa pintada no canvas com a mesma linguagem do designer; sem canvas/estilo,
-  // generateMenuPdf cai na capa vetorial. Exportar nunca pode falhar.
+  // Spec 2026-12-23 + follow-up 2026-12-24: o PDF herda a moldura temática
+  // salva no QR (qr_style) — capa e páginas internas pintadas com a MESMA
+  // linguagem do designer, QR do cardápio na capa; sem canvas/estilo tudo cai
+  // nos fallbacks vetoriais. Exportar nunca pode falhar.
   const handleExportMenuPdf = async () => {
     const style = normalizeQrStyle(qrStyle ?? defaultQrStyle);
     const lines = buildMenuLines(products, categories, menuExtras);
-    const cover = await renderMenuCover({ style, restaurantName, logoUrl });
+    const menuLink = slug ? menuUrl(slug) : "";
+    const [cover, framePage, menuQr] = await Promise.all([
+      renderMenuCover({ style, restaurantName, logoUrl }),
+      style.frame !== "nenhuma" ? renderFramePage({ style }) : null,
+      menuLink ? renderMenuQr(menuLink) : null,
+    ]);
     const pdf = generateMenuPdf(lines, restaurantName, accent, {
       coverImage: cover ?? undefined,
+      framePage: framePage ?? undefined,
+      menuQr: menuQr ?? undefined,
       frame: style.frame,
       fg: style.fg,
       logoDataUrl: cover ? undefined : logoUrl || undefined,
@@ -1567,6 +1579,26 @@ export function Manager({
     }
     setPaymentsNotice("Pagamentos salvos.");
     window.setTimeout(() => setPaymentsNotice(""), 4000);
+  };
+  // Emitente do recibo (spec 2026-12-24) — mesmo molde do payDraft (rascunho
+  // local + save explícito; o valor volta do banco no reload).
+  const [issuerDraft, setIssuerDraft] = useState<Issuer>(() => issuer ?? DEFAULT_ISSUER);
+  const [savingIssuer, setSavingIssuer] = useState(false);
+  const [issuerNotice, setIssuerNotice] = useState("");
+  useEffect(() => {
+    setIssuerDraft(issuer ?? DEFAULT_ISSUER);
+  }, [issuer]);
+  const saveIssuer = async () => {
+    if (!onIssuer) return;
+    setSavingIssuer(true);
+    const error = await onIssuer(issuerDraft);
+    setSavingIssuer(false);
+    if (error) {
+      toast(friendlyError(error, "Não foi possível salvar."), "error");
+      return;
+    }
+    setIssuerNotice("Dados do emitente salvos.");
+    window.setTimeout(() => setIssuerNotice(""), 4000);
   };
   // Cupons e status de credencial (D19): as duas leituras só rodam quando a
   // aba abre — nada de rede nas outras abas.
@@ -1726,6 +1758,9 @@ export function Manager({
     windows: [] as ProductWindow[],
     // Migração 34: preço "de"/riscado (display only). Vazio = sem desconto.
     compareAt: "",
+    // P2 (migração 40): para onde o produto vai — cozinha (preparo) ou
+    // balcão (bebidas etc. que o caixa atende). Ausente = cozinha.
+    route: "cozinha" as "cozinha" | "balcao",
   });
   const [newCategory, setNewCategory] = useState("");
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
@@ -1879,6 +1914,7 @@ export function Manager({
             stock: "",
             windows: [],
             compareAt: "",
+            route: "cozinha",
           }
         : {
             name: product.name,
@@ -1892,6 +1928,7 @@ export function Manager({
             stock: product.stockQty === null ? "" : String(product.stockQty),
             windows: (product.windows ?? []).map((w) => ({ ...w, days: [...w.days] })),
             compareAt: product.compareAtPrice != null ? String(product.compareAtPrice) : "",
+            route: product.route === "balcao" ? "balcao" : "cozinha",
           },
     );
   };
@@ -1930,6 +1967,7 @@ export function Manager({
       stockQty: form.stockControl ? Math.max(0, Math.floor(Number(form.stock) || 0)) : null,
       windows: normalizeWindows(form.windows),
       compareAtPrice,
+      route: form.route,
     };
     // D15: o payload de sugestões sai só daqui (os outros call sites de
     // `onProducts` continuam sem). O id do produto novo nasce no cliente, então
@@ -3097,6 +3135,252 @@ export function Manager({
                 )}
               </div>
 
+              {/* Dados do emitente (recibo) — spec 2026-12-24. */}
+              <div className="mt-8 border-t border-[#edf0ea] pt-6">
+                <div className="max-w-[560px]">
+                  <h3 className="text-[13px] font-extrabold text-[#1e3d2c]">
+                    Dados do emitente (recibo)
+                  </h3>
+                  <p className="mt-1 text-[11px] leading-5 text-[#a0aaa0]">
+                    Razão social, documento e endereço no cabeçalho do recibo (térmico e PDF A4). O
+                    recibo comprova o pagamento — não substitui a nota fiscal.
+                  </p>
+                </div>
+
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    Razão social
+                    <input
+                      value={issuerDraft.razaoSocial}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, razaoSocial: event.target.value })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Razão social"
+                      placeholder="Nome da empresa"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    Tipo de documento
+                    <select
+                      value={issuerDraft.docType}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({
+                          ...issuerDraft,
+                          docType: event.target.value === "cpf" ? "cpf" : "cnpj",
+                        })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Tipo de documento"
+                    >
+                      <option value="cnpj">CNPJ</option>
+                      <option value="cpf">CPF</option>
+                    </select>
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    {issuerDraft.docType === "cnpj" ? "CNPJ" : "CPF"}
+                    <input
+                      value={issuerDraft.documento}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, documento: event.target.value })
+                      }
+                      onBlur={(event) =>
+                        setIssuerDraft({
+                          ...issuerDraft,
+                          documento: formatDocumento(issuerDraft.docType, event.target.value),
+                        })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Documento"
+                      placeholder={
+                        issuerDraft.docType === "cnpj" ? "00.000.000/0000-00" : "000.000.000-00"
+                      }
+                    />
+                    {issuerDraft.documento.trim() !== "" &&
+                      !isValidDocumento(issuerDraft.docType, issuerDraft.documento) && (
+                        <span className="mt-1 block text-[11px] font-semibold text-[#b26447]">
+                          Documento inválido — confira os dígitos.
+                        </span>
+                      )}
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    Inscrição Estadual (opcional)
+                    <input
+                      value={issuerDraft.ie}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, ie: event.target.value })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Inscrição estadual"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    Rua
+                    <input
+                      value={issuerDraft.rua}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, rua: event.target.value })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Rua"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    Número
+                    <input
+                      value={issuerDraft.numero}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, numero: event.target.value })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Número"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    Complemento
+                    <input
+                      value={issuerDraft.complemento}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, complemento: event.target.value })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Complemento"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    Bairro
+                    <input
+                      value={issuerDraft.bairro}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, bairro: event.target.value })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Bairro"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    CEP
+                    <input
+                      value={issuerDraft.cep}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, cep: event.target.value })
+                      }
+                      onBlur={(event) =>
+                        setIssuerDraft({ ...issuerDraft, cep: formatCep(event.target.value) })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="CEP"
+                      placeholder="00000-000"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    Cidade
+                    <input
+                      value={issuerDraft.cidade}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, cidade: event.target.value })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Cidade"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    UF
+                    <select
+                      value={issuerDraft.uf}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, uf: event.target.value })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="UF"
+                    >
+                      <option value="">--</option>
+                      {[
+                        "AC",
+                        "AL",
+                        "AP",
+                        "AM",
+                        "BA",
+                        "CE",
+                        "DF",
+                        "ES",
+                        "GO",
+                        "MA",
+                        "MT",
+                        "MS",
+                        "MG",
+                        "PA",
+                        "PB",
+                        "PR",
+                        "PE",
+                        "PI",
+                        "RJ",
+                        "RN",
+                        "RS",
+                        "RO",
+                        "RR",
+                        "SC",
+                        "SP",
+                        "SE",
+                        "TO",
+                      ].map((uf) => (
+                        <option key={uf} value={uf}>
+                          {uf}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-[11px] font-bold text-[#7e897f]">
+                    Telefone
+                    <input
+                      value={issuerDraft.telefone}
+                      disabled={!canManagePayments}
+                      onChange={(event) =>
+                        setIssuerDraft({ ...issuerDraft, telefone: event.target.value })
+                      }
+                      className="input-field mt-1 w-full font-normal"
+                      aria-label="Telefone"
+                    />
+                  </label>
+                </div>
+
+                <div className="mt-4 max-w-[420px]">
+                  <p className="text-[11px] font-bold text-[#7e897f]">Prévia do cabeçalho</p>
+                  <pre className="mt-1 whitespace-pre-wrap rounded-xl border border-[#e9ece6] bg-white p-3 font-mono text-[11px] leading-5 text-[#26382d]">
+                    {issuerHeaderLines(issuerDraft, restaurantName, 48).join("\n") || "—"}
+                  </pre>
+                </div>
+
+                {canManagePayments && (
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void saveIssuer()}
+                      disabled={savingIssuer}
+                      className="btn-primary disabled:opacity-70"
+                    >
+                      {savingIssuer ? "Salvando..." : "Salvar emitente"}
+                    </button>
+                    {issuerNotice && (
+                      <span className="text-[12px] font-semibold text-[#39885a]">
+                        {issuerNotice}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Cupons (D7: escrita é de dono/gerente — o RLS cobra junto). */}
               <div className="mt-8 border-t border-[#edf0ea] pt-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3408,8 +3692,9 @@ export function Manager({
                 <h2 className="section-title">TV de pedidos</h2>
                 <p className="mt-1 text-[12px] text-[#9aa59a]">
                   Tela em tempo real para o monitor da cozinha: número do pedido e primeiro nome (ou
-                  mesa) — sem telefone, itens ou valores. Abra o link no navegador da TV e toque em
-                  "Ativar som" para o aviso de pedido pronto.
+                  mesa) — sem telefone, itens ou valores. Abra o link no navegador da TV: o aviso de
+                  pedido pronto já vem com som ligado (o navegador libera o áudio no primeiro toque)
+                  e dá para mutar ou ajustar o volume no topo da própria TV.
                 </p>
               </div>
 
@@ -3621,6 +3906,32 @@ export function Manager({
                   R$ 35,00). Vazio = sem desconto. O valor cobrado é sempre o Preço.
                 </span>
               </label>
+              {/* P2 (migração 40): rota do produto — a cozinha só vê o que
+                  ela prepara; bebidas/balcão ficam na aba Balcão do Caixa. */}
+              <div className="rounded-xl border border-[#edf0ea] bg-[#fafbf8] p-4">
+                <p className="text-[12px] font-semibold text-[#304135]">Para onde vai o produto?</p>
+                <p className="mt-1 text-[11px] leading-4 text-[#9aa59a]">
+                  A cozinha só vê os itens que ela prepara. Bebidas e itens de balcão aparecem na
+                  aba Balcão do Caixa.
+                </p>
+                <div className="mt-3 flex gap-2">
+                  {(["cozinha", "balcao"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={form.route === option}
+                      onClick={() => setForm({ ...form, route: option })}
+                      className={`flex-1 rounded-lg px-3 py-2 text-[11px] font-bold transition-colors ${
+                        form.route === option
+                          ? "bg-[#315e40] text-white"
+                          : "border border-[#e0e6de] bg-white text-[#617460] hover:border-[#315e40]"
+                      }`}
+                    >
+                      {option === "cozinha" ? "Cozinha" : "Balcão (caixa)"}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <ImageField
                 value={form.image}
                 onChange={(image) => setForm({ ...form, image })}

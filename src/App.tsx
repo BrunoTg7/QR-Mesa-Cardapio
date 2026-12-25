@@ -12,6 +12,7 @@ import {
   Settings,
   Settings2,
   Store,
+  Truck,
   Utensils,
   X,
 } from "lucide-react";
@@ -23,7 +24,11 @@ import { NotificationsModal, NotificationsPage, unreadCount } from "./Notificati
 import PlanBlockedBanner from "./PlanBlockedBanner";
 import PlanCheckoutModal from "./PlanCheckoutModal";
 import PlanLimitModal from "./PlanLimitModal";
-import PublicSite, { UnderConstruction, type LandingPurchase } from "./PublicSite";
+import PublicSite, {
+  RestaurantHeader,
+  UnderConstruction,
+  type LandingPurchase,
+} from "./PublicSite";
 import TablePicker from "./TablePicker";
 import {
   DEFAULT_DEMO_SECURITY,
@@ -69,6 +74,8 @@ import { usePanelData, usePublicMenu, useSession, useTableOrders } from "./lib/h
 import {
   attendWaiterCall,
   cancelOpenBill,
+  cancelTable,
+  cancelTableOrder,
   closeBill,
   confirmOrder,
   createOrder,
@@ -90,10 +97,12 @@ import {
   syncCategories,
   syncProducts,
   syncTables,
+  updateIssuer,
   updateOrderStatus,
   updatePrintSettings,
   updateRestaurantBrand,
   updateSecuritySettings,
+  validateTableQr,
   verifySubscription,
   verifyTablePin,
   type PaymentInput,
@@ -103,6 +112,7 @@ import {
   updateDeliveryOrderStatus,
   fetchPrintSettings,
 } from "./lib/realdata";
+import type { Issuer } from "./lib/issuer";
 import {
   canonicalPath,
   DEMO_SLUG,
@@ -129,6 +139,8 @@ const SuperAdmin = lazy(() =>
 const AccountSettings = lazy(() => import("./Settings"));
 const MenuStudio = lazy(() => import("./MenuStudio"));
 const Garcom = lazy(() => import("./Garcom"));
+// P3: gestão de delivery/retirada saiu do Caixa e virou seção própria.
+const DeliveryOrders = lazy(() => import("./DeliveryOrders"));
 
 const navigation: {
   id: Section;
@@ -153,6 +165,12 @@ const navigation: {
     id: "cashier",
     label: "Caixa & mesas",
     icon: CreditCard,
+    group: "OPERAÇÃO",
+  },
+  {
+    id: "delivery",
+    label: "Delivery & retirada",
+    icon: Truck,
     group: "OPERAÇÃO",
   },
   {
@@ -197,7 +215,7 @@ const allowedByRole = (role: Role): Section[] =>
   role === "cozinha"
     ? ["kitchen", "notificacoes"]
     : role === "caixa"
-      ? ["cashier", "fechamento", "notificacoes"]
+      ? ["cashier", "delivery", "fechamento", "notificacoes"]
       : role === "garcom"
         ? ["garcom", "notificacoes"]
         : [
@@ -205,6 +223,7 @@ const allowedByRole = (role: Role): Section[] =>
             "customer",
             "kitchen",
             "cashier",
+            "delivery",
             "fechamento",
             "financeiro",
             "notificacoes",
@@ -522,6 +541,7 @@ function QrCustomer({
   tableUid = null,
   restaurantId = null,
   qrKey = null,
+  onCancelOrder,
 }: {
   table: number;
   // Namespace da chave salva: demo e cada restaurante não compartilham nome.
@@ -565,6 +585,9 @@ function QrCustomer({
   // D-6 (migração 20): segredo do QR da mesa — o PWA manda junto nas leituras
   // de pedidos/conta (RPC table_orders/table_bill). Demo não passa.
   qrKey?: string | null;
+  // P1 (migração 39): o cliente cancela o próprio pedido na comanda (≤60s,
+  // janela revalidada no servidor). Demo e preview não passam.
+  onCancelOrder?: (orderId: string) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const [stored, setGuest] = useStoredState<Guest | null>(
     `mesa-guest-${restaurantKey}-${table}`,
@@ -991,6 +1014,7 @@ function QrCustomer({
       restaurantId={restaurantId}
       qrKey={qrKey}
       onWaiterCall={handleWaiterCall}
+      onCancelOrder={onCancelOrder}
       onOpenTable={openTable}
       onVerifyPin={verifyPin}
       gps={{ required: requireGps, state: gpsState }}
@@ -1234,11 +1258,58 @@ export default function App() {
     realSlug && routeTable !== null
       ? (menu.tables.find((item) => item.id === routeTable && item.active) ?? null)
       : null;
+  // B0.6: o QR real só pode abrir a mesa com a chave válida. A validação roda
+  // antes de montar o QrCustomer para a chave errada/ausente não nem exibir o
+  // cardápio; membros da equipe continuam podendo abrir sem chave (D16).
+  const hasSession = Boolean(session);
+  const qrKeyIdentity = publicTable?.uid
+    ? `${publicTable.uid}|${routeSecret ?? ""}|${publicTable.secret ?? ""}|${hasSession ? "1" : "0"}`
+    : null;
+  const [qrKeyCheck, setQrKeyCheck] = useState<{
+    identity: string | null;
+    status: "checking" | "valid" | "invalid";
+  }>({ identity: null, status: "checking" });
+  const qrKeyStatus =
+    qrKeyIdentity && qrKeyCheck.identity === qrKeyIdentity ? qrKeyCheck.status : "checking";
+  useEffect(() => {
+    if (!publicTable?.uid || !qrKeyIdentity || !authReady) return;
+    let cancelled = false;
+    setQrKeyCheck({ identity: qrKeyIdentity, status: "checking" });
+    void validateTableQr({
+      tableUid: publicTable.uid,
+      qrKey: routeSecret,
+      tableSecret: publicTable.secret ?? null,
+      authenticated: hasSession,
+    }).then((result) => {
+      if (cancelled) return;
+      setQrKeyCheck({
+        identity: qrKeyIdentity,
+        status: result === "invalid" ? "invalid" : "valid",
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, qrKeyIdentity, publicTable?.uid, publicTable?.secret, routeSecret, hasSession]);
   // D-6 (migração 20): o qrKey da mesa acompanha o polling — é a prova que a
   // RPC table_orders exige para o aparelho do cliente ler a própria comanda.
   // O anon nunca lê `qr_secret` da tabela (migração 16/18), então o segredo
   // da URL (`?chave=`) é a fonte dele — mesmo fallback do qrKey lá embaixo.
   const publicOrders = useTableOrders(publicTable?.uid ?? null, publicTable?.secret ?? routeSecret);
+
+  // P1: o cliente do QR cancela o próprio pedido (janela de 60s revalidada no
+  // servidor — `cancel_table_order` da migração 39). Definido aqui porque o
+  // fluxo do QR (abaixo) consome; sem a migração o PWA esconde o botão.
+  const onQrCancelOrder = async (orderId: string) => {
+    if (!publicTable?.uid) return { ok: false, error: "Mesa não encontrada." };
+    const result = await cancelTableOrder({
+      tableUid: publicTable.uid,
+      qrKey: publicTable.secret ?? routeSecret ?? null,
+      orderId,
+    });
+    if (result.ok) await publicOrders.reload();
+    return result;
+  };
 
   // PIN da mesa no QR para a equipe logada: `table_pins` só devolve linhas
   // para membros do restaurante (RLS da migração 11), então o visitante
@@ -1571,31 +1642,62 @@ export default function App() {
   if (realSlug) {
     if (menu.loading) return <BootScreen text="Carregando cardápio do restaurante..." />;
     const restaurant = menu.restaurant;
+    // A casca ao redor do `.menu` acompanha o fundo do tema — senão as bordas
+    // da página continuavam cinza no meio de um tema escuro.
+    const pageBg = restaurant?.theme?.bg.color ?? "#f8f8f5";
     if (restaurant && !restaurant.published)
       return (
-        <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
-          <header className="sticky top-0 z-30 flex h-[66px] items-center justify-between border-b border-[#e9eae5] bg-white px-5 sm:px-8">
-            <span className="text-[19px] font-extrabold tracking-[-0.05em] text-[#204a34]">
-              QR Mesa <span className="text-[#8dbf4c]">Cardápio</span>
-            </span>
-            <span className="text-[12px] font-bold text-[#334b39]">{restaurant.name}</span>
-          </header>
+        <div className="min-h-screen text-[#202a27]" style={{ background: pageBg }}>
+          <RestaurantHeader
+            restaurant={restaurant}
+            accent={restaurant.theme_color || "#1e4433"}
+            style={restaurant.theme}
+            onMenu={() => go(`/${realSlug}`)}
+          />
           <main id="conteudo" tabIndex={-1}>
             <UnderConstruction restaurant={restaurant} go={go} />
           </main>
         </div>
       );
     if (restaurant) {
+      // "Ver cardápio" some na página de pedido (/mesa/n com chave válida — o
+      // cliente já está pedindo ali); na lista de mesas e na página de
+      // "acesso indisponível" ele continua levando de volta à principal.
+      // Logo/nome voltam pra /slug em qualquer um desses estados.
       const header = (
-        <header className="sticky top-0 z-30 flex h-[66px] items-center justify-between border-b border-[#e9eae5] bg-white px-5 sm:px-8">
-          <span className="text-[19px] font-extrabold tracking-[-0.05em] text-[#204a34]">
-            QR Mesa <span className="text-[#8dbf4c]">Cardápio</span>
-          </span>
-          <span className="text-[12px] font-bold text-[#334b39]">{restaurant.name}</span>
-        </header>
+        <RestaurantHeader
+          restaurant={restaurant}
+          accent={restaurant.theme_color || "#1e4433"}
+          style={restaurant.theme}
+          onMenu={publicTable && qrKeyStatus === "valid" ? undefined : () => go(`/${realSlug}`)}
+          onHome={() => go(`/${realSlug}`)}
+        />
       );
       // Mesa escolhida no QR → cardápio; sem mesa (ou mesa inválida) → seletor.
       if (publicTable) {
+        if (qrKeyStatus === "invalid") {
+          return (
+            <div className="min-h-screen text-[#202a27]" style={{ background: pageBg }}>
+              {header}
+              <main id="conteudo" tabIndex={-1} className="px-5 pb-16 pt-10 sm:px-8">
+                <div className="mx-auto max-w-md rounded-3xl border border-[#e6e9e2] bg-white p-6 text-center shadow-sm">
+                  <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#8dbf4c]">
+                    Mesa {String(publicTable.id).padStart(2, "0")}
+                  </p>
+                  <h1 className="mt-2 text-[22px] font-extrabold tracking-[-0.04em] text-[#1e3d2c]">
+                    Acesso à mesa indisponível
+                  </h1>
+                  <p className="mt-2 text-[13px] leading-relaxed text-[#66756b]">
+                    {sessionErrorMessage("invalid_qr_key")}
+                  </p>
+                </div>
+              </main>
+            </div>
+          );
+        }
+        if (qrKeyStatus !== "valid") {
+          return <BootScreen text="Validando QR Code da mesa..." />;
+        }
         // S8: driver real da sessão da mesa. `session === null` significa
         // banco antigo (colunas da migração 11/12 ausentes) → sem gate.
         const gate: GateDriver = {
@@ -1651,7 +1753,7 @@ export default function App() {
         const security =
           normalizeSecuritySettings(restaurant.security_settings) ?? DEFAULT_SECURITY_SETTINGS;
         return (
-          <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+          <div className="min-h-screen text-[#202a27]" style={{ background: pageBg }}>
             {header}
             <main id="conteudo" tabIndex={-1} className="px-5 pb-16 pt-7 sm:px-8">
               <QrCustomer
@@ -1679,6 +1781,8 @@ export default function App() {
                 // nas leituras RPC (pedidos/conta). Vale o do banco; o da URL é
                 // o fallback para o raro banco sem qr_secret preenchido.
                 qrKey={publicTable.secret ?? routeSecret ?? null}
+                // P1: o cliente cancela o próprio pedido (≤60s) via RPC da 39.
+                onCancelOrder={onQrCancelOrder}
                 onOrder={async (order, context) => {
                   const error = await createOrder({
                     restaurantId: restaurant.id,
@@ -1723,7 +1827,7 @@ export default function App() {
         );
       }
       return (
-        <div className="min-h-screen bg-[#f8f8f5] text-[#202a27]">
+        <div className="min-h-screen text-[#202a27]" style={{ background: pageBg }}>
           {header}
           <main id="conteudo" tabIndex={-1} className="px-5 pb-16 pt-7 sm:px-8">
             <TablePicker
@@ -2073,6 +2177,15 @@ export default function App() {
       if (!error) setPaymentConfig(next);
       return error;
     };
+    // Emitente do recibo (spec 2026-12-24) — mesmo molde: salva, avisa e
+    // recarrega a membership (o valor volta do banco para o card do Manager).
+    const onIssuer = async (next: Issuer) => {
+      if (subscriptionBlocked) return blockedNotice;
+      const error = await updateIssuer(restaurant.id, next);
+      notify(error);
+      if (!error) setMembershipVersion((value) => value + 1);
+      return error;
+    };
     // S8: ações do Caixa sobre a sessão da mesa (D5/D10). Os erros voltam
     // para o Cashier mostrar (ele já traduz o contexto); aqui só recarregamos
     // mesas e PINs, que é de onde a lista lê.
@@ -2089,6 +2202,21 @@ export default function App() {
       if (!error) await cancelOpenBill(tableUid);
       await panel.reloadTables();
       return error;
+    };
+    // P1: cancelar um pedido do salão (drawer do Caixa) — mesmo caminho de
+    // status do KDS (`updateOrderStatus` + reload).
+    const onPanelCancelOrder = async (id: string): Promise<string | null> => {
+      const uid = panel.orders.find((order) => order.id === id)?.uid;
+      if (!uid) return "Pedido não encontrado.";
+      const error = await updateOrderStatus(uid, "cancelled");
+      if (!error) await panel.reloadOrders();
+      return error;
+    };
+    // P1: "Cancelar mesa" (migração 39 — pedidos + contas + sessão, atômico).
+    const onPanelCancelTable = async (tableUid: string) => {
+      const result = await cancelTable(tableUid);
+      if (result.ok) await Promise.all([panel.reloadTables(), panel.reloadOrders()]);
+      return result;
     };
     const onPanelTables = async (next: Table[]) => {
       const result = await syncTables(next, {
@@ -2419,7 +2547,6 @@ export default function App() {
                 {activeSection === "cashier" && (
                   <Cashier
                     orders={panel.orders}
-                    deliveryOrders={panel.deliveryOrders}
                     tables={panel.tables}
                     onTables={onPanelTables}
                     onPay={onPanelPay}
@@ -2437,10 +2564,19 @@ export default function App() {
                     pins={panel.pins}
                     onRegeneratePin={onRegeneratePin}
                     onRelease={onReleaseSession}
+                    onCancelOrder={onPanelCancelOrder}
+                    onCancelTable={onPanelCancelTable}
                     products={panel.products}
                     categories={panel.categories.map((category) => category.name)}
                     extras={panel.extras}
                     onStaffOrder={onStaffOrder}
+                  />
+                )}
+                {/* P3: delivery/retirada é seção própria — o Caixa ficou só
+                    com Salão + Balcão. */}
+                {activeSection === "delivery" && (
+                  <DeliveryOrders
+                    orders={panel.deliveryOrders}
                     onUpdate={onPanelDeliveryUpdate}
                     onPrint={onPrintDeliveryOrder}
                   />
@@ -2495,6 +2631,7 @@ export default function App() {
                     onCategories={onPanelCategories}
                     restaurantId={restaurant.id}
                     selfId={session.user.id}
+                    slug={restaurant.slug}
                     qrPrefix={qrPrefix}
                     canManageTeam={role === "dono" && !subscriptionBlocked}
                     planBlocked={subscriptionBlocked}
@@ -2516,6 +2653,8 @@ export default function App() {
                     canManagePayments={role === "dono" || role === "gerente"}
                     paymentConfig={paymentConfig}
                     onPaymentConfig={onPaymentConfig}
+                    issuer={restaurant.issuer}
+                    onIssuer={onIssuer}
                     go={go}
                   />
                 )}

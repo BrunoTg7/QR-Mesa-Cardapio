@@ -3,6 +3,8 @@ import { supabase } from "./backend";
 import type { PrintSettings, QrStyle, Role, SecuritySettings } from "../data";
 import { normalizeTheme, type ThemeSettings } from "./theme";
 import { normalizePrintSettings, normalizeQrStyle, normalizeSecuritySettings } from "../data";
+import { normalizeSocialLinks, type SocialLinks } from "./profile";
+import { normalizeIssuer, type Issuer } from "./issuer";
 
 export type Restaurant = {
   id: string;
@@ -22,6 +24,12 @@ export type Restaurant = {
   hours: string;
   address: string;
   phone: string;
+  // Perfil público complementar (migração 37). Ausentes no banco antigo =
+  // vazios, preservando o visual atual até o dono rodar a migração.
+  cep: string;
+  social_links: SocialLinks;
+  // Emitente do recibo (migração 41) — sempre normalizado (vazio por padrão).
+  issuer: Issuer;
   // Fim do trial de 7 dias (migração 04). Opcional de propósito: a cadeia de
   // fallback do select pode entregar um registro sem a chave — `undefined`
   // (não veio) ≠ `null` (veio vazia) e `subscriptionState()` depende dessa
@@ -61,6 +69,9 @@ export function normalizeRestaurant(row: Record<string, unknown>): Restaurant {
     hours: text(row.hours),
     address: text(row.address),
     phone: text(row.phone),
+    cep: text(row.cep),
+    social_links: normalizeSocialLinks(row.social_links),
+    issuer: normalizeIssuer(row.issuer),
     // `undefined` = coluna nem selecionada (banco sem a migração 04);
     // `null` = selecionada e vazia. `subscriptionState()` lê essa diferença,
     // então aqui NÃO se defaulta para `null`.
@@ -309,13 +320,24 @@ const MEMBER_BRAND_PRINT = `${MEMBER_BRAND_FIELDS}, print_settings`;
 // Banco sem a 11 perde só a régua anti-fraude (defaults: GPS desligado,
 // alerta de R$ 150) e o painel continua abrindo com tema, trial e impressão.
 const MEMBER_BRAND_SECURITY = `${MEMBER_BRAND_PRINT}, security_settings`;
+// Migração 37: CEP e redes sociais entram no degrau mais alto. Banco antigo
+// perde só esses dois campos e o painel continua abrindo com o perfil atual.
+const MEMBER_BRAND_SOCIAL = `${MEMBER_BRAND_SECURITY}, cep, social_links`;
+// Migração 41: `issuer` entra no degrau mais alto. Banco antigo perde só o
+// emitente do recibo (default vazio) e o painel continua abrindo com tema,
+// perfil e impressão — fail-open idêntico ao padrão de `cep`/`print_settings`.
+const MEMBER_BRAND_ISSUER = `${MEMBER_BRAND_SOCIAL}, issuer`;
 
 export async function fetchMembership(userId: string): Promise<Membership | null> {
   const client = supabase;
   if (!client) return null;
   const query = (fields: string) =>
     client.from("restaurant_members").select(`role, restaurants(${fields})`).eq("user_id", userId);
-  let { data, error } = await query(MEMBER_BRAND_SECURITY);
+  let { data, error } = await query(MEMBER_BRAND_ISSUER);
+  // Banco sem a migração 41_recibos_emitente.sql ainda.
+  if (error) ({ data, error } = await query(MEMBER_BRAND_SOCIAL));
+  // Banco sem a migração 37_perfil_redes_tv_branding.sql ainda.
+  if (error) ({ data, error } = await query(MEMBER_BRAND_SECURITY));
   // Banco sem a migração 11_seguranca_comanda.sql ainda.
   if (error) ({ data, error } = await query(MEMBER_BRAND_PRINT));
   // Banco sem a migração 10_impressao.sql ainda.
