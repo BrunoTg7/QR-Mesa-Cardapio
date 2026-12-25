@@ -203,7 +203,7 @@ export function downloadReceiptPdf(pdf: jsPDF, filename: string): void;
 export function shareReceiptPdf(pdf: jsPDF, filename: string): Promise<boolean>; // true = compartilhou; false = caiu no download
 ```
 
-- [ ] **Step 1: Escrever os testes falhos (`src/lib/receiptA4.test.ts`)**
+- [x] **Step 1: Escrever os testes falhos (`src/lib/receiptA4.test.ts`)**
 
 - `expect(() => buildReceiptA4(base)).not.toThrow()` e `pdf.output("arraybuffer").byteLength > 0` (jsPDF headless funciona em jsdom — padrão `menuPdf.test.ts`);
 - idem `{ ...base, issuer: …, number: 12, remaining: 30 }` → não lança;
@@ -212,15 +212,17 @@ export function shareReceiptPdf(pdf: jsPDF, filename: string): Promise<boolean>;
 
 Rodar: `pnpm vitest run src/lib/receiptA4.test.ts` → FAIL.
 
-- [ ] **Step 2: Implementar `src/lib/receiptA4.ts`**
+- [x] **Step 2: Implementar `src/lib/receiptA4.ts`**
 
 - `buildReceiptA4`: A4 (`new jsPDF({ unit: "mm", format: "a4" })`). Layout de cima a baixo: bloco do emitente (razão social bold 12pt; doc formatado; endereço `rua, numero - complemento, bairro - cep cidade/uf`; telefone) ou nome do restaurante quando não configurado; filete; `"RECIBO nº 000012"` bold 14pt alinhado à direita; bloco "Recebi de: {person ?? 'Consumidor final'} — Mesa {table}" (ou "Conta {billId.slice(0,8)}"); tabela de itens (Qtd / Descrição / Valor unit / Total — `splitTextToSize` para descrições longas); resumo (subtotal, taxa, desconto, gorjeta, TOTAL bold, pago, saldo pendente quando `remaining > 0`); pagamentos (método via `methodLabel` de `./closing` + valor; troco); frase "Por ser verdade, firmo o presente."; `{cidade do emitente ?? ''}, {data formatada pt-BR}` + linha de assinatura (filete de 60mm centrado com legenda); rodapé 8pt cinza: nome+doc do emitente e "Documento sem valor fiscal." Dinheiro com o `money()` de `../data`. Envolver o corpo inteiro em `try/catch` que devolve o pdf mesmo em caso de falha parcial (nunca lança).
 - `downloadReceiptPdf`: `pdf.output("blob")` → `URL.createObjectURL` → `a.click()` → `revokeObjectURL` (mesmo molde de `downloadMenuPdf` em `menuPdf.ts`).
 - `shareReceiptPdf`: `pdf.output("blob")` → `new File([blob], filename, { type: "application/pdf" })` → se `navigator.share` e `navigator.canShare?.({ files: [file] })` → `await navigator.share({ files: [file], title: filename })` → `true`; senão `downloadReceiptPdf` → `false`. `try/catch` em tudo (share cancelado pelo usuário não é erro — capturar e seguir com `false`… exceto `AbortError`, que devolve `false` sem download).
 
-- [ ] **Step 3: Rodar testes → PASS; `pnpm typecheck`; `pnpm format`**
+- [x] **Step 3: Rodar testes → PASS; `pnpm typecheck`; `pnpm format`**
 
-- [ ] **Step 4: Commit**
+  Obs. da execução: `receiptA4.test.ts` 7/7 (incl. AbortError sem download de volta e share com `File`); suíte cheia 451/451; typecheck limpo (o erro externo de `App.tsx`/`Cashier.tsx` da Task 3 sumiu — a refatoração paralela foi concluída).
+
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/lib/receiptA4.ts src/lib/receiptA4.test.ts
