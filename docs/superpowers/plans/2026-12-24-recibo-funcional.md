@@ -446,15 +446,15 @@ git commit -m "feat(recibo): config do emitente com preview + cadeia de select (
 **Files:**
 - Modify: (nenhum esperado — a menos que o format toque algo)
 
-- [ ] **Step 1: Qualidade**
+- [x] **Step 1: Qualidade**
 
-Run: `pnpm typecheck` → limpo. Run: `pnpm test` → tudo verde (412 + os novos de cada task). Run: `pnpm format` → sem diffs pendentes (`git status` limpo além do commitado).
+Run: `pnpm typecheck` → **limpo**. Run: `pnpm test` → **46 arquivos / 470 testes verdes**. Run: `pnpm format` → rodado. `git status`: nenhum arquivo do recibo pendente (Tasks 1-9 commitadas); o que aparece é WIP de outras sessões (theme/TV/profile/menuPdf/etc.), intocado. Obs.: `MenuStudio.test.tsx` é flake intermitente pré-existente (pesado sob carga paralela; passa na maioria dos runs — neste varreu 470/470).
 
-- [ ] **Step 2: Migração aplicada**
+- [ ] **Step 2: Migração aplicada (ação do dono)**
 
-Confirmar com o dono: aplicar `supabase/41_recibos_emitente.sql` no Supabase Dashboard (mesmo pendente das migrations 37-40). Sem isso, a emissão cai em `receiptFailed` (degradação documentada) e a aba Recibos mostra empty state.
+Aplicar `supabase/41_recibos_emitente.sql` no Supabase Dashboard (mesmo pendente das migrations 37-40 — todas untracked/sem aplicar). Sem a 41: a emissão cai em `receiptFailed` (degradação documentada — pagamento ok, botão "Emitir recibo") e a aba Recibos mostra empty state. Não há como aplicar de fora (sem acesso ao projeto de produção).
 
-- [ ] **Step 3: Verificação manual no dev server (porta 8443)**
+- [ ] **Step 3: Verificação manual no dev server (porta 8443 — ação do dono)**
 
 Checklist (reportar ao dono):
 1. Fechar uma conta (dinheiro com troco) → tela pós-pagamento mostra "RECIBO nº 000001 emitido";
@@ -466,8 +466,6 @@ Checklist (reportar ao dono):
 7. Caixa (perfil caixa): aba Recibos visível;Financeiro continua invisível para ele;
 8. Banco sem a migração 41 (se der para simular): pagamento ok + toast de falha + botão "Emitir recibo".
 
-- [ ] **Step 4: Commit final (se o format/toque qualquer coisa)**
+- [x] **Step 4: Commit final**
 
-```bash
-git add -A && git commit -m "chore(recibo): ajustes finais da varredura"
-```
+Nada a commitar: os arquivos do recibo já estão commitados (Tasks 1-9) e o `format` não os alterou. **Não** usar `git add -A` — varreria o WIP de outras sessões (theme/TV/profile/menuPdf/etc.) junto.
