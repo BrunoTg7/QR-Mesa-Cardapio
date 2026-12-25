@@ -254,7 +254,7 @@ export async function updateIssuer(restaurantId: string, issuer: Issuer): Promis
 ```
 - `closeBill`/`registerPayment`/`legacyCloseBill` emitem após sucesso: `receipt: {id, number}` ou `receiptFailed: true`.
 
-- [ ] **Step 1: Escrever os testes falhos (`src/lib/realdata.test.ts`)**
+- [x] **Step 1: Escrever os testes falhos (`src/lib/realdata.test.ts`)**
 
 Seguir o molde de mock do arquivo existente (ele já mocka o cliente supabase — confirmar com `read` antes). Casos (nomes):
 - `"closeBill emite recibo e devolve número"`: RPC `close_bill` ok + `issue_receipt` ok → `result.error` null e `result.receipt?.number` é o número da RPC;
@@ -267,7 +267,7 @@ Seguir o molde de mock do arquivo existente (ele já mocka o cliente supabase �
 
 Rodar: `pnpm vitest run src/lib/realdata.test.ts` → FAIL (funções não existem).
 
-- [ ] **Step 2: Implementar em `src/lib/realdata.ts`**
+- [x] **Step 2: Implementar em `src/lib/realdata.ts`**
 
 - `issueReceiptForBill(billId)`: `fetchBillDetail` + `fetchBillItems` + `fetchBillPayments` em paralelo; se `detail` null → `null`; montar `ReceiptData` (mesma composição de `Closing.loadReceipt`: `closedAt` = último `paidAt` aprovado, `change` = soma dos trocos aprovados, `remaining = max(total - paidAmount, 0)`); buscar `fetchIssuer` do restaurante da conta — o `restaurant_id` vem de um select leve em `bills` (`select restaurant_id from bills where id = …`) — e preencher `issuer`; então `privateRpc("issue_receipt", { p_bill_id, p_amount: <amount do payload>, p_payload: receiptData })`; `data.ok === true` → `{ id, number }`, senão `null`. **Sem** `number`/`issuedAt` dentro do payload (colunas são a fonte).
 - Hook: em `closeBill`, após `readPaymentResponse` com sucesso E bill presente (`result.bill.billId`) → `const receipt = await issueReceiptForBill(result.bill.billId).catch(() => null)`; anexar `receipt` ou `receiptFailed: true` ao resultado. Idem `registerPayment` (billId do input). `legacyCloseBill`: trocar o insert por `.insert({...}).select("id").single()` e emitir com o id criado. Falha de emissão **nunca** altera `error`.
@@ -275,9 +275,11 @@ Rodar: `pnpm vitest run src/lib/realdata.test.ts` → FAIL (funções não exist
 - `fetchReceiptByBill(billId)`: mesmo select `.eq("id", …)` via `.eq("bill_id", billId).maybeSingle()`.
 - `fetchIssuer(restaurantId)` / `updateIssuer(restaurantId, issuer)`: select/update em `restaurants` (`issuer` é jsonb — gravar o objeto `Issuer` camelCase normalizado).
 
-- [ ] **Step 3: Rodar testes → PASS; suíte cheia `pnpm test` (412 + novos) verde; `pnpm typecheck`; `pnpm format`**
+- [x] **Step 3: Rodar testes → PASS; suíte cheia `pnpm test` verde; `pnpm typecheck`; `pnpm format`**
 
-- [ ] **Step 4: Commit**
+  Obs. da execução: `realdata.test.ts` 24/24 (15 existentes intactos + 9 novos); suíte cheia **460/460**; typecheck limpo. **Desvios do rascunho (melhores):** (a) o mock do arquivo foi redesenhado para resultados **por tabela** (`setQueryResults`) com fallback do `maybeSingle` compartilhado — o fluxo de recibos consulta bills/bill_orders/payment_transactions/restaurants/receipts com shapes diferentes na mesma chamada, e o mock antigo (`select().eq().maybeSingle()`) não suportava `.order()/.limit()/.update()/await`; (b) `restaurant_id` foi para o `fetchBillDetail` (já chamado pela emissão) em vez de um segundo select leve em `bills` — uma query a menos; (c) `issueReceiptForBill` busca `name`+`issuer` do restaurante numa query só (inline), mantendo `fetchIssuer` exportado para a Task 9.
+
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/lib/realdata.ts src/lib/realdata.test.ts
