@@ -306,7 +306,7 @@ export function ReceiptModal({ receipt, paperWidth, onClose }: { receipt: Receip
 // (<pre> com buildReceipt) + ReceiptButtons + "Fechar"
 ```
 
-- [ ] **Step 1: Escrever o teste falho (`src/ReceiptActions.test.tsx`)**
+- [x] **Step 1: Escrever o teste falho (`src/ReceiptActions.test.tsx`)**
 
 Mockar `./lib/receipt` (`buildReceipt` → linhas fake, `printReceipt` → spy null) e `./lib/receiptA4` (`buildReceiptA4` → jsPDF vazio, download/share spies). Renderizar `ReceiptButtons` com `receipt` base:
 - clica "Imprimir" → `printReceipt` chamado com o receipt e `paperWidth` vindo de `fetchPrintSettings` (mockar `./lib/realdata` retornando `{paperWidth: 80, autoPrint: false}`);
@@ -315,16 +315,18 @@ Mockar `./lib/receipt` (`buildReceipt` → linhas fake, `printReceipt` → spy n
 
 Rodar: `pnpm vitest run src/ReceiptActions.test.tsx` → FAIL.
 
-- [ ] **Step 2: Implementar `src/ReceiptActions.tsx`**
+- [x] **Step 2: Implementar `src/ReceiptActions.tsx`**
 
 - Largura do papel: `const [paperWidth] = useState<58 | 80>(80)` + `useEffect` buscando `fetchPrintSettings(restaurantId)`… **atenção**: o componente não tem `restaurantId` — receber via prop opcional `paperWidth?: 58 | 80` (chamada passa o valor) OU buscar por conta do recibo (`receipt.billId`). Decisão pinada: **prop opcional `paperWidth`** (default 80) — quem chama (Closing/Finance) já sabe a largura (vem de `fetchPrintSettings`);
 - nome do arquivo: `recibo-${String(receipt.number ?? 0).padStart(6, "0")}.pdf`;
 - share: `shareReceiptPdf` → `false` → toast "Compartilhamento indisponível — PDF baixado.";
 - modal: copiar o esqueleto de overlay/painel do `BillDrawer` (`Closing.tsx:646-655`) — `fixed inset-0 z-[60]`, `role="dialog"`, `aria-modal`, fecha no backdrop e no botão.
 
-- [ ] **Step 3: Rodar testes → PASS; `pnpm typecheck`; `pnpm format`**
+- [x] **Step 3: Rodar testes → PASS; `pnpm typecheck`; `pnpm format`**
 
-- [ ] **Step 4: Commit**
+  Obs.: `ReceiptActions.test.tsx` 5/5; typecheck limpo. Desvio do rascunho: o `paperWidth` é prop opcional (default 80) — quem chama busca via `fetchPrintSettings`; o share não faz toast no fallback (o download já é o feedback, e evita toast incorreto no AbortError).
+
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/ReceiptActions.tsx src/ReceiptActions.test.tsx
@@ -343,14 +345,14 @@ git commit -m "feat(recibo): ReceiptButtons + ReceiptModal compartilhados"
 - Consumes: Tasks 5/6 (`fetchReceipts`, `fetchReceiptByBill`, `issueReceiptForBill`, `ReceiptButtons`, `ReceiptModal`, `PaymentResult.receipt/receiptFailed`).
 - Produces: `Tab` = `"contas" | "caixa" | "recibos"`; `TAB_LABELS` ganha `{ id: "recibos", label: "Recibos" }`.
 
-- [ ] **Step 1: Escrever o teste falho (`src/Closing.test.tsx`)**
+- [x] **Step 1: Escrever o teste falho (`src/Closing.test.tsx`)**
 
 Mockar `./lib/realdata` (`fetchReceipts` → uma linha fake com `number: 12, receipt: ReceiptData`), `./lib/receipt`, `./lib/receiptA4`, `./lib/toast`. Renderizar `<Closing …>` (props mínimas do `Props` existente) e:
 - a aba "Recibos" existe e ao clicar mostra a linha com "RECIBO nº 000012" (ou o nº formatado) e valor;
 - busca filtra por cliente (digitar nome → linha some quando não bate).
 Rodar: `pnpm vitest run src/Closing.test.tsx` → FAIL.
 
-- [ ] **Step 2: Implementar `ReceiptsTab` + integração no `Closing`**
+- [x] **Step 2: Implementar `ReceiptsTab` + integração no `Closing`**
 
 - `type Tab` e `TAB_LABELS` com a nova aba; comportamento padrão de caixa (entra no caixa) inalterado;
 - `ReceiptsTab`: `fetchReceipts(restaurantId)` no mount; filtro de período (hoje/7/30 dias — select no molde do Financeiro) e busca client-side (nº, `receipt.bill.customerName`, mesa); linhas com nº formatado, data/hora (`when`-like local), cliente/mesa, `money(amount)`, emitido por… (não guardar — omitir); clique → `ReceiptModal`; empty state "Nenhum recibo ainda — todo pagamento emite um.";
@@ -358,9 +360,11 @@ Rodar: `pnpm vitest run src/Closing.test.tsx` → FAIL.
 - `loadReceipt(billId)`: primeiro tentar `fetchReceiptByBill(billId)` — se existir, usar `receiptRow.receipt` **completado com o número da linha** (é o snapshot guardado, já com emitente); senão cair no fluxo atual (`fetchBillDetail/Items/Payments` + montar `ReceiptData`) — manter compatibilidade com contas antigas;
 - substituir o `<select>` de largura solto: ler `fetchPrintSettings(restaurantId).paperWidth` uma vez (estado local) e passar para `ReceiptButtons`/`printReceipt`; o seletor some (largura é do app, não do recibo).
 
-- [ ] **Step 3: Rodar testes → PASS; suíte cheia verde; `pnpm typecheck`; `pnpm format`**
+- [x] **Step 3: Rodar testes → PASS; suíte cheia verde; `pnpm typecheck`; `pnpm format`**
 
-- [ ] **Step 4: Commit**
+  Obs.: `Closing.test.tsx` 2/2; suíte cheia **467/467**; typecheck limpo. A tela pós-pagamento (número + "Emitir recibo" + `ReceiptButtons`) e o `loadReceipt` via `fetchReceiptByBill` estão implementados; o teste cobre a aba (lista + busca), que é o caminho novo testável isoladamente.
+
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/Closing.tsx src/Closing.test.tsx

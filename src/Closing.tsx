@@ -6,10 +6,10 @@ import {
   ChevronRight,
   Clock,
   CreditCard,
-  Printer,
   QrCode,
   Receipt,
   RefreshCw,
+  Search,
   TrendingUp,
   Users,
   Wallet,
@@ -46,6 +46,10 @@ import {
   fetchCashSession,
   fetchCashSummary,
   fetchOpenBill,
+  fetchPrintSettings,
+  fetchReceiptByBill,
+  fetchReceipts,
+  issueReceiptForBill,
   openCashSession,
   registerCashMovement,
   validateCoupon,
@@ -55,12 +59,14 @@ import {
   type CouponPreview,
   type PaymentInput,
   type PaymentResult,
+  type ReceiptRow,
 } from "./lib/realdata";
-import { printReceipt, type ReceiptData } from "./lib/receipt";
+import { type ReceiptData } from "./lib/receipt";
+import { ReceiptButtons, ReceiptModal } from "./ReceiptActions";
 import { friendlyError, toast } from "./lib/toast";
 import { buildChannelBreakdown, type ChannelSlice } from "./lib/analytics";
 
-type Tab = "contas" | "caixa";
+type Tab = "contas" | "caixa" | "recibos";
 
 type Props = {
   restaurantId: string;
@@ -86,6 +92,7 @@ type Props = {
 const TAB_LABELS: { id: Tab; label: string }[] = [
   { id: "contas", label: "Contas abertas" },
   { id: "caixa", label: "Caixa do dia" },
+  { id: "recibos", label: "Recibos" },
 ];
 
 const METHOD_OPTIONS: {
@@ -325,6 +332,10 @@ export default function Closing(props: Props) {
         />
       )}
 
+      {tab === "recibos" && (
+        <ReceiptsTab restaurantId={props.restaurantId} refreshKey={refreshKey} />
+      )}
+
       {selected && (
         <BillDrawer
           table={selected.table}
@@ -337,6 +348,145 @@ export default function Closing(props: Props) {
           onRegisterPayment={props.onRegisterPayment}
           onClose={() => setTableId(null)}
           onPaid={refresh}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Recibos (aba) — histórico com busca + 2ª via nos 3 formatos
+// ---------------------------------------------------------------------------
+
+const formatDateTime = (iso: string): string => {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "--";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+};
+
+function ReceiptsTab({ restaurantId, refreshKey }: { restaurantId: string; refreshKey: number }) {
+  const [rows, setRows] = useState<ReceiptRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [days, setDays] = useState<1 | 7 | 30>(30);
+  const [selected, setSelected] = useState<ReceiptRow | null>(null);
+  const [paperWidth, setPaperWidth] = useState<58 | 80>(80);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    void fetchReceipts(restaurantId).then((data) => {
+      if (!alive) return;
+      setRows(data);
+      setLoading(false);
+    });
+    void fetchPrintSettings(restaurantId).then((settings) => {
+      if (alive && settings) setPaperWidth(settings.paperWidth);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [restaurantId, refreshKey]);
+
+  const filtered = useMemo(() => {
+    const from = Date.now() - days * 86_400_000;
+    const q = query.trim().toLowerCase();
+    return rows.filter((row) => {
+      const at = new Date(row.createdAt).getTime();
+      if (Number.isFinite(at) && at < from) return false;
+      if (!q) return true;
+      return [
+        String(row.number),
+        row.receipt.person ?? "",
+        row.receipt.restaurantName ?? "",
+        row.receipt.table != null ? `mesa ${row.receipt.table}` : "",
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [rows, query, days]);
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[200px] flex-1">
+          <Search
+            size={15}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#9aa79c]"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Buscar por nº, cliente ou mesa…"
+            aria-label="Buscar recibo"
+            className="input-field h-10 w-full pl-9 text-[12px]"
+          />
+        </div>
+        <select
+          value={days}
+          onChange={(event) => setDays(Number(event.target.value) as 1 | 7 | 30)}
+          aria-label="Período dos recibos"
+          className="input-field h-10 w-[130px] text-[12px]"
+        >
+          <option value={1}>Hoje</option>
+          <option value={7}>7 dias</option>
+          <option value={30}>30 dias</option>
+        </select>
+      </div>
+
+      {loading ? (
+        <p className="rounded-2xl border border-[#e8ece5] bg-white p-8 text-center text-[12px] text-[#8c968e]">
+          Carregando recibos…
+        </p>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#dfe6db] bg-white p-10 text-center">
+          <Receipt size={26} className="mx-auto mb-3 text-[#9fb3a2]" />
+          <p className="text-[13px] font-bold text-[#315e40]">Nenhum recibo ainda.</p>
+          <p className="mt-1 text-[12px] text-[#8c968e]">
+            Todo pagamento fecha uma conta e emite um recibo numerado.
+          </p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-[#eef2ec] overflow-hidden rounded-2xl border border-[#e8ece5] bg-white">
+          {filtered.map((row) => (
+            <li key={row.id}>
+              <button
+                type="button"
+                onClick={() => setSelected(row)}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-[#f3f7f0]"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f3f7f0] text-[#315e40]">
+                  <Receipt size={16} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-bold text-[#26382d]">
+                    RECIBO nº {String(row.number).padStart(6, "0")}
+                  </span>
+                  <span className="block truncate text-[11px] text-[#8c968e]">
+                    {row.receipt.person?.trim() || "Consumidor final"}
+                    {row.receipt.table != null ? ` · Mesa ${row.receipt.table}` : ""} ·{" "}
+                    {formatDateTime(row.createdAt)}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[13px] font-extrabold text-[#244d36]">
+                  {money(row.amount)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {selected && (
+        <ReceiptModal
+          receipt={selected.receipt}
+          paperWidth={paperWidth}
+          onClose={() => setSelected(null)}
         />
       )}
     </div>
@@ -405,6 +555,10 @@ function BillDrawer({
   const [partsDone, setPartsDone] = useState(0);
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  // Recibo funcional (spec 2026-12-24): a emissão é best-effort dentro do
+  // pagamento; `receiptFailed` dispara o botão "Emitir recibo" de recuperação.
+  const [receiptFailed, setReceiptFailed] = useState(false);
+  const [billIdForReceipt, setBillIdForReceipt] = useState<string | null>(null);
   const [paperWidth, setPaperWidth] = useState<58 | 80>(80);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -428,6 +582,17 @@ function BillDrawer({
       alive = false;
     };
   }, [table.uid]);
+
+  // Largura do papel térmico vem da preferência persistida (não do recibo).
+  useEffect(() => {
+    let alive = true;
+    void fetchPrintSettings(restaurantId).then((settings) => {
+      if (alive && settings) setPaperWidth(settings.paperWidth);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [restaurantId]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -538,6 +703,15 @@ function BillDrawer({
 
   const loadReceipt = async (billId?: string) => {
     if (!billId) return;
+    // 1ª tentativa: recibo guardado (acabado de emitir no pagamento) — snapshot
+    // com número e emitente, já pronto para os 3 formatos.
+    const saved = await fetchReceiptByBill(billId);
+    if (saved) {
+      setReceipt(saved.receipt);
+      return;
+    }
+    // Fallback: conta antiga (pré-migração 41, sem recibo guardado) — monta do
+    // estado da conta (sem número; a UI oferece "Emitir recibo" se falhou).
     const [detail, items, payments] = await Promise.all([
       fetchBillDetail(billId),
       fetchBillItems(billId),
@@ -565,6 +739,21 @@ function BillDrawer({
       payments: approved.map((payment) => ({ method: payment.method, amount: payment.amount })),
       change: approved.reduce((sum, payment) => sum + (payment.changeAmount ?? 0), 0),
     });
+  };
+
+  // Recuperação: a emissão automática falhou (receiptFailed) — emite sob
+  // demanda e recarrega o recibo guardado (com número + emitente).
+  const emitReceipt = async () => {
+    if (!billIdForReceipt) return;
+    const issued = await issueReceiptForBill(billIdForReceipt);
+    if (!issued) {
+      toast("Não foi possível emitir o recibo.", "error");
+      return;
+    }
+    setReceiptFailed(false);
+    const saved = await fetchReceiptByBill(billIdForReceipt);
+    if (saved) setReceipt(saved.receipt);
+    toast("Recibo emitido.", "success");
   };
 
   const handlePay = async () => {
@@ -622,6 +811,10 @@ function BillDrawer({
       if (openBill && mode === "split" && parts.length) setPartsDone((value) => value + 1);
       setPaidInSession((value) => round2(value + Math.min(payAmount, remaining)));
 
+      const paidBillId = result.bill?.billId ?? openBill?.billId ?? null;
+      if (paidBillId) setBillIdForReceipt(paidBillId);
+      if (result.receiptFailed) setReceiptFailed(true);
+
       const after = result.bill
         ? remainingOf(result.bill.total, result.bill.paidAmount)
         : Math.max(remaining - payAmount, 0);
@@ -636,7 +829,7 @@ function BillDrawer({
         setCustomInput("");
       } else {
         toast("Conta fechada com sucesso.");
-        await loadReceipt(result.bill?.billId ?? openBill?.billId);
+        await loadReceipt(paidBillId ?? undefined);
       }
     } finally {
       setBusy(false);
@@ -688,26 +881,24 @@ function BillDrawer({
               <p className="mt-1 text-[12px] text-[#6d8a71]">
                 Total {money(receipt.total)} · pago {money(receipt.paid)}
               </p>
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                <select
-                  aria-label="Largura da impressora"
-                  value={paperWidth}
-                  onChange={(event) => setPaperWidth(Number(event.target.value) as 58 | 80)}
-                  className="input-field h-10 w-[120px] text-[12px]"
-                >
-                  <option value={80}>80mm</option>
-                  <option value={58}>58mm</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const error = printReceipt(receipt, { paperWidth });
-                    if (error) toast(error, "error");
-                  }}
-                  className="btn-secondary h-10 gap-2 px-4 text-[12px]"
-                >
-                  <Printer size={15} /> Imprimir recibo
-                </button>
+              {receipt.number ? (
+                <p className="mt-1 text-[12px] font-bold text-[#315e40]">
+                  RECIBO nº {String(receipt.number).padStart(6, "0")} emitido
+                </p>
+              ) : (
+                <p className="mt-1 text-[12px] text-[#8c968e]">Guardando o recibo…</p>
+              )}
+              <div className="mt-5 flex flex-col items-center gap-3">
+                <ReceiptButtons receipt={receipt} paperWidth={paperWidth} />
+                {receiptFailed && !receipt.number && (
+                  <button
+                    type="button"
+                    onClick={emitReceipt}
+                    className="btn-secondary h-10 gap-2 px-4 text-[12px]"
+                  >
+                    Emitir recibo
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1182,7 +1373,8 @@ function ChannelBreakdown({ channels }: { channels: ChannelSlice[] }) {
             <span className="text-[#7e897f]">
               {money(slice.revenue)}
               <span className="text-[#a8b2a9]">
-                · {slice.orders} pedidos · ticket {money(slice.avgTicket)}
+                · {slice.orders} {slice.orders === 1 ? "pedido" : "pedidos"} · ticket{" "}
+                {money(slice.avgTicket)}
                 {slice.deliveryFee > 0 ? ` · taxa {money(slice.deliveryFee)}` : ""}
               </span>
             </span>
