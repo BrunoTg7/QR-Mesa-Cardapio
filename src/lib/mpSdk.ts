@@ -4,12 +4,12 @@
 // liberam o memo e removem o <script> para que uma nova tentativa injete
 // outro elemento (o navegador não re-tenta scripts que já falharam).
 //
-// Auditoria 2026-10-29, item 15 — versão FIXADA: o MP só publica
+// Auditoria 2026-10-29, item 15 - versão FIXADA: o MP só publica
 // `https://sdk.mercadopago.com/js/v2` (sempre a última; URLs versionadas dão
 // 404) e o bundle é idêntico entre navegadores modernos (SHA-256 Chrome ==
 // Safari conferido em 2026-10-30). Hospedamos então o snapshot oficial em
 // /mp-sdk/ (Apache-2.0) e carregamos DELE primeiro; se o arquivo local
-// falhar, caímos para a URL oficial (fail-open) — o checkout nunca fica sem
+// falhar, caímos para a URL oficial (fail-open) - o checkout nunca fica sem
 // SDK. Atualização do snapshot: baixar a URL oficial, salvar com a data de
 // hoje em public/mp-sdk/ e trocar PINNED_SRC abaixo.
 //

@@ -8,12 +8,12 @@
 export const DEMO_SLUG = "casa-do-patio";
 
 // Rotas da plataforma: nunca podem virar endereço de restaurante. Esta lista
-// existe em um lugar só — acrescente aqui qualquer rota nova de topo.
+// existe em um lugar só - acrescente aqui qualquer rota nova de topo.
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "app",
   "super-admin",
   "mesa",
-  // Fase 1 (item 2): TV de pedidos pública /tv/<token> — não pode virar
+  // Fase 1 (item 2): TV de pedidos pública /tv/<token> - não pode virar
   // endereço de restaurante senão a rota da TV conflita com o cardápio.
   "tv",
   "cardapio",
@@ -85,7 +85,7 @@ export function tableQrPath(slug: string, table: number): string {
 }
 
 // S11: URL do QR com o segredo da mesa embutido (`?chave=`). É o endereço que
-// vai impresso no salão — só quem escaneou consegue abrir a mesa (a RPC de
+// vai impresso no salão - só quem escaneou consegue abrir a mesa (a RPC de
 // `open` exige esta chave). Sem segredo (banco antigo), cai no formato simples.
 export function tableQrSecretPath(slug: string, table: number, secret?: string | null): string {
   const base = tableQrPath(slug, table);

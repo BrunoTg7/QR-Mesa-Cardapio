@@ -1,15 +1,15 @@
 -- ============================================================
--- QR Mesa Cardápio — 09_nps.sql
+-- QR Mesa Cardápio - 09_nps.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
--- Migração IDEMPOTENTE: S6 — pós-pedido: obrigado + NPS no fecho da comanda.
+-- Migração IDEMPOTENTE: S6 - pós-pedido: obrigado + NPS no fecho da comanda.
 --   1. Tabela nps_ratings (nota 1-5 + comentário opcional por mesa)
---   2. Índice (restaurant_id, created_at desc) — leitura pronta pro painel
+--   2. Índice (restaurant_id, created_at desc) - leitura pronta pro painel
 --   3. RLS: insert anon/authenticated (mesa ativa do restaurante),
 --      select só membro (D13)
 --
 -- Pode rodar mais de uma vez sem erro.
 --
--- Sem trigger, sem função, sem RPC — só DDL + policy. Depende só de tabelas
+-- Sem trigger, sem função, sem RPC - só DDL + policy. Depende só de tabelas
 -- do 01 (restaurants, restaurant_tables); rode após as migrações 04→08.
 -- ============================================================
 
@@ -35,7 +35,7 @@ create index if not exists idx_nps_restaurant_created
 -- 2. ROW LEVEL SECURITY
 --    Insert aberto pro cliente final (anon) no mesmo padrão do
 --    `orders_insert`: só grava se a mesa pertencer ao restaurante da linha e
---    estiver ativa. Select é de membro — leitura já sai protegida pro painel.
+--    estiver ativa. Select é de membro - leitura já sai protegida pro painel.
 -- ------------------------------------------------------------
 alter table public.nps_ratings enable row level security;
 

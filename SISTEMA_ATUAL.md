@@ -1,6 +1,6 @@
-# QR Mesa Cardápio — Estado Atual do Sistema (Dez/2026)
+# QR Mesa Cardápio - Estado Atual do Sistema (Dez/2026)
 
-> Documento único para **contexto completo** — ideal para enviar a uma IA e pedir sugestões de melhoria, priorização de backlog ou auditoria.
+> Documento único para **contexto completo** - ideal para enviar a uma IA e pedir sugestões de melhoria, priorização de backlog ou auditoria.
 
 ---
 
@@ -26,10 +26,10 @@
 | Camada | Tecnologia |
 |--------|------------|
 | Frontend | React 19 + Vite 8 + TypeScript 5.7 |
-| Estilo | Tailwind CSS v4 (via `@tailwindcss/vite`) — sem `tailwind.config.js` |
+| Estilo | Tailwind CSS v4 (via `@tailwindcss/vite`) - sem `tailwind.config.js` |
 | Formatação | oxfmt (single-line types corrompidos na v0.2.0 → usar v0.71.0+) |
 | Backend / DB | **Supabase** (PostgreSQL + Auth + Realtime + Edge Functions + Storage) |
-| Auth | Supabase Auth (email/senha + MFA opcional) — roles: `dono`, `gerente`, `cozinha`, `caixa` |
+| Auth | Supabase Auth (email/senha + MFA opcional) - roles: `dono`, `gerente`, `cozinha`, `caixa` |
 | Pagamentos | **Mercado Pago** (checkout transparente cartão no site, Pix/boleto redirect) |
 | CI/CD | GitHub Actions → Vercel (push = deploy); `pnpm format && pnpm typecheck && pnpm test && pnpm build` |
 | Testes | Vitest (unit: 196 testes) + pgTAP (RLS/migrações, exige Docker) |
@@ -80,7 +80,7 @@ supabase/
 | `cash_sessions` / `cash_movements` | **Caixa do dia** (migração 23): 1 aberto/loja, fundo de troco, sangria/suprimento, fechamento com conferência |
 | `coupons` | Cupons de desconto (% ou fixo, validade, uso único/múltiplo) |
 | `subscriptions` / `plan_usage` | Plano ativo, trial, uso de mesas/pedidos |
-| `platform_secrets` / `payment_secrets` | Segredos por loja (MP access_token, chaves Pix estático, etc.) — **nunca no front** |
+| `platform_secrets` / `payment_secrets` | Segredos por loja (MP access_token, chaves Pix estático, etc.) - **nunca no front** |
 
 ### RPCs `security definer` (chamadas pelo front via `private.rpc`)
 | RPC | Quem pode chamar | O que faz |
@@ -103,7 +103,7 @@ supabase/
 | `/app/customer` | EXPERIÊNCIA | todos | Cardápio do cliente (simulação) |
 | `/app/kitchen` | OPERAÇÃO | dono, gerente, cozinha | KDS (cozinha/bar) |
 | `/app/cashier` | OPERAÇÃO | dono, gerente, caixa | Salão em tempo real (mesas, pedidos, status) |
-| `/app/fechamento` | OPERAÇÃO | **dono, gerente, caixa** | **Contas abertas** (cobrar, rateio, recibo) + **Caixa do dia** (abrir/fechar, sangria, conferência) — *caixa entra direto na aba Caixa* |
+| `/app/fechamento` | OPERAÇÃO | **dono, gerente, caixa** | **Contas abertas** (cobrar, rateio, recibo) + **Caixa do dia** (abrir/fechar, sangria, conferência) - *caixa entra direto na aba Caixa* |
 | `/app/financeiro` | GESTÃO | **dono, gerente** | **Faturamento, ticket, produtos, horas, formas, caixa histórico** + reimpressão de recibo + conferência |
 | `/app/notificacoes` | OPERAÇÃO | todos | Push/avisos internos |
 | `/app/manager` | GESTÃO | dono, gerente | Cardápio, categorias, equipe, QR Codes, segurança, pagamentos, plano |
@@ -133,7 +133,7 @@ supabase/
 ### Financeiro & Análise (página **Financeiro & análise**)
 - [x] KPIs: faturamento (com variação vs período anterior), contas quitadas, ticket médio, em aberto, itens vendidos, canceladas
 - [x] Faturamento por dia (gráfico barras, todos os dias do recorte)
-- [x] Formas de pagamento (valor + participação % — barras)
+- [x] Formas de pagamento (valor + participação % - barras)
 - [x] Produtos mais vendidos (quantidade + receita, top 8)
 - [x] Horários de pico (pedidos por hora)
 - [x] Lista de contas do período com **reimpressão de recibo**
@@ -157,9 +157,9 @@ supabase/
 - [x] Termos de Uso + Política de Privacidade (páginas públicas)
 - [x] Checkbox de aceite no cadastro (bloqueia sem aceite)
 - [x] **Aceite gravado em `user_metadata`** (`terms_accepted_at`, `terms_version`)
-- [ ] **Dados da empresa no rodapé** (CNPJ, razão social, endereço, e-mail) — **FALTA**
-- [ ] **Política de reembolso/cancelamento** — **FALTA**
-- [x] **Exclusão de conta/dados** — código **pronto**: edge `account-delete` **v2 ligada no front** (botão "EXCLUIR" do Settings) → RPC `close_restaurant_account` (migração 26) → loja vira **túmulo anonimizado** e o **financeiro fica retido 5 anos** (dado pessoal zerado: nome/telefone, observações do pedido, pagador, BR Code e texto do caixa) + purge no `pg_cron`. As FKs `RESTRICT` viraram `DEFERRABLE` na migração 19. ⚠️ **Publicação manual pendente** — ordem na `FASE0.md` §9 (edge **antes** da 26; ensaio em projeto separado na Etapa 1.5)
+- [ ] **Dados da empresa no rodapé** (CNPJ, razão social, endereço, e-mail) - **FALTA**
+- [ ] **Política de reembolso/cancelamento** - **FALTA**
+- [x] **Exclusão de conta/dados** - código **pronto**: edge `account-delete` **v2 ligada no front** (botão "EXCLUIR" do Settings) → RPC `close_restaurant_account` (migração 26) → loja vira **túmulo anonimizado** e o **financeiro fica retido 5 anos** (dado pessoal zerado: nome/telefone, observações do pedido, pagador, BR Code e texto do caixa) + purge no `pg_cron`. As FKs `RESTRICT` viraram `DEFERRABLE` na migração 19. ⚠️ **Publicação manual pendente** - ordem na `FASE0.md` §9 (edge **antes** da 26; ensaio em projeto separado na Etapa 1.5)
 - [ ] Contraste WCAG 2.2 AA (~16 falhas)
 - [ ] Acessibilidade: skip-link, `aria-describedby`, trap de foco em modais, `prefers-reduced-motion`
 
@@ -173,7 +173,7 @@ supabase/
 | **Migração 23 (caixa)** | `supabase/23_caixa_e_fechamento.sql` + habilitar 4 RPCs em Settings → API → Functions | Front pronto, **aplicar no Supabase pós-deploy do front** |
 | **Dados empresa** | CNPJ/razão/endereço/e-mail no rodapé + termos/privacidade | **Crítico CDC/Decreto 7.962** |
 | **Política reembolso** | Texto legal + fluxo de estorno assinatura | **Crítico CDC art. 49** |
-| **Exclusão LGPD** | Botão "Excluir minha conta" → edge `account-delete` **v2** → RPC `close_restaurant_account` (mig 26): túmulo anonimizado + financeiro retido (sem dado pessoal) + purge no `pg_cron`; FKs `DEFERRABLE` (mig 19) | **Código pronto** (branch `fase0-seguranca-exclusao`) — **deploy manual pendente** (FASE0.md §9) |
+| **Exclusão LGPD** | Botão "Excluir minha conta" → edge `account-delete` **v2** → RPC `close_restaurant_account` (mig 26): túmulo anonimizado + financeiro retido (sem dado pessoal) + purge no `pg_cron`; FKs `DEFERRABLE` (mig 19) | **Código pronto** (branch `fase0-seguranca-exclusao`) - **deploy manual pendente** (FASE0.md §9) |
 | **Acessibilidade WCAG** | Contraste, skip-link, labels, modais, reduced-motion | 16 falhas mapeadas |
 | **Imagens** | Verificar licença das fotos em `public/images/*` | Não verificado |
 | **Analytics** | Zero rastreadores (GA desligado). Sentry opcional não citado na política | OK hoje, documentar se ligar |
@@ -191,8 +191,8 @@ supabase/
 6. Salvar `payment_secrets` por loja (access_token MP, chaves Pix) via dashboard
 7. Configurar `platform_secrets` (chaves globais MP)
 
-> **Nunca commitar `.env.example`** — ele tem `VITE_SENTRY_DSN=` vazio.  
-> **Nunca colocar segredo MP no env do front** — só `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` (públicas).
+> **Nunca commitar `.env.example`** - ele tem `VITE_SENTRY_DSN=` vazio.  
+> **Nunca colocar segredo MP no env do front** - só `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` (públicas).
 
 ---
 
@@ -270,4 +270,4 @@ Quero que você:
 
 ---
 
-*Gerado em 2026-12-05 a partir do código-fonte (commit não especificado — use `git log -1 --oneline` para rastrear).*
+*Gerado em 2026-12-05 a partir do código-fonte (commit não especificado - use `git log -1 --oneline` para rastrear).*

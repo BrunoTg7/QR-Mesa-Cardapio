@@ -58,7 +58,7 @@ const shortLabel = (key: string) => {
   return `${day}/${month}`;
 };
 
-// Série diária com todos os dias do recorte, inclusive os zerados — o gráfico
+// Série diária com todos os dias do recorte, inclusive os zerados - o gráfico
 // precisa do buraco visível, não só dos dias com venda.
 export function buildDailySeries(
   bills: Bill[],
@@ -159,7 +159,7 @@ export function summarizeSales(
 }
 
 // Variação percentual contra o período anterior. `null` quando não havia base
-// (loja nova ou primeiro dia) — a UI mostra "sem base", não "+100%".
+// (loja nova ou primeiro dia) - a UI mostra "sem base", não "+100%".
 export function comparePercent(current: number, previous: number): number | null {
   if (!Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0) return null;
   return Math.round(((current - previous) / previous) * 1000) / 10;

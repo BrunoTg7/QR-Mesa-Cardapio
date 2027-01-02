@@ -6,11 +6,15 @@ import {
   Check,
   ChefHat,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
+  Copy,
   CreditCard,
   Download,
   ExternalLink,
   Filter,
+  FlaskConical,
   LayoutGrid,
   MapPin,
   MoreHorizontal,
@@ -26,12 +30,14 @@ import {
   ToggleLeft,
   ToggleRight,
   Trash2,
+  TrendingUp,
   TriangleAlert,
   Truck,
   Tv,
   Users,
   UtensilsCrossed,
   Wallet,
+  Wifi,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -60,6 +66,10 @@ import {
 } from "./data";
 import ImageField from "./ImageField";
 import RatingsPanel from "./RatingsPanel";
+import SocialMediaManager, { ProductMediaFields } from "./SocialMediaManager";
+import DriversPanel from "./DriversPanel";
+import IngredientsPanel from "./IngredientsPanel";
+import { updateProductPrepTime } from "./lib/social";
 import { buildMenuLines, downloadMenuPdf, generateMenuPdf } from "./lib/menuPdf";
 import { renderFramePage, renderMenuCover, renderMenuQr } from "./lib/menuPdfCover";
 import {
@@ -78,6 +88,7 @@ import {
   type PlatformAdmin,
 } from "./lib/platform";
 import { printTicket } from "./lib/print";
+import { copyText } from "./lib/clipboard";
 import { menuUrl } from "./lib/routes";
 import { useAreaSound } from "./lib/useAreaSound";
 import SoundControls from "./SoundControls";
@@ -86,10 +97,14 @@ import {
   connectUsb,
   disconnect,
   getPrinterState,
+  isBridgeConfigured,
   isPrinterSupported,
+  normalizeBridgeUrl,
   print as printEscpos,
+  printViaBridge,
   restorePrinter,
   subscribePrinter,
+  testBridge,
   ticketEscpos,
   type PrinterState,
 } from "./lib/printer";
@@ -115,6 +130,13 @@ import {
   type TeamMember,
   type TvConfig,
 } from "./lib/realdata";
+import {
+  fetchMachineConfig,
+  listMachineTerminals,
+  machineIsReady,
+  saveMachineSecret,
+  type CardMachineConfigStatus,
+} from "./lib/cardMachine";
 import { DAY_LABELS_PT, isOpenNow, normalizeWindows, windowLabel } from "./lib/schedule";
 import { subscriptionState, trialDaysLeft, trialEndsIn } from "./lib/subscription";
 import { friendlyError, toast } from "./lib/toast";
@@ -262,7 +284,7 @@ export function Kitchen({
   // `null` = banco antigo sem a migração 10; o default entra aqui (D4).
   printSettings?: PrintSettings | null;
   onPrintSettings?: (settings: PrintSettings) => Promise<string | null>;
-  // S8 (D3): confirmação da régua anti-fraude — limpa `requires_confirmation`
+  // S8 (D3): confirmação da régua anti-fraude - limpa `requires_confirmation`
   // e libera o "Iniciar preparo". Sem prop o card simplesmente não trava.
   onConfirm?: (id: string) => void;
 }) {
@@ -288,6 +310,10 @@ export function Kitchen({
   }, []);
   const supported = isPrinterSupported();
   const connected = printer.status === "connected";
+  // Ponte HTTP→TCP 9100 (impressora de rede): configurada = pronta para
+  // imprimir direto sem depender de WebUSB/Web Serial.
+  const bridgeConfigured = isBridgeConfigured(settings);
+  const directReady = connected || bridgeConfigured;
 
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
   const toastTimer = useRef(0);
@@ -300,11 +326,144 @@ export function Kitchen({
 
   // Otimista: aplica na hora e volta ao valor anterior se o save falhar
   // (o alert de erro é do App, no notify padrão).
-  const saveSettings = async (next: PrintSettings) => {
+  const saveSettings = async (next: PrintSettings): Promise<string | null> => {
     const previous = settings;
     setSettings(next);
     const error = (await onPrintSettings?.(next)) ?? null;
     if (error) setSettings(previous);
+    return error;
+  };
+
+  // Rascunho da impressora de rede: só vai para o banco ao clicar em salvar.
+  const [bridgeUrlDraft, setBridgeUrlDraft] = useState(settings.bridgeUrl);
+  const [printerHostDraft, setPrinterHostDraft] = useState(settings.printerHost);
+  const [printerPortDraft, setPrinterPortDraft] = useState(String(settings.printerPort));
+  const [bridgeTokenDraft, setBridgeTokenDraft] = useState(settings.bridgeToken);
+  const [bridgeNotice, setBridgeNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [testingBridge, setTestingBridge] = useState(false);
+  const [savingBridge, setSavingBridge] = useState(false);
+  const [copiedBridgeCommand, setCopiedBridgeCommand] = useState<"win" | "unix" | null>(null);
+
+  useEffect(() => {
+    setBridgeUrlDraft(settings.bridgeUrl);
+    setPrinterHostDraft(settings.printerHost);
+    setPrinterPortDraft(String(settings.printerPort));
+    setBridgeTokenDraft(settings.bridgeToken);
+  }, [settings.bridgeUrl, settings.printerHost, settings.printerPort, settings.bridgeToken]);
+
+  // A ponte é um arquivo estático do próprio site (/print-bridge.mjs): quem usa
+  // o painel não tem o repositório. O link baixa o arquivo e os comandos já
+  // usam a URL pública deste painel + o IP/porta digitados acima.
+  const bridgeFileHref = `${import.meta.env.BASE_URL}print-bridge.mjs`;
+  const bridgeFileUrl = (() => {
+    try {
+      return new URL(bridgeFileHref, window.location.origin).toString();
+    } catch {
+      return bridgeFileHref;
+    }
+  })();
+  const exampleHost = printerHostDraft.trim() || "192.168.0.50";
+  const examplePort = printerPortDraft.trim() || "9100";
+  const exampleToken = bridgeTokenDraft.trim();
+  const windowsBridgeCommand = [
+    `Invoke-WebRequest -UseBasicParsing "${bridgeFileUrl}" -OutFile print-bridge.mjs`,
+    `$env:PRINTER_HOST="${exampleHost}"`,
+    `$env:PRINTER_PORT="${examplePort}"`,
+    '$env:BRIDGE_PORT="9123"',
+    ...(exampleToken ? [`$env:BRIDGE_TOKEN='${exampleToken.replace(/'/g, "''")}'`] : []),
+    "node print-bridge.mjs",
+  ].join("; ");
+  const unixBridgeEnv = [
+    `PRINTER_HOST="${exampleHost}"`,
+    `PRINTER_PORT="${examplePort}"`,
+    'BRIDGE_PORT="9123"',
+    ...(exampleToken ? [`BRIDGE_TOKEN='${exampleToken.replace(/'/g, "'\\''")}'`] : []),
+  ].join(" ");
+  const unixBridgeCommand = `curl -fsSL "${bridgeFileUrl}" -o print-bridge.mjs && ${unixBridgeEnv} node print-bridge.mjs`;
+
+  const copyBridgeCommand = async (kind: "win" | "unix", command: string) => {
+    const ok = await copyText(command);
+    if (!ok) {
+      setBridgeNotice({
+        ok: false,
+        text: "Não foi possível copiar o comando - selecione o texto e copie manualmente.",
+      });
+      return;
+    }
+    setCopiedBridgeCommand(kind);
+    window.setTimeout(() => setCopiedBridgeCommand(null), 2000);
+  };
+
+  const runBridgeTest = async () => {
+    setBridgeNotice(null);
+    if (!bridgeUrlDraft.trim()) {
+      setBridgeNotice({
+        ok: false,
+        text: "Informe a URL da ponte (ex.: http://127.0.0.1:9123/print).",
+      });
+      return;
+    }
+    setTestingBridge(true);
+    try {
+      const result = await testBridge({
+        bridgeUrl: normalizeBridgeUrl(bridgeUrlDraft),
+        token: bridgeTokenDraft,
+      });
+      setBridgeNotice({ ok: result.ok, text: result.message });
+    } finally {
+      setTestingBridge(false);
+    }
+  };
+
+  const saveBridge = async () => {
+    setBridgeNotice(null);
+    let normalizedUrl = "";
+    if (bridgeUrlDraft.trim()) {
+      normalizedUrl = normalizeBridgeUrl(bridgeUrlDraft);
+      try {
+        const parsed = new URL(normalizedUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+          throw new Error("protocol");
+      } catch {
+        setBridgeNotice({
+          ok: false,
+          text: "URL da ponte inválida. Use o formato http://127.0.0.1:9123/print.",
+        });
+        return;
+      }
+    }
+    const portRaw = printerPortDraft.trim();
+    const port = portRaw === "" ? 9100 : Number(portRaw);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      setBridgeNotice({
+        ok: false,
+        text: "Porta TCP inválida. Use um número entre 1 e 65535 (padrão 9100).",
+      });
+      return;
+    }
+    const next: PrintSettings = {
+      ...settings,
+      bridgeUrl: normalizedUrl,
+      printerHost: printerHostDraft.trim(),
+      printerPort: port,
+      bridgeToken: bridgeTokenDraft.trim(),
+    };
+    setSavingBridge(true);
+    try {
+      const error = await saveSettings(next);
+      if (error) {
+        setBridgeNotice({ ok: false, text: error });
+        return;
+      }
+      setBridgeNotice({
+        ok: true,
+        text: normalizedUrl
+          ? "Impressora de rede salva. As próximas comandas saem por ela."
+          : "Ponte de rede desativada.",
+      });
+    } finally {
+      setSavingBridge(false);
+    }
   };
 
   const connect = async (kind: "usb" | "serial") => {
@@ -314,7 +473,8 @@ export function Kitchen({
     if (error) showToast(error, true);
   };
 
-  // D9: um só botão — conectada sai ESC/POS, senão abre o diálogo do SO.
+  // D9: um só botão - USB/Serial conectada sai ESC/POS; senão, se a ponte de
+  // rede estiver configurada, sai por ela; por último abre o diálogo do SO.
   const emit = async (order: Order) => {
     const options = { restaurantName, paperWidth: settings.paperWidth };
     if (getPrinterState().status === "connected") {
@@ -322,17 +482,28 @@ export function Kitchen({
       showToast(error ?? "Comanda enviada para a impressora", Boolean(error));
       return;
     }
+    if (isBridgeConfigured(settings)) {
+      const error = await printViaBridge({
+        bridgeUrl: settings.bridgeUrl,
+        host: settings.printerHost,
+        port: settings.printerPort,
+        token: settings.bridgeToken,
+        bytes: ticketEscpos(order, options),
+      });
+      showToast(error ?? "Comanda enviada pela ponte de rede", Boolean(error));
+      return;
+    }
     const error = printTicket(order, options);
     showToast(error ?? "Comanda aberta para impressão", Boolean(error));
   };
 
-  // D8: diff de ids `received` a partir da montagem — o que já estava no KDS
+  // D8: diff de ids `received` a partir da montagem - o que já estava no KDS
   // não imprime (não vira backlog) e a emissão automática não exibe toast.
   // O mesmo diff dispara o beep de pedido novo quando o som foi armado.
   const seenReceived = useRef<Set<string> | null>(null);
 
   // Alerta sonoro (P4): som LIGADO por padrão, preferência/volume persistidos
-  // por aparelho e destravamento do áudio no primeiro toque na tela — a tela
+  // por aparelho e destravamento do áudio no primeiro toque na tela - a tela
   // é dona do hook; os SoundControls abaixo são só a UI da mesma instância.
   const sound = useAreaSound("kitchen");
 
@@ -347,17 +518,28 @@ export function Kitchen({
     for (const order of received) known.add(order.id);
     if (!fresh.length) return;
     sound.beep();
-    if (!settings.autoPrint || getPrinterState().status !== "connected") return;
+    if (!settings.autoPrint) return;
+    const usbReady = getPrinterState().status === "connected";
+    const bridgeReady = isBridgeConfigured(settings);
+    if (!usbReady && !bridgeReady) return;
     for (const order of fresh) {
-      void printEscpos(
-        ticketEscpos(order, { restaurantName, paperWidth: settings.paperWidth }),
-      ).then((error) => {
+      const bytes = ticketEscpos(order, { restaurantName, paperWidth: settings.paperWidth });
+      const sending = usbReady
+        ? printEscpos(bytes)
+        : printViaBridge({
+            bridgeUrl: settings.bridgeUrl,
+            host: settings.printerHost,
+            port: settings.printerPort,
+            token: settings.bridgeToken,
+            bytes,
+          });
+      void sending.then((error) => {
         if (error) showToast(error, true);
       });
     }
   }, [orders, settings, restaurantName, sound.beep]);
 
-  // P2 (migração 40): a cozinha só vê pedido que tenha item de rota cozinha —
+  // P2 (migração 40): a cozinha só vê pedido que tenha item de rota cozinha -
   // bebida/balcão mora na aba "Balcão" do Caixa, e delivery tem fluxo próprio
   // (delivery_orders, seção Delivery do painel). Item sem rota (banco antigo)
   // conta como cozinha: a cozinha nunca deixa de ver nada.
@@ -383,6 +565,9 @@ export function Kitchen({
               volume={sound.prefs.volume}
               onToggle={() => void sound.toggle()}
               onVolume={sound.setVolume}
+              onTest={() => void sound.test()}
+              title="Alerta sonoro da cozinha"
+              description="Apita quando entra um pedido novo no painel da cozinha."
             />
             <button type="button" onClick={() => setPrinterOpen(true)} className="btn-secondary">
               <Printer size={15} /> Impressora
@@ -434,7 +619,7 @@ export function Kitchen({
                 .filter((order) => order.status === status)
                 .map((order) => {
                   // S8 (D3): pedido sinalizado pela régua ainda espera o
-                  // garçom — card amarelo e "Iniciar preparo" travado.
+                  // garçom - card amarelo e "Iniciar preparo" travado.
                   const needsConfirm = order.requiresConfirmation === true;
                   const reasons = confirmationReasons(order);
                   return (
@@ -449,7 +634,9 @@ export function Kitchen({
                       <div className="flex items-start justify-between">
                         <div>
                           <p className="text-[15px] font-extrabold text-[#25382c] flex items-center gap-2">
-                            Mesa {String(order.table).padStart(2, "0")}{" "}
+                            {order.table === 0
+                              ? "Balcão"
+                              : `Mesa ${String(order.table).padStart(2, "0")}`}{" "}
                             <span className="font-normal text-[#9ba59b]">—</span> {order.name}
                           </p>
                           <p className="mt-1 text-[10px] text-[#9ba59c]">Pedido #{order.id}</p>
@@ -487,7 +674,7 @@ export function Kitchen({
                         </div>
                       )}
                       <div className="my-4 border-t border-dashed border-[#e4e9e0]" />
-                      {/* P2: o card mostra só os itens que a cozinha prepara —
+                      {/* P2: o card mostra só os itens que a cozinha prepara -
                           bebida/balcão é da aba "Balcão" do Caixa. */}
                       <div className="space-y-3">
                         {order.items
@@ -530,7 +717,7 @@ export function Kitchen({
                         )}
                         {status === "ready" && (
                           <a
-                            href={`https://wa.me/${order.phone || ""}?text=${encodeURIComponent(`Olá, ${order.name}! Seu pedido da Mesa ${String(order.table).padStart(2, "0")} está pronto. Equipe ${restaurantName}.`)}`}
+                            href={`https://wa.me/${order.phone || ""}?text=${encodeURIComponent(`Olá, ${order.name}! Seu pedido ${order.table === 0 ? "do Balcão" : `da Mesa ${String(order.table).padStart(2, "0")}`} está pronto. Equipe ${restaurantName}.`)}`}
                             target="_blank"
                             rel="noreferrer"
                             className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#e4f5e7] px-3 py-3 text-[12px] font-bold text-[#308052] hover:bg-[#d3eed9]"
@@ -544,7 +731,10 @@ export function Kitchen({
                           <button
                             type="button"
                             onClick={() => {
-                              const onde = `Mesa ${String(order.table).padStart(2, "0")}`;
+                              const onde =
+                                order.table === 0
+                                  ? "Balcão"
+                                  : `Mesa ${String(order.table).padStart(2, "0")}`;
                               if (
                                 window.confirm(
                                   `Cancelar o pedido de ${order.name} (${onde})? Ele sai do preparo e some das vendas.`,
@@ -604,7 +794,7 @@ export function Kitchen({
             aria-label="Impressora da cozinha"
             tabIndex={-1}
             autoFocus
-            className="w-full max-w-[470px] rounded-2xl bg-white p-6 shadow-2xl focus:outline-none"
+            className="max-h-[90vh] w-full max-w-[500px] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl focus:outline-none"
           >
             <div className="flex items-center justify-between">
               <h2 className="section-title">Impressora da cozinha</h2>
@@ -621,7 +811,7 @@ export function Kitchen({
             <p className="mt-6 text-[12px] font-semibold text-[#6c7b70]">Estado</p>
             <p
               className={`mt-1 text-[13px] font-bold ${
-                connected
+                directReady
                   ? "text-[#39885a]"
                   : printer.status === "error"
                     ? "text-[#bd6a4d]"
@@ -629,10 +819,16 @@ export function Kitchen({
               }`}
             >
               {connected
-                ? `Conectada ✓ — ${printer.label ?? "impressora"}`
-                : printer.status === "error"
-                  ? "Falha na conexão"
-                  : "Não conectada"}
+                ? `Conectada ✓ - ${printer.label ?? "impressora"}`
+                : bridgeConfigured
+                  ? `Ponte de rede ✓${
+                      settings.printerHost
+                        ? ` - ${settings.printerHost}:${settings.printerPort}`
+                        : " - IP da impressora vem da ponte"
+                    }`
+                  : printer.status === "error"
+                    ? "Falha na conexão"
+                    : "Não conectada"}
             </p>
 
             {supported ? (
@@ -666,16 +862,204 @@ export function Kitchen({
                 </div>
                 <p className="mt-3 text-[11px] leading-5 text-[#8c968e]">
                   Se o Windows bloquear a USB (driver <code>usbprint.sys</code>), use Conectar
-                  (Serial) — chips CH340/CP2102. Último recurso: instale o driver WinUSB com o
+                  (Serial) - chips CH340/CP2102. Último recurso: instale o driver WinUSB com o
                   Zadig.
                 </p>
               </>
             ) : (
               <p className="mt-4 rounded-xl border border-[#edf0ea] bg-[#fafbf8] px-4 py-3 text-[12px] leading-5 text-[#7f8f82]">
-                Impressão direta disponível só em Chrome/Edge (desktop). Neste navegador a comanda
-                sai pelo diálogo de impressão do sistema.
+                Conexão direta USB/Serial disponível só em Chrome/Edge (desktop). Neste navegador
+                use a ponte de rede abaixo ou o diálogo de impressão do sistema.
               </p>
             )}
+
+            <div className="mt-6 border-t border-[#edf0ea] pt-5">
+              <div className="flex items-center gap-2">
+                <Wifi size={15} className="text-[#39885a]" />
+                <p className="text-[12px] font-semibold">Impressora de rede (TCP 9100)</p>
+              </div>
+              <p className="mt-1 text-[11px] leading-5 text-[#8c968e]">
+                O computador do restaurante não precisa ter o sistema instalado: baixe a ponte
+                abaixo (ou use o comando em “Como rodar”) e rode no computador ligado à mesma rede
+                da impressora. Depois informe a URL da ponte. Com ela salva, as comandas saem
+                direto na impressora de rede, sem diálogo do navegador.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <a
+                  href={bridgeFileHref}
+                  download="print-bridge.mjs"
+                  className="btn-secondary min-h-[36px] px-3 text-[11px]"
+                >
+                  <Download size={14} /> Baixar print-bridge.mjs
+                </a>
+                <span className="text-[10px] leading-4 text-[#97a398]">
+                  Arquivo oficial da ponte, servido direto por este site.
+                </span>
+              </div>
+
+              <label
+                className="mt-3 block text-[11px] font-bold text-[#354e3b]"
+                htmlFor="bridge-url"
+              >
+                URL da ponte
+                <input
+                  id="bridge-url"
+                  value={bridgeUrlDraft}
+                  onChange={(event) => setBridgeUrlDraft(event.target.value)}
+                  placeholder="http://127.0.0.1:9123/print"
+                  className="input-field mt-1.5 w-full font-mono text-[11px]"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+
+              <div className="mt-3 grid grid-cols-[1fr_110px] gap-2">
+                <label
+                  className="block text-[11px] font-bold text-[#354e3b]"
+                  htmlFor="bridge-host"
+                >
+                  IP da impressora
+                  <input
+                    id="bridge-host"
+                    value={printerHostDraft}
+                    onChange={(event) => setPrinterHostDraft(event.target.value)}
+                    placeholder="192.168.0.50"
+                    className="input-field mt-1.5 w-full font-mono text-[11px]"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <label
+                  className="block text-[11px] font-bold text-[#354e3b]"
+                  htmlFor="bridge-port"
+                >
+                  Porta TCP
+                  <input
+                    id="bridge-port"
+                    inputMode="numeric"
+                    value={printerPortDraft}
+                    onChange={(event) =>
+                      setPrinterPortDraft(event.target.value.replace(/\D/g, ""))
+                    }
+                    placeholder="9100"
+                    className="input-field mt-1.5 w-full font-mono text-[11px]"
+                    autoComplete="off"
+                  />
+                </label>
+              </div>
+              <p className="mt-1 text-[10px] leading-4 text-[#97a398]">
+                O IP/porta acima vão junto com cada comanda e têm prioridade sobre o{" "}
+                <code>PRINTER_HOST</code> da ponte. Deixe o IP vazio para usar o padrão da ponte.
+              </p>
+
+              <label
+                className="mt-3 block text-[11px] font-bold text-[#354e3b]"
+                htmlFor="bridge-token"
+              >
+                Token da ponte (opcional)
+                <input
+                  id="bridge-token"
+                  value={bridgeTokenDraft}
+                  onChange={(event) => setBridgeTokenDraft(event.target.value)}
+                  placeholder="Só se a ponte rodar com BRIDGE_TOKEN"
+                  className="input-field mt-1.5 w-full font-mono text-[11px]"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+
+              {bridgeNotice && (
+                <p
+                  role={bridgeNotice.ok ? "status" : "alert"}
+                  className={`mt-3 rounded-lg px-3 py-2 text-[11px] leading-5 ${
+                    bridgeNotice.ok
+                      ? "bg-[#edf7e9] text-[#3e774a]"
+                      : "bg-[#fff1ed] text-[#ba604d]"
+                  }`}
+                >
+                  {bridgeNotice.text}
+                </p>
+              )}
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary min-h-[36px] px-3 text-[11px]"
+                  disabled={testingBridge}
+                  onClick={() => void runBridgeTest()}
+                >
+                  {testingBridge ? "Testando..." : "Testar conexão"}
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary min-h-[36px] px-3 text-[11px]"
+                  disabled={savingBridge}
+                  onClick={() => void saveBridge()}
+                >
+                  {savingBridge ? "Salvando..." : "Salvar impressora de rede"}
+                </button>
+              </div>
+
+              <details className="mt-3 rounded-xl border border-[#e8ece5] bg-[#fafbf8] p-3 text-[11px] leading-5 text-[#6d7c70]">
+                <summary className="cursor-pointer font-bold text-[#4d6353]">
+                  Como rodar a ponte no restaurante (sem instalar o sistema)
+                </summary>
+                <p className="mt-2">
+                  No computador ligado à mesma rede da impressora, só é preciso ter o Node.js 18+
+                  instalado (<a
+                    href="https://nodejs.org/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-[#39885a] underline"
+                  >
+                    nodejs.org
+                  </a>
+                  ). Baixe o arquivo pelo botão acima ou copie um dos comandos abaixo - eles já
+                  baixam a versão atual direto deste site e iniciam a ponte.
+                </p>
+                <p className="mt-2 font-semibold text-[#4d6353]">Windows (PowerShell)</p>
+                <div className="relative mt-1">
+                  <pre className="overflow-x-auto rounded-lg bg-white p-2 pr-16 font-mono text-[10px] text-[#3d5744] ring-1 ring-[#e8ece5]">
+                    {windowsBridgeCommand}
+                  </pre>
+                  <button
+                    type="button"
+                    aria-label="Copiar comando Windows"
+                    onClick={() => void copyBridgeCommand("win", windowsBridgeCommand)}
+                    className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-md border border-[#e3e9e0] bg-white px-2 py-1 text-[10px] font-bold text-[#4d6353] hover:bg-[#f1f6ef]"
+                  >
+                    {copiedBridgeCommand === "win" ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedBridgeCommand === "win" ? "Copiado" : "Copiar"}
+                  </button>
+                </div>
+                <p className="mt-2 font-semibold text-[#4d6353]">Linux / macOS</p>
+                <div className="relative mt-1">
+                  <pre className="overflow-x-auto rounded-lg bg-white p-2 pr-16 font-mono text-[10px] text-[#3d5744] ring-1 ring-[#e8ece5]">
+                    {unixBridgeCommand}
+                  </pre>
+                  <button
+                    type="button"
+                    aria-label="Copiar comando Linux/macOS"
+                    onClick={() => void copyBridgeCommand("unix", unixBridgeCommand)}
+                    className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-md border border-[#e3e9e0] bg-white px-2 py-1 text-[10px] font-bold text-[#4d6353] hover:bg-[#f1f6ef]"
+                  >
+                    {copiedBridgeCommand === "unix" ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedBridgeCommand === "unix" ? "Copiado" : "Copiar"}
+                  </button>
+                </div>
+                <p className="mt-2">
+                  O comando baixa o <code>print-bridge.mjs</code> na pasta atual e o executa. Deixe
+                  o terminal aberto enquanto o restaurante estiver imprimindo; se fechar, a ponte
+                  para. Se você já baixou o arquivo pelo botão, basta rodar{" "}
+                  <code>node print-bridge.mjs</code> na pasta onde ele foi salvo.
+                </p>
+                <p className="mt-2">
+                  A URL da ponte fica <code>http://127.0.0.1:9123/print</code>. Em painel HTTPS,
+                  use <code>127.0.0.1</code> ou <code>localhost</code> na URL da ponte - o navegador
+                  bloqueia chamadas HTTP para outros IPs a partir de páginas HTTPS.
+                </p>
+              </details>
+            </div>
 
             <p className="mt-6 text-[12px] font-semibold">Largura do papel</p>
             <div className="mt-2 flex gap-2">
@@ -698,14 +1082,16 @@ export function Kitchen({
             <p className="mt-6 text-[12px] font-semibold">Impressão automática</p>
             <label
               className={`mt-2 flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${
-                connected ? "border-[#e3e9e0]" : "cursor-not-allowed border-[#edf0ea] bg-[#fafbf8]"
+                directReady
+                  ? "border-[#e3e9e0]"
+                  : "cursor-not-allowed border-[#edf0ea] bg-[#fafbf8]"
               }`}
             >
               <input
                 type="checkbox"
                 className="mt-0.5 accent-[#2d6040]"
                 checked={settings.autoPrint}
-                disabled={!connected}
+                disabled={!directReady}
                 onChange={(event) =>
                   void saveSettings({ ...settings, autoPrint: event.target.checked })
                 }
@@ -715,11 +1101,11 @@ export function Kitchen({
                   Imprimir automático ao chegar pedido
                 </span>
                 <span className="mt-1 block text-[11px] leading-5 text-[#8c968e]">
-                  {connected
-                    ? "A comanda nova sai sozinha, sem clique."
-                    : supported
-                      ? "Conecte uma impressora para ativar."
-                      : "Indisponível sem impressão direta (Chrome/Edge desktop)."}
+                  {directReady
+                    ? connected
+                      ? "A comanda nova sai sozinha, sem clique."
+                      : "A comanda nova sai sozinha pela ponte de rede, sem clique."
+                    : "Conecte uma impressora USB/Serial ou salve a ponte de rede para ativar."}
                 </span>
               </span>
             </label>
@@ -787,7 +1173,7 @@ type CouponDraft = {
 };
 
 // ============================================================
-// Fase 3: DeliveryTab — Configuração de delivery próprio
+// Fase 3: DeliveryTab - Configuração de delivery próprio
 // ============================================================
 function DeliveryTab({
   restaurantId,
@@ -852,7 +1238,7 @@ function DeliveryTab({
 
   const handleSaveSettings = async () => {
     if (planBlocked) {
-      setNotice("Assinatura bloqueada — regularize o plano para editar o delivery.");
+      setNotice("Assinatura bloqueada - regularize o plano para editar o delivery.");
       return;
     }
     setSaving(true);
@@ -860,7 +1246,7 @@ function DeliveryTab({
       const { saveDeliverySettings } = await import("./lib/realdata");
       const error = await saveDeliverySettings(restaurantId, {
         enabled,
-        takeout_enabled: takeoutEnabled,
+        takeout_enabled: false,
         min_order_cents: minOrderCents,
         prep_time_min: prepTimeMin,
         hours: hoursDraft,
@@ -880,7 +1266,7 @@ function DeliveryTab({
 
   const handlePauseToggle = async () => {
     if (planBlocked) {
-      setNotice("Assinatura bloqueada — regularize o plano para pausar/retomar.");
+      setNotice("Assinatura bloqueada - regularize o plano para pausar/retomar.");
       return;
     }
     const newPauseUntil = pauseUntil ? null : new Date(Date.now() + 3600000).toISOString(); // 1 hora default
@@ -900,7 +1286,7 @@ function DeliveryTab({
 
   const handleSaveZone = async () => {
     if (planBlocked) {
-      setNotice("Assinatura bloqueada — regularize o plano para editar zonas.");
+      setNotice("Assinatura bloqueada - regularize o plano para editar zonas.");
       return;
     }
     if (!zoneDraft.name || !zoneDraft.polygon) {
@@ -941,7 +1327,7 @@ function DeliveryTab({
     )
       return;
     if (planBlocked) {
-      setNotice("Assinatura bloqueada — regularize o plano para excluir zonas.");
+      setNotice("Assinatura bloqueada - regularize o plano para excluir zonas.");
       return;
     }
     setSaving(true);
@@ -984,14 +1370,14 @@ function DeliveryTab({
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="section-title">Delivery & Retirada</h2>
+          <h2 className="section-title">Delivery</h2>
           <p className="mt-1 text-[12px] text-[#9aa59a]">
             Configure zonas, taxas, mínimos, horários e pausa do delivery próprio.
           </p>
         </div>
         {planBlocked && (
           <div className="rounded-lg bg-[#fff5e6] border border-[#f5e0b8] px-4 py-3 text-[11px] text-[#8b6b1e] shrink-0">
-            <span className="font-semibold">Assinatura bloqueada</span> — regularize o plano no{" "}
+            <span className="font-semibold">Assinatura bloqueada</span> - regularize o plano no{" "}
             <button onClick={() => go?.("/app/config")} className="underline ml-1">
               Settings
             </button>{" "}
@@ -1010,7 +1396,7 @@ function DeliveryTab({
       <section className="rounded-2xl border border-[#edf0ea] bg-white p-5">
         <h3 className="mb-4 text-[15px] font-bold text-[#1f3b2a]">Configurações gerais</h3>
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <label className="flex items-center gap-3 rounded-xl border-2 p-4 transition cursor-pointer">
+          <label className="flex items-center gap-3 rounded-xl border-2 p-4 transition cursor-pointer md:col-span-2">
             <input
               type="checkbox"
               checked={enabled}
@@ -1021,19 +1407,6 @@ function DeliveryTab({
             <div className="flex-1">
               <p className="font-bold text-[#1f3b2a]">Delivery ativado</p>
               <p className="text-[11px] text-[#8a968b]">Clientes podem pedir para entregar.</p>
-            </div>
-          </label>
-          <label className="flex items-center gap-3 rounded-xl border-2 p-4 transition cursor-pointer">
-            <input
-              type="checkbox"
-              checked={takeoutEnabled}
-              onChange={(e) => setTakeoutEnabled(e.target.checked)}
-              className="h-5 w-5 accent-green-600"
-              disabled={planBlocked}
-            />
-            <div className="flex-1">
-              <p className="font-bold text-[#1f3b2a]">Retirada no balcão</p>
-              <p className="text-[11px] text-[#8a968b]">Clientes retiram no local (sem taxa).</p>
             </div>
           </label>
           <div className="md:col-span-2">
@@ -1154,7 +1527,7 @@ function DeliveryTab({
             <p className="text-[12px] text-[#8a968b]">
               {pauseUntil
                 ? `Pausado até ${new Date(pauseUntil).toLocaleString("pt-BR")}.`
-                : "Delivery ativo — novos pedidos são aceitos."}
+                : "Delivery ativo - novos pedidos são aceitos."}
             </p>
           </div>
           <button
@@ -1370,7 +1743,7 @@ export function Manager({
   // Cor de destaque do restaurante (theme_color).
   accent?: string;
   // O 2º argumento é opcional: só o save de produto leva o payload de
-  // sugestões e de adicionais (D15 + Fase 1 item 1) — toggles, renomear
+  // sugestões e de adicionais (D15 + Fase 1 item 1) - toggles, renomear
   // categoria e delete continuam sem.
   onProducts: (
     products: Product[],
@@ -1381,18 +1754,18 @@ export function Manager({
   selfId: string;
   qrPrefix?: string;
   canManageTeam?: boolean;
-  // Modo consulta (spec 2026-10-18): assinatura bloqueada — os mutadores
+  // Modo consulta (spec 2026-10-18): assinatura bloqueada - os mutadores
   // internos (cupom/equipe) recusam; os demais caminhos já voltam pelo App.
   planBlocked?: boolean;
   restaurantName?: string;
   logoUrl?: string;
-  // Slug público do restaurante — monta o link do cardápio (menuUrl) para o
+  // Slug público do restaurante - monta o link do cardápio (menuUrl) para o
   // QR da capa do PDF. Sem slug, o PDF sai sem QR.
   slug?: string;
   qrStyle?: QrStyle | null;
   onQrStyle?: (style: QrStyle) => void;
   // S8: régua anti-fraude do QR (jsonb da migração 11). `null` = banco antigo
-  // ou coluna nula — o formulário abre com os defaults (D14).
+  // ou coluna nula - o formulário abre com os defaults (D14).
   security?: SecuritySettings | null;
   onSecurity?: (settings: SecuritySettings) => Promise<string | null>;
   // S10 Fase 5 (D15): aba "Pagamentos". Sem canManagePayments a aba abre
@@ -1418,14 +1791,20 @@ export function Manager({
     | "tv"
     | "delivery"
     | "avaliacoes"
+    | "metricas"
+    | "insumos"
   >("products");
-  // Fase 1 (item 2): aba "TV de pedidos" — config das colunas da migração 28
+  // Fase 1 (item 2): aba "TV de pedidos" - config das colunas da migração 28
   // lida/salva direto na `restaurants` (molde do securityDraft: rascunho
   // local + save explícito). Carrega só quando a aba é aberta.
   const [tvConfig, setTvConfig] = useState<TvConfig | null>(null);
   const [tvLoaded, setTvLoaded] = useState(false);
   const [tvHoldDraft, setTvHoldDraft] = useState("60");
   const [tvNotice, setTvNotice] = useState("");
+  const tabsBarRef = useRef<HTMLDivElement | null>(null);
+  const scrollTabs = (delta: number) => {
+    tabsBarRef.current?.scrollBy({ left: delta, behavior: "smooth" });
+  };
   const [tvBusy, setTvBusy] = useState(false);
   const [tvCopied, setTvCopied] = useState(false);
   useEffect(() => {
@@ -1445,7 +1824,7 @@ export function Manager({
 
   const saveTvPatch = async (patch: { token?: string | null; hold?: number }, success: string) => {
     if (planBlocked) {
-      setTvNotice("Assinatura bloqueada — regularize o plano para editar a TV.");
+      setTvNotice("Assinatura bloqueada - regularize o plano para editar a TV.");
       return;
     }
     setTvBusy(true);
@@ -1466,7 +1845,7 @@ export function Manager({
   };
 
   const activateTv = async () => {
-    await saveTvPatch({ token: generateTvToken() }, "TV ativada — copie o link abaixo.");
+    await saveTvPatch({ token: generateTvToken() }, "TV ativada - copie o link abaixo.");
     setTvCopied(false);
   };
 
@@ -1474,7 +1853,7 @@ export function Manager({
     if (!window.confirm("Gerar um novo link? O link atual para de funcionar na hora.")) return;
     await saveTvPatch(
       { token: generateTvToken() },
-      "Novo link gerado — o antigo parou de funcionar.",
+      "Novo link gerado - o antigo parou de funcionar.",
     );
     setTvCopied(false);
   };
@@ -1504,12 +1883,12 @@ export function Manager({
       setTvCopied(true);
       window.setTimeout(() => setTvCopied(false), 2000);
     } catch {
-      setTvNotice("Não foi possível copiar — selecione o link e copie manualmente.");
+      setTvNotice("Não foi possível copiar - selecione o link e copie manualmente.");
     }
   };
 
   // Spec 2026-12-23 + follow-up 2026-12-24: o PDF herda a moldura temática
-  // salva no QR (qr_style) — capa e páginas internas pintadas com a MESMA
+  // salva no QR (qr_style) - capa e páginas internas pintadas com a MESMA
   // linguagem do designer, QR do cardápio na capa; sem canvas/estilo tudo cai
   // nos fallbacks vetoriais. Exportar nunca pode falhar.
   const handleExportMenuPdf = async () => {
@@ -1536,7 +1915,7 @@ export function Manager({
   const [qrDraft, setQrDraft] = useState<QrStyle>(() =>
     normalizeQrStyle(qrStyle ?? defaultQrStyle),
   );
-  // S8: formulário da aba "Segurança". Mesmo molde do qrDraft — rascunho
+  // S8: formulário da aba "Segurança". Mesmo molde do qrDraft - rascunho
   // local, save explícito, e o valor volta do banco no reload.
   const [securityDraft, setSecurityDraft] = useState<SecuritySettings>(
     () => normalizeSecuritySettings(security) ?? DEFAULT_SECURITY_SETTINGS,
@@ -1558,7 +1937,7 @@ export function Manager({
     setSecurityNotice("Régua anti-fraude salva.");
     window.setTimeout(() => setSecurityNotice(""), 4000);
   };
-  // S10 Fase 5: formulário da aba "Pagamentos" — mesmo molde do securityDraft
+  // S10 Fase 5: formulário da aba "Pagamentos" - mesmo molde do securityDraft
   // (rascunho local, save explícito; o valor volta do banco no reload).
   const [payDraft, setPayDraft] = useState<PaymentConfig>(
     () => paymentConfig ?? DEFAULT_PAYMENT_CONFIG,
@@ -1580,7 +1959,50 @@ export function Manager({
     setPaymentsNotice("Pagamentos salvos.");
     window.setTimeout(() => setPaymentsNotice(""), 4000);
   };
-  // Emitente do recibo (spec 2026-12-24) — mesmo molde do payDraft (rascunho
+  // Migração 48: maquininha (cartão). A credencial nunca volta do servidor -
+  // config_status devolve só a PRESENÇA; a SK do Pagar.me é salva pela edge
+  // function (private.card_secrets, service_role).
+  const [machineStatus, setMachineStatus] = useState<CardMachineConfigStatus | null>(null);
+  const [machineTerminals, setMachineTerminals] = useState<{ id: string; mode: string }[]>([]);
+  const [terminalsLoading, setTerminalsLoading] = useState(false);
+  const [pagarmeKeyDraft, setPagarmeKeyDraft] = useState("");
+  const [pagarmeKeySaving, setPagarmeKeySaving] = useState(false);
+  const [machineNotice, setMachineNotice] = useState("");
+  const reloadMachineStatus = async () => {
+    setMachineStatus(await fetchMachineConfig(restaurantId));
+  };
+  const loadMachineTerminals = async () => {
+    setTerminalsLoading(true);
+    const { terminals, error } = await listMachineTerminals(restaurantId);
+    setTerminalsLoading(false);
+    if (error) {
+      toast(friendlyError(error, "Não foi possível listar os terminais."), "error");
+      return;
+    }
+    setMachineTerminals(terminals);
+    setPayDraft((current) =>
+      terminals.length && !current.cardTerminalId
+        ? { ...current, cardTerminalId: terminals[0].id }
+        : current,
+    );
+  };
+  const savePagarmeKey = async () => {
+    setPagarmeKeySaving(true);
+    const error = await saveMachineSecret({
+      restaurantId,
+      pagarmeSecretKey: pagarmeKeyDraft.trim() || null,
+    });
+    setPagarmeKeySaving(false);
+    if (error) {
+      toast(friendlyError(error, "Não foi possível salvar a chave."), "error");
+      return;
+    }
+    setPagarmeKeyDraft("");
+    setMachineNotice("Chave da maquininha salva.");
+    window.setTimeout(() => setMachineNotice(""), 4000);
+    await reloadMachineStatus();
+  };
+  // Emitente do recibo (spec 2026-12-24) - mesmo molde do payDraft (rascunho
   // local + save explícito; o valor volta do banco no reload).
   const [issuerDraft, setIssuerDraft] = useState<Issuer>(() => issuer ?? DEFAULT_ISSUER);
   const [savingIssuer, setSavingIssuer] = useState(false);
@@ -1601,7 +2023,7 @@ export function Manager({
     window.setTimeout(() => setIssuerNotice(""), 4000);
   };
   // Cupons e status de credencial (D19): as duas leituras só rodam quando a
-  // aba abre — nada de rede nas outras abas.
+  // aba abre - nada de rede nas outras abas.
   const [coupons, setCoupons] = useState<Coupon[] | null>(null);
   const [couponsMissing, setCouponsMissing] = useState(false);
   const [oauthStatus, setOauthStatus] = useState<OauthStatus | null>(null);
@@ -1622,6 +2044,9 @@ export function Manager({
     void fetchOauthStatus(restaurantId).then((status) => {
       if (!cancelled) setOauthStatus(status);
     });
+    void fetchMachineConfig(restaurantId).then((status) => {
+      if (!cancelled) setMachineStatus(status);
+    });
     return () => {
       cancelled = true;
     };
@@ -1634,7 +2059,7 @@ export function Manager({
     // Ativo/inativo sem modal: save reenvia a linha inteira (o toggle é a
     // única coluna que muda; sem DELETE na tabela, is_active desliga o cupom.
     if (planBlocked) {
-      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
+      toast("Assinatura bloqueada - assine para religar o cardápio.", "info");
       return;
     }
     const error = await saveCoupon({
@@ -1671,7 +2096,7 @@ export function Manager({
   const saveCouponDraft = async () => {
     if (!couponDraft) return;
     if (planBlocked) {
-      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
+      toast("Assinatura bloqueada - assine para religar o cardápio.", "info");
       return;
     }
     const code = couponDraft.code.trim().toUpperCase();
@@ -1741,7 +2166,7 @@ export function Manager({
   // da lista de sugestões, no mesmo padrão de input do resto do painel.
   const [suggestedIds, setSuggestedIds] = useState<string[]>([]);
   const [suggestionSearch, setSuggestionSearch] = useState("");
-  // Fase 1 (item 1): adicionais marcados no editor — pré-preenchidos dos
+  // Fase 1 (item 1): adicionais marcados no editor - pré-preenchidos dos
   // vínculos do produto (extras.productIds) no openEdit.
   const [extraIds, setExtraIds] = useState<string[]>([]);
   const [form, setForm] = useState({
@@ -1758,9 +2183,11 @@ export function Manager({
     windows: [] as ProductWindow[],
     // Migração 34: preço "de"/riscado (display only). Vazio = sem desconto.
     compareAt: "",
-    // P2 (migração 40): para onde o produto vai — cozinha (preparo) ou
+    // P2 (migração 40): para onde o produto vai - cozinha (preparo) ou
     // balcão (bebidas etc. que o caixa atende). Ausente = cozinha.
     route: "cozinha" as "cozinha" | "balcao",
+    // Migração 43: tempo estimado de preparo (minutos, opcional).
+    prepTime: "",
   });
   const [newCategory, setNewCategory] = useState("");
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
@@ -1768,7 +2195,7 @@ export function Manager({
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [teamError, setTeamError] = useState("");
   const [teamVersion, setTeamVersion] = useState(0);
-  // Auditoria 2026-10-29, item 13: trava do "Remover da equipe" — sem ela,
+  // Auditoria 2026-10-29, item 13: trava do "Remover da equipe" - sem ela,
   // duplo clique disparava duas remoções (a 2ª nascia erro fantasma).
   const [teamBusy, setTeamBusy] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
@@ -1833,7 +2260,7 @@ export function Manager({
       return;
     }
     if (planBlocked) {
-      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
+      toast("Assinatura bloqueada - assine para religar o cardápio.", "info");
       return;
     }
     setExtraBusy(true);
@@ -1854,7 +2281,7 @@ export function Manager({
   };
   const applyExtraToggle = async (extra: AdminExtra) => {
     if (planBlocked) {
-      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
+      toast("Assinatura bloqueada - assine para religar o cardápio.", "info");
       return;
     }
     const error = await saveExtra({
@@ -1874,7 +2301,7 @@ export function Manager({
     if (!window.confirm(`Excluir o adicional "${extra.label}"? Pedidos antigos guardam a cópia.`))
       return;
     if (planBlocked) {
-      toast("Assinatura bloqueada — assine para religar o cardápio.", "info");
+      toast("Assinatura bloqueada - assine para religar o cardápio.", "info");
       return;
     }
     const error = await deleteExtra(extra.id);
@@ -1886,7 +2313,7 @@ export function Manager({
   };
   const openEdit = (product: Product | "new") => {
     // Modo consulta (spec 2026-10-18): sem o editor não existe "novo produto"
-    // nem "editar" — os cards continuam legíveis.
+    // nem "editar" - os cards continuam legíveis.
     if (planBlocked) return;
     setEditing(product);
     setSuggestionSearch("");
@@ -1915,6 +2342,7 @@ export function Manager({
             windows: [],
             compareAt: "",
             route: "cozinha",
+            prepTime: "",
           }
         : {
             name: product.name,
@@ -1929,6 +2357,7 @@ export function Manager({
             windows: (product.windows ?? []).map((w) => ({ ...w, days: [...w.days] })),
             compareAt: product.compareAtPrice != null ? String(product.compareAtPrice) : "",
             route: product.route === "balcao" ? "balcao" : "cozinha",
+            prepTime: product.prepTimeMin ? String(product.prepTimeMin) : "",
           },
     );
   };
@@ -1944,7 +2373,7 @@ export function Manager({
     }
     // Migração 34: preço "de"/riscado. Opcional; se preenchido precisa ser um
     // valor > 0 E maior que o preço atual (senão o cardápio não mostra o
-    // riscado — evitar cadastro mudo que não aparece em lugar nenhum).
+    // riscado - evitar cadastro mudo que não aparece em lugar nenhum).
     const compareAtRaw = form.compareAt.trim();
     let compareAtPrice: number | null = null;
     if (compareAtRaw !== "") {
@@ -1958,6 +2387,11 @@ export function Manager({
         return;
       }
     }
+    const prepRaw = form.prepTime.trim();
+    const prepTimeMin =
+      prepRaw !== "" && Number.isFinite(Number(prepRaw)) && Number(prepRaw) > 0
+        ? Math.max(1, Math.min(240, Math.round(Number(prepRaw))))
+        : null;
     const data = {
       name: form.name.trim(),
       description: form.description.trim(),
@@ -1968,10 +2402,11 @@ export function Manager({
       windows: normalizeWindows(form.windows),
       compareAtPrice,
       route: form.route,
+      prepTimeMin,
     };
     // D15: o payload de sugestões sai só daqui (os outros call sites de
     // `onProducts` continuam sem). O id do produto novo nasce no cliente, então
-    // os pares usam o mesmo id — e o insert do produto roda antes no App,
+    // os pares usam o mesmo id - e o insert do produto roda antes no App,
     // mantendo a FK segura. Fase 1 (item 1): os vínculos de adicional seguem
     // o mesmo caminho (`extraIds` no mesmo payload).
     if (editing === "new") {
@@ -1981,11 +2416,17 @@ export function Manager({
         ids: suggestedIds,
         extraIds,
       });
+      if (prepTimeMin !== null) {
+        window.setTimeout(() => void updateProductPrepTime(id, prepTimeMin), 900);
+      }
     } else {
       onProducts(
         products.map((product) => (product.id === editing.id ? { ...product, ...data } : product)),
         { productId: editing.id, ids: suggestedIds, extraIds },
       );
+      if (prepTimeMin !== (editing.prepTimeMin ?? null)) {
+        void updateProductPrepTime(editing.id, prepTimeMin);
+      }
     }
     setEditing(null);
   };
@@ -2038,33 +2479,56 @@ export function Manager({
         />
       </div>
       <div className="overflow-hidden rounded-2xl border border-[#e8ece5] bg-white">
-        <div className="no-scrollbar flex gap-1 overflow-x-auto border-b border-[#edf0ea] px-5 pt-4">
-          {(
-            [
-              { id: "products", label: "Produtos", icon: Package },
-              { id: "categories", label: "Categorias", icon: LayoutGrid },
-              { id: "extras", label: "Adicionais", icon: Plus },
-              { id: "team", label: "Equipe & permissões", icon: Users },
-              { id: "qr", label: "QR Codes das mesas", icon: QrCode },
-              { id: "security", label: "Segurança", icon: ShieldAlert },
-              { id: "payments", label: "Pagamentos", icon: CreditCard },
-              { id: "tv", label: "TV de pedidos", icon: Tv },
-              { id: "delivery", label: "Delivery", icon: Truck },
-              { id: "avaliacoes", label: "Avaliações", icon: Star },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setTab(item.id)}
-              className={`flex shrink-0 items-center gap-2 border-b-2 px-4 pb-4 pt-2 text-[12px] font-semibold transition-colors ${
-                tab === item.id
-                  ? "border-[#315e40] text-[#315e40]"
-                  : "border-transparent text-[#99a399] hover:text-[#35513d]"
-              }`}
-            >
-              <item.icon size={16} /> {item.label}
-            </button>
-          ))}
+        <div className="relative flex items-center border-b border-[#edf0ea] bg-white">
+          <button
+            type="button"
+            aria-label="Rolar abas para a esquerda"
+            onClick={() => scrollTabs(-240)}
+            className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#e3e8df] bg-white text-[#315e40] shadow-sm transition hover:bg-[#f2f6ef] sm:ml-2 sm:flex"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <div
+            ref={tabsBarRef}
+            className="no-scrollbar flex flex-1 gap-1 overflow-x-auto px-4 pt-3 scroll-smooth"
+          >
+            {(
+              [
+                { id: "products", label: "Produtos", icon: Package },
+                { id: "metricas", label: "Métricas", icon: TrendingUp },
+                { id: "insumos", label: "Insumos & ficha", icon: FlaskConical },
+                { id: "categories", label: "Categorias", icon: LayoutGrid },
+                { id: "extras", label: "Adicionais", icon: Plus },
+                { id: "team", label: "Equipe & permissões", icon: Users },
+                { id: "qr", label: "QR Codes das mesas", icon: QrCode },
+                { id: "security", label: "Segurança", icon: ShieldAlert },
+                { id: "payments", label: "Pagamentos", icon: CreditCard },
+                { id: "tv", label: "TV de pedidos", icon: Tv },
+                { id: "delivery", label: "Delivery", icon: Truck },
+                { id: "avaliacoes", label: "Avaliações", icon: Star },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setTab(item.id)}
+                className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 pb-3.5 pt-2 text-[12px] font-semibold transition-colors ${
+                  tab === item.id
+                    ? "border-[#315e40] text-[#315e40]"
+                    : "border-transparent text-[#5f6f60] hover:text-[#315e40]"
+                }`}
+              >
+                <item.icon size={16} /> {item.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            aria-label="Rolar abas para a direita"
+            onClick={() => scrollTabs(240)}
+            className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#e3e8df] bg-white text-[#315e40] shadow-sm transition hover:bg-[#f2f6ef] sm:mr-2 sm:flex"
+          >
+            <ChevronRight size={16} />
+          </button>
         </div>
         <div className="p-5 sm:p-7">
           {tab === "products" && (
@@ -2817,7 +3281,7 @@ export function Manager({
                   />
                 </label>
                 <p className="text-[11px] leading-5 text-[#a0aaa0]">
-                  Pedido de valor igual ou maior que o limite — ou acumulado da mesa acima dele —
+                  Pedido de valor igual ou maior que o limite - ou acumulado da mesa acima dele -
                   chega amarelo na cozinha e só prepara depois da conferência. Use 0 para desligar
                   apenas esta régua.
                 </p>
@@ -2838,7 +3302,7 @@ export function Manager({
               </div>
               <p className="mt-4 text-[11px] leading-5 text-[#a0aaa0]">
                 O PIN de 4 dígitos de cada mesa é gerado sozinho quando alguém abre a comanda no QR
-                — ele aparece em <strong>Caixa &amp; mesas</strong> e é de lá que a equipe regenera
+                - ele aparece em <strong>Caixa &amp; mesas</strong> e é de lá que a equipe regenera
                 ou libera a mesa.
               </p>
             </div>
@@ -2860,7 +3324,7 @@ export function Manager({
               </div>
 
               <div className="mt-6 space-y-6">
-                {/* Provedor ativo — o checkout do PWA lê exatamente este campo. */}
+                {/* Provedor ativo - o checkout do PWA lê exatamente este campo. */}
                 <div>
                   <h3 className="text-[13px] font-extrabold text-[#1e3d2c]">Provedor ativo</h3>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -2963,7 +3427,7 @@ export function Manager({
                       </div>
                       <p className="text-[11px] leading-5 text-[#a0aaa0]">
                         O QR é montado no aparelho do cliente e a confirmação é feita pelo
-                        comprovante no caixa — sem custo de gateway.
+                        comprovante no caixa - sem custo de gateway.
                       </p>
                     </div>
                   )}
@@ -2984,7 +3448,7 @@ export function Manager({
                         />
                       </label>
                       <p className="text-[11px] leading-5 text-[#a0aaa0]">
-                        O access token fica só nos segredos do servidor (nunca aparece aqui) —{" "}
+                        O access token fica só nos segredos do servidor (nunca aparece aqui) -{" "}
                         <strong className="font-bold text-[#35513d]">
                           {oauthStatus === null
                             ? "verificando…"
@@ -3022,7 +3486,7 @@ export function Manager({
                               {oauthStatus === null
                                 ? "Verificando credenciais…"
                                 : configured
-                                  ? "Credenciais ativas em private.payment_secrets — o fluxo entra em produção após a homologação do banco (D19)."
+                                  ? "Credenciais ativas em private.payment_secrets - o fluxo entra em produção após a homologação do banco (D19)."
                                   : "Em homologação: o banco ainda não emitiu client_id/secret para esta loja (parceria pendente)."}
                             </p>
                             {oauthNotice && (
@@ -3037,7 +3501,165 @@ export function Manager({
                   )}
                 </div>
 
-                {/* Taxa de serviço — a mesma que o drawer do caixa aplica. */}
+                {/* Migração 48: maquininha (cartão). Com provedor conectado,
+                    crédito/débito/vale do caixa e do balcão enviam o valor ao
+                    terminal; sem ele, o cartão segue baixa manual. */}
+                <div className="rounded-xl border border-[#e9ece6] p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="max-w-[460px]">
+                      <p className="text-[13px] font-bold text-[#1e3d2c]">Maquininha (cartão)</p>
+                      <p className="mt-1 text-[11px] leading-5 text-[#a0aaa0]">
+                        Crédito, débito e vale-refeição no Caixa e no balcão enviam o valor para o
+                        terminal; a conta só fecha quando o provedor confirma o pagamento. Sem
+                        provedor, o cartão continua lançamento manual.
+                      </p>
+                    </div>
+                    {machineStatus && machineIsReady(machineStatus) && (
+                      <span className="rounded-full bg-[#e5f5e8] px-2.5 py-1 text-[10px] font-bold text-[#39885a]">
+                        Maquininha pronta
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    {(
+                      [
+                        { id: null, label: "Manual", hint: "Caixa lança o pagamento" },
+                        { id: "mercadopago_point", label: "Mercado Pago Point", hint: "Order via API" },
+                        { id: "pagarme_connect", label: "Stone / Ton", hint: "Pagar.me Connect" },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        disabled={!canManagePayments}
+                        onClick={() => setPayDraft({ ...payDraft, cardProvider: item.id })}
+                        className={`rounded-xl border p-4 text-left transition-colors ${
+                          payDraft.cardProvider === item.id
+                            ? "border-[#86ad82] bg-[#f3f9ef]"
+                            : "border-[#e9ece6] hover:border-[#b9c8ba]"
+                        } ${!canManagePayments ? "cursor-default opacity-75" : ""}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[12px] font-bold text-[#1e3d2c]">{item.label}</p>
+                          {payDraft.cardProvider === item.id && (
+                            <Check size={14} className="shrink-0 text-[#39885a]" />
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] text-[#89958a]">{item.hint}</p>
+                      </button>
+                    ))}
+                  </div>
+
+                  {payDraft.cardProvider === "mercadopago_point" && (
+                    <div className="mt-4 space-y-3 border-t border-[#eef1ec] pt-4">
+                      <div className="flex flex-wrap items-end gap-3">
+                        <label className="block min-w-[240px] flex-1">
+                          <span className="text-[11px] font-bold text-[#7e897f]">TERMINAL POINT</span>
+                          <select
+                            value={payDraft.cardTerminalId ?? ""}
+                            disabled={!canManagePayments}
+                            onChange={(event) =>
+                              setPayDraft({ ...payDraft, cardTerminalId: event.target.value || null })
+                            }
+                            className="input-field mt-1.5 h-10 w-full text-[12px]"
+                          >
+                            <option value="">Escolha um terminal…</option>
+                            {machineTerminals.map((terminal) => (
+                              <option key={terminal.id} value={terminal.id}>
+                                {terminal.id}
+                                {terminal.mode === "PDV" ? "" : ` (modo ${terminal.mode || "?"})`}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void loadMachineTerminals()}
+                          disabled={!canManagePayments || terminalsLoading}
+                          className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {terminalsLoading ? "Listando…" : "Listar terminais"}
+                        </button>
+                      </div>
+                      <p className="text-[11px] leading-5 text-[#a0aaa0]">
+                        O terminal precisa estar em <b>modo PDV</b> (app Point). O token usado é o
+                        mesmo do Pix dinâmico do Mercado Pago
+                        {machineStatus && !machineStatus.hasMpToken
+                          ? " - ainda não conectado para esta loja."
+                          : "."}
+                      </p>
+                    </div>
+                  )}
+
+                  {payDraft.cardProvider === "pagarme_connect" && (
+                    <div className="mt-4 space-y-3 border-t border-[#eef1ec] pt-4">
+                      <label className="block">
+                        <span className="text-[11px] font-bold text-[#7e897f]">
+                          PAGAR.ME SECRET KEY (SK)
+                        </span>
+                        <div className="mt-1.5 flex gap-2">
+                          <input
+                            type="password"
+                            value={pagarmeKeyDraft}
+                            disabled={!canManagePayments}
+                            onChange={(event) => setPagarmeKeyDraft(event.target.value)}
+                            placeholder={
+                              machineStatus?.hasPagarmeKey
+                                ? "Chave salva - informe outra para substituir"
+                                : "sk_live_…"
+                            }
+                            className="input-field h-10 flex-1 text-[12px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void savePagarmeKey()}
+                            disabled={!canManagePayments || pagarmeKeySaving || !pagarmeKeyDraft.trim()}
+                            className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {pagarmeKeySaving ? "Salvando…" : "Salvar chave"}
+                          </button>
+                        </div>
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] font-bold text-[#7e897f]">SERIAL DO(S) DEVICE(S)</span>
+                        <input
+                          value={payDraft.cardDeviceSerials.join(", ")}
+                          disabled={!canManagePayments}
+                          onChange={(event) =>
+                            setPayDraft({
+                              ...payDraft,
+                              cardDeviceSerials: event.target.value
+                                .split(",")
+                                .map((serial) => serial.trim())
+                                .filter(Boolean),
+                            })
+                          }
+                          placeholder="PB0921C470442, PB0921C470443"
+                          className="input-field mt-1.5 h-10 w-full text-[12px]"
+                        />
+                      </label>
+                      <p className="text-[11px] leading-5 text-[#a0aaa0]">
+                        Stone/Ton processa pelo Pagar.me Connect: a loja precisa de conta Pagar.me
+                        com a maquininha registrada.
+                        {machineStatus && !machineStatus.pagarmeRefererConfigured
+                          ? " Homologação da plataforma pendente (ServiceRefererName não configurado no servidor)."
+                          : ""}
+                      </p>
+                      {machineStatus?.hasPagarmeKey && (
+                        <span className="inline-block rounded-full bg-[#e5f5e8] px-2.5 py-1 text-[10px] font-bold text-[#39885a]">
+                          Chave salva
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {machineNotice && (
+                    <p className="mt-3 text-[11px] font-semibold text-[#39885a]">{machineNotice}</p>
+                  )}
+                </div>
+
+                {/* Taxa de serviço - a mesma que o drawer do caixa aplica. */}
                 <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-[#e9ece6] p-5">
                   <div className="max-w-[420px]">
                     <p className="text-[13px] font-bold text-[#1e3d2c]">Taxa de serviço</p>
@@ -3089,7 +3711,7 @@ export function Manager({
                   </div>
                 </div>
 
-                {/* Gorjeta — libera o campo no PWA do cliente. */}
+                {/* Gorjeta - libera o campo no PWA do cliente. */}
                 <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-[#e9ece6] p-5">
                   <div className="max-w-[420px]">
                     <p className="text-[13px] font-bold text-[#1e3d2c]">Gorjeta</p>
@@ -3135,7 +3757,7 @@ export function Manager({
                 )}
               </div>
 
-              {/* Dados do emitente (recibo) — spec 2026-12-24. */}
+              {/* Dados do emitente (recibo) - spec 2026-12-24. */}
               <div className="mt-8 border-t border-[#edf0ea] pt-6">
                 <div className="max-w-[560px]">
                   <h3 className="text-[13px] font-extrabold text-[#1e3d2c]">
@@ -3143,7 +3765,7 @@ export function Manager({
                   </h3>
                   <p className="mt-1 text-[11px] leading-5 text-[#a0aaa0]">
                     Razão social, documento e endereço no cabeçalho do recibo (térmico e PDF A4). O
-                    recibo comprova o pagamento — não substitui a nota fiscal.
+                    recibo comprova o pagamento - não substitui a nota fiscal.
                   </p>
                 </div>
 
@@ -3202,7 +3824,7 @@ export function Manager({
                     {issuerDraft.documento.trim() !== "" &&
                       !isValidDocumento(issuerDraft.docType, issuerDraft.documento) && (
                         <span className="mt-1 block text-[11px] font-semibold text-[#b26447]">
-                          Documento inválido — confira os dígitos.
+                          Documento inválido - confira os dígitos.
                         </span>
                       )}
                   </label>
@@ -3381,7 +4003,7 @@ export function Manager({
                 )}
               </div>
 
-              {/* Cupons (D7: escrita é de dono/gerente — o RLS cobra junto). */}
+              {/* Cupons (D7: escrita é de dono/gerente - o RLS cobra junto). */}
               <div className="mt-8 border-t border-[#edf0ea] pt-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -3420,7 +4042,7 @@ export function Manager({
                     </p>
                   ) : couponsMissing ? (
                     <p className="py-6 text-center text-[12px] text-[#a0aaa0]">
-                      Cupons indisponíveis — a migração de pagamentos ainda não foi aplicada neste
+                      Cupons indisponíveis - a migração de pagamentos ainda não foi aplicada neste
                       banco.
                     </p>
                   ) : coupons.length === 0 ? (
@@ -3505,7 +4127,7 @@ export function Manager({
                     if (event.target === event.currentTarget && !couponBusy) setCouponDraft(null);
                   }}
                   // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha
-                  // — respeitando o busy, igual ao clique fora.
+                  // - respeitando o busy, igual ao clique fora.
                   onKeyDown={(event) => {
                     if (event.key === "Escape" && !couponBusy) setCouponDraft(null);
                   }}
@@ -3692,7 +4314,7 @@ export function Manager({
                 <h2 className="section-title">TV de pedidos</h2>
                 <p className="mt-1 text-[12px] text-[#9aa59a]">
                   Tela em tempo real para o monitor da cozinha: número do pedido e primeiro nome (ou
-                  mesa) — sem telefone, itens ou valores. Abra o link no navegador da TV: o aviso de
+                  mesa) - sem telefone, itens ou valores. Abra o link no navegador da TV: o aviso de
                   pedido pronto já vem com som ligado (o navegador libera o áudio no primeiro toque)
                   e dá para mutar ou ajustar o volume no topo da própria TV.
                 </p>
@@ -3732,7 +4354,7 @@ export function Manager({
                         </div>
                         <p className="mt-1.5 text-[11px] text-[#9aa59a]">
                           Funciona em qualquer navegador, sem login. Quem tiver o link vê os pedidos
-                          da loja — guarde como segredo.
+                          da loja - guarde como segredo.
                         </p>
                       </div>
 
@@ -3782,7 +4404,7 @@ export function Manager({
                   ) : (
                     <div>
                       <p className="text-[13px] font-semibold text-[#35513d]">
-                        TV desativada — nenhum link ativo.
+                        TV desativada - nenhum link ativo.
                       </p>
                       <button
                         type="button"
@@ -3804,22 +4426,39 @@ export function Manager({
               )}
             </div>
           )}
+
+          {/* Fase 3: Aba Delivery */}
+          {tab === "delivery" && (
+            <div className="space-y-6">
+              <DeliveryTab restaurantId={restaurantId} planBlocked={planBlocked} go={go} />
+              <DriversPanel restaurantId={restaurantId} disabled={planBlocked} />
+            </div>
+          )}
+
+          {/* #2: Aba Avaliações - lê o nps_ratings que o cliente já grava (S6) */}
+          {tab === "avaliacoes" && (
+            <RatingsPanel restaurantId={restaurantId} tables={tables} />
+          )}
+
+          {/* Feed social & métricas (fotos extras, vídeos, tempo de preparo, acessos ao site e engajamento) */}
+          {tab === "metricas" && (
+            <SocialMediaManager
+              restaurantId={restaurantId}
+              products={products}
+              disabled={planBlocked}
+            />
+          )}
+
+          {/* Estoque por ficha técnica / insumos (migração 45) */}
+          {tab === "insumos" && (
+            <IngredientsPanel
+              restaurantId={restaurantId}
+              products={products}
+              disabled={planBlocked}
+            />
+          )}
         </div>
       </div>
-
-      {/* Fase 3: Aba Delivery */}
-      {tab === "delivery" && (
-        <div>
-          <DeliveryTab restaurantId={restaurantId} planBlocked={planBlocked} go={go} />
-        </div>
-      )}
-
-      {/* #2: Aba Avaliações — lê o nps_ratings que o cliente já grava (S6) */}
-      {tab === "avaliacoes" && (
-        <div className="rounded-2xl border border-[#e8ece5] bg-white p-5 sm:p-7">
-          <RatingsPanel restaurantId={restaurantId} tables={tables} />
-        </div>
-      )}
 
       {editing && (
         <div
@@ -3891,14 +4530,14 @@ export function Manager({
                 </label>
               </div>
               <label className="block text-[12px] font-semibold">
-                Preço "de" — riscado no cardápio (opcional)
+                Preço "de" - riscado no cardápio (opcional)
                 <input
                   min="0.01"
                   step="0.01"
                   type="number"
                   value={form.compareAt}
                   onChange={(event) => setForm({ ...form, compareAt: event.target.value })}
-                  placeholder="Ex.: 50,00 — o preço original, para mostrar desconto"
+                  placeholder="Ex.: 50,00 - o preço original, para mostrar desconto"
                   className="input-field mt-2 w-full"
                 />
                 <span className="mt-1.5 block text-[10.5px] font-normal leading-4 text-[#9aa59a]">
@@ -3906,7 +4545,7 @@ export function Manager({
                   R$ 35,00). Vazio = sem desconto. O valor cobrado é sempre o Preço.
                 </span>
               </label>
-              {/* P2 (migração 40): rota do produto — a cozinha só vê o que
+              {/* P2 (migração 40): rota do produto - a cozinha só vê o que
                   ela prepara; bebidas/balcão ficam na aba Balcão do Caixa. */}
               <div className="rounded-xl border border-[#edf0ea] bg-[#fafbf8] p-4">
                 <p className="text-[12px] font-semibold text-[#304135]">Para onde vai o produto?</p>
@@ -3940,6 +4579,13 @@ export function Manager({
                 label="Foto do produto"
                 previewClass="h-36 w-full"
                 hint="Uma foto apetitosa vende mais. Se ficar vazia, usamos a foto padrão."
+              />
+              <ProductMediaFields
+                restaurantId={restaurantId}
+                product={editing !== "new" ? editing : null}
+                prepTime={form.prepTime}
+                onPrepTimeChange={(prepTime) => setForm({ ...form, prepTime })}
+                disabled={planBlocked}
               />
               <div className="rounded-xl border border-[#edf0ea] bg-[#fafbf8] p-4">
                 <p className="text-[12px] font-semibold text-[#304135]">Estoque</p>
@@ -4188,7 +4834,7 @@ export function Manager({
                   </p>
                 ) : extras.length === 0 ? (
                   <p className="mt-3 text-[11px] leading-4 text-[#a0aaa0]">
-                    Nenhum adicional cadastrado — crie na aba Adicionais.
+                    Nenhum adicional cadastrado - crie na aba Adicionais.
                   </p>
                 ) : (
                   <div className="mt-3 max-h-[220px] space-y-1.5 overflow-y-auto pr-1">
@@ -4457,7 +5103,7 @@ function subscriptionBadge(restaurant: AdminRestaurant): { label: string; classN
   }
 }
 
-// O filtro casa pelo `state` derivado, não pelo rótulo cru — `desconhecido`
+// O filtro casa pelo `state` derivado, não pelo rótulo cru - `desconhecido`
 // entra em "Teste" junto com `trial`.
 function subscriptionFilterMatches(restaurant: AdminRestaurant, filter: string): boolean {
   if (filter === "Todos") return true;
@@ -4472,7 +5118,11 @@ function subscriptionFilterMatches(restaurant: AdminRestaurant, filter: string):
   return true;
 }
 
-export function SuperAdmin() {
+export function SuperAdmin({
+  onOpenRestaurant,
+}: {
+  onOpenRestaurant?: (restaurantId: string) => void;
+} = {}) {
   const [restaurants, setRestaurants] = useState<AdminRestaurant[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -4497,7 +5147,7 @@ export function SuperAdmin() {
       cancelled = true;
     };
   }, [version]);
-  // Contagens e badges falam pelo predicado único do front (spec S1) — nada de
+  // Contagens e badges falam pelo predicado único do front (spec S1) - nada de
   // comparar `status`/`trial_ends_at` na mão aqui.
   const stateOf = (restaurant: AdminRestaurant) =>
     subscriptionState({ status: restaurant.status, trial_ends_at: restaurant.trialEndsAt });
@@ -4736,40 +5386,74 @@ export function SuperAdmin() {
                           </span>
                         </td>
                         <td className="pr-6 text-right">
-                          <select
-                            aria-label={`Status de ${restaurant.name}`}
-                            value={restaurant.status}
-                            onChange={async (event) => {
-                              const value = event.target.value as AdminRestaurant["status"];
-                              setRestaurants((current) =>
-                                current.map((item) =>
-                                  item.uid === restaurant.uid
-                                    ? {
-                                        ...item,
-                                        status: value,
-                                        // D13: voltar para "Teste" reescreve a
-                                        // data — espelha o que o update grava.
-                                        trialEndsAt:
-                                          value === "Teste" ? trialEndsIn() : item.trialEndsAt,
-                                      }
-                                    : item,
-                                ),
-                              );
-                              const error = await updateAdminRestaurantStatus(
-                                restaurant.uid,
-                                value,
-                              );
-                              if (error) {
-                                toast(friendlyError(error, "Não foi possível atualizar."), "error");
-                                setVersion((current) => current + 1);
-                              }
-                            }}
-                            className="rounded-lg border border-[#e8ece5] bg-white px-2 py-1.5 text-[11px] text-[#708072]"
-                          >
-                            <option>Ativo</option>
-                            <option>Inadimplente</option>
-                            <option>Teste</option>
-                          </select>
+                          <div className="flex items-center justify-end gap-2">
+                            {onOpenRestaurant && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenRestaurant(restaurant.uid)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#1e4433] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#285a43]"
+                                title="Abrir painel interno deste restaurante (modo suporte)"
+                              >
+                                Abrir painel
+                              </button>
+                            )}
+                            {restaurant.slug && (
+                              <>
+                                <a
+                                  href={`/${restaurant.slug}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#e3eae1] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#315e40] hover:bg-[#f3f7f0]"
+                                  title="Abrir cardápio público"
+                                >
+                                  Cardápio <ExternalLink size={12} />
+                                </a>
+                                <a
+                                  href={`/${restaurant.slug}/delivery`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#e3eae1] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#315e40] hover:bg-[#f3f7f0]"
+                                  title="Abrir página de delivery"
+                                >
+                                  Delivery <ExternalLink size={12} />
+                                </a>
+                              </>
+                            )}
+                            <select
+                              aria-label={`Status de ${restaurant.name}`}
+                              value={restaurant.status}
+                              onChange={async (event) => {
+                                const value = event.target.value as AdminRestaurant["status"];
+                                setRestaurants((current) =>
+                                  current.map((item) =>
+                                    item.uid === restaurant.uid
+                                      ? {
+                                          ...item,
+                                          status: value,
+                                          // D13: voltar para "Teste" reescreve a
+                                          // data - espelha o que o update grava.
+                                          trialEndsAt:
+                                            value === "Teste" ? trialEndsIn() : item.trialEndsAt,
+                                        }
+                                      : item,
+                                  ),
+                                );
+                                const error = await updateAdminRestaurantStatus(
+                                  restaurant.uid,
+                                  value,
+                                );
+                                if (error) {
+                                  toast(friendlyError(error, "Não foi possível atualizar."), "error");
+                                  setVersion((current) => current + 1);
+                                }
+                              }}
+                              className="rounded-lg border border-[#e8ece5] bg-white px-2 py-1.5 text-[11px] text-[#708072]"
+                            >
+                              <option>Ativo</option>
+                              <option>Inadimplente</option>
+                              <option>Teste</option>
+                            </select>
+                          </div>
                         </td>
                       </tr>
                     );

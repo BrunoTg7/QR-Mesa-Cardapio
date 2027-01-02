@@ -46,8 +46,9 @@ export function QrStyled({ value, size, style, logoSrc, className }: Props) {
       },
       imageOptions: {
         hideBackgroundDots: true,
-        imageSize: 0.38,
-        margin: 3,
+        imageSize: 0.26,
+        margin: 4,
+        crossOrigin: "anonymous",
       },
       dotsOptions: {
         type: visual.dotsType,

@@ -5,6 +5,7 @@ import type { QrDisplayFormat, QrPrintSheet, QrStyle } from "../data";
 import { qrFontStack } from "../data";
 import { canvasGradient, DISPLAY_FORMAT_DIMENSIONS, getQrMm, getQrVisual } from "./qrTheme";
 import { frameTextColors, paintFrameCanvas } from "./qrFrames";
+import { buildThemedFrameSvg } from "./qrThemedSvg";
 import { createZip, type ZipEntry } from "./zip";
 
 // As dimensões físicas dos suportes moram em `lib/qrTheme.ts` (fonte única,
@@ -33,7 +34,7 @@ export type PrintLayout = {
 
 /**
  * Calcula quantos cartões cabem na folha a partir do tamanho físico do
- * suporte escolhido — assim nunca se imprime "8 por folha" de um cartão
+ * suporte escolhido - assim nunca se imprime "8 por folha" de um cartão
  * que não cabe, evitando papel desperdiçado.
  */
 export function computePrintLayout(
@@ -269,7 +270,7 @@ function drawLines(
 
 /**
  * Reproduz no canvas o mesmo layout (em px da referência de 280px) que o
- * cartão tem na tela — cabeçalho, rodapé, badge, instrução e link.
+ * cartão tem na tela - cabeçalho, rodapé, badge, instrução e link.
  */
 function buildTextLayout(
   ctx: CanvasRenderingContext2D,
@@ -300,7 +301,7 @@ function buildTextLayout(
   ctx.font = `500 ${isSquare ? 8 : 8.5}px ${stack}`;
   const linkLines = footerSub ? fitLines(ctx, footerSub, maxW, 2) : [];
   ctx.font = "600 10px " + stack;
-  // A instrução pode ocupar 2 linhas — cortar a frase no meio ("...") fica
+  // A instrução pode ocupar 2 linhas - cortar a frase no meio ("...") fica
   // feio no cartão impresso. O rodapé se ajusta ao número de linhas.
   const instrLines = fitLines(ctx, instruction, maxW, 2);
   const linkLineH = isSquare ? 11 : 11.5;
@@ -389,6 +390,35 @@ function buildTextLayout(
   };
 }
 
+const QR_LOGO_OPTIONS = {
+  hideBackgroundDots: true,
+  imageSize: 0.26,
+  margin: 4,
+  crossOrigin: "anonymous" as const,
+};
+
+// Converte URL remota (ex.: Supabase Storage) em data URL para que a logo
+// apareça dentro do QR Code tanto no Canvas (PNG/PDF) quanto no SVG exportado.
+async function resolveLogoForExport(logoSrc?: string | null): Promise<string | undefined> {
+  if (!logoSrc) return undefined;
+  const trimmed = logoSrc.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("data:")) return trimmed;
+  try {
+    const response = await fetch(trimmed, { mode: "cors" });
+    if (!response.ok) return trimmed;
+    const blob = await response.blob();
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : trimmed);
+      reader.onerror = () => resolve(trimmed);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return trimmed;
+  }
+}
+
 export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<HTMLCanvasElement> {
   const dims = DISPLAY_FORMAT_DIMENSIONS[data.displayFormat] || DISPLAY_FORMAT_DIMENSIONS.tstand;
   const canvas = document.createElement("canvas");
@@ -404,13 +434,47 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
   const fg = data.style.fg || "#1e4433";
   const bg = data.style.bg || "#ffffff";
 
-  // 1. FUNDO + MOLDURA
-  // Fonte única: lib/qrFrames.ts desenha as 20 molduras no canvas com a
-  // mesma arte da prévia (DOM) — o que o dono vê é o que sai impresso.
-  paintFrameCanvas(ctx, frame, fg, W, H);
+  // 1. FUNDO + MOLDURA (SVG exato das 20 molduras novas ou paintFrameCanvas / foto custom)
+  const themedSvg = buildThemedFrameSvg(frame, W, H);
+  if (themedSvg) {
+    const svgImg = new Image();
+    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(themedSvg)}`;
+    await new Promise<void>((resolve) => {
+      svgImg.onload = () => resolve();
+      svgImg.onerror = () => resolve();
+      svgImg.src = svgDataUrl;
+    });
+    if (svgImg.naturalWidth > 0 && svgImg.naturalHeight > 0) {
+      ctx.drawImage(svgImg, 0, 0, W, H);
+    } else {
+      paintFrameCanvas(ctx, frame, fg, W, H);
+    }
+  } else {
+    paintFrameCanvas(ctx, frame, fg, W, H);
+  }
+  if (data.style.customFrameImage) {
+    const bgDataUrl = await resolveLogoForExport(data.style.customFrameImage);
+    if (bgDataUrl) {
+      const bgImg = new Image();
+      bgImg.crossOrigin = "anonymous";
+      await new Promise<void>((resolve) => {
+        bgImg.onload = () => resolve();
+        bgImg.onerror = () => resolve();
+        bgImg.src = bgDataUrl;
+      });
+      if (bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
+        const scale = Math.max(W / bgImg.naturalWidth, H / bgImg.naturalHeight);
+        const drawW = bgImg.naturalWidth * scale;
+        const drawH = bgImg.naturalHeight * scale;
+        ctx.drawImage(bgImg, (W - drawW) / 2, (H - drawH) / 2, drawW, drawH);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+  }
 
   // DEFINIÇÃO DAS CORES DE TEXTO CONFORME A MOLDURA
-  // (mesma fonte de verdade da prévia — lib/qrFrames.ts)
+  // (mesma fonte de verdade da prévia - lib/qrFrames.ts)
   const isNeon = frame === "neon";
   const colors = frameTextColors(frame, fg);
   const textColorPrimary = colors.primary;
@@ -425,7 +489,7 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
   const L = buildTextLayout(ctx, data, frame, W / pxScale, H / pxScale);
   const bandCenter = (L.headerBottom + L.footerTop) / 2;
   // Tamanho do QR: medida FÍSICA (mm) do suporte × ajuste do dono (80%–130%).
-  // O mesmo cálculo roda na prévia (DOM) — o PDF sai do mesmo tamanho que a
+  // O mesmo cálculo roda na prévia (DOM) - o PDF sai do mesmo tamanho que a
   // tela, e o QR ocupa a faixa central sem sobra e sem estourar o cartão.
   const scaleFactor = (data.style.qrScale ?? 100) / 100;
   const bandPx = Math.max(80, (L.footerTop - L.headerBottom) * pxScale);
@@ -438,6 +502,7 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
   // O deslocamento vertical também consome espaço da faixa central.
   const offsetBandPx = Math.abs((data.style.qrOffsetY ?? 0) / 100) * bandPx;
   qrPixelSize = Math.min(qrPixelSize, Math.max(72, Math.round(bandPx - offsetBandPx)));
+  const logoForQr = data.style.logo ? await resolveLogoForExport(data.logoSrc) : undefined;
   const qrStyling = new QRCodeStyling({
     width: qrPixelSize,
     height: qrPixelSize,
@@ -445,6 +510,8 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
     data: data.value || "https://qr.mesa.cardapio",
     margin: 4,
     qrOptions: { errorCorrectionLevel: "H" },
+    image: logoForQr,
+    imageOptions: QR_LOGO_OPTIONS,
     dotsOptions: {
       type: visual.dotsType,
       color: fg,
@@ -494,7 +561,7 @@ export async function renderCardTo300DpiCanvas(data: QrCardExportData): Promise<
     URL.revokeObjectURL(qrUrl);
   }
 
-  // 4. TEXTOS — mesma distribuição do cartão exibido na tela
+  // 4. TEXTOS - mesma distribuição do cartão exibido na tela
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = textColorPrimary;
@@ -551,7 +618,7 @@ async function getCardDataUrl(
   exportData?: QrCardExportData,
 ): Promise<string> {
   // Para exportação física (PNG 300 DPI / PDF gráfica), SEMPRE usa o
-  // renderizador nativo Canvas 2D — ele desenha nas dimensões milimétricas
+  // renderizador nativo Canvas 2D - ele desenha nas dimensões milimétricas
   // exatas do formato (A6, A5, 10×10, 8×12) sem depender do DOM escalado
   // da prévia (que usa fator k para caber na tela).
   if (exportData) {
@@ -725,12 +792,9 @@ export async function exportQrSvg(
     backgroundOptions: {
       color: transparent ? "transparent" : bg,
     },
-    // No SVG a logo precisa ser embutida (data URL) — URL remota não carrega.
-    image:
-      data.style.logo && data.logoSrc && data.logoSrc.startsWith("data:")
-        ? data.logoSrc
-        : undefined,
-    imageOptions: { hideBackgroundDots: true, imageSize: 0.38, margin: 3 },
+    // Embute a logo como data URL para aparecer também no SVG offline/gráfica.
+    image: data.style.logo ? await resolveLogoForExport(data.logoSrc) : undefined,
+    imageOptions: QR_LOGO_OPTIONS,
   });
 
   const raw = await qr.getRawData("svg");
@@ -768,11 +832,8 @@ export async function exportQrPngTransparent(
       gradient: visual.gradient,
     },
     backgroundOptions: { color: "transparent" },
-    image:
-      data.style.logo && data.logoSrc && data.logoSrc.startsWith("data:")
-        ? data.logoSrc
-        : undefined,
-    imageOptions: { hideBackgroundDots: true, imageSize: 0.38, margin: 3 },
+    image: data.style.logo ? await resolveLogoForExport(data.logoSrc) : undefined,
+    imageOptions: QR_LOGO_OPTIONS,
   });
 
   const raw = await qr.getRawData("png");
@@ -804,6 +865,9 @@ export async function exportPackZip(
 
     const visual = getQrVisual(card.exportData.style);
     const fg = card.exportData.style.fg || "#1e4433";
+    const logoForSvg = card.exportData.style.logo
+      ? await resolveLogoForExport(card.exportData.logoSrc)
+      : undefined;
     const qr = new QRCodeStyling({
       width: 1200,
       height: 1200,
@@ -811,6 +875,8 @@ export async function exportPackZip(
       data: card.exportData.value || "https://qr.mesa.cardapio",
       margin: 4,
       qrOptions: { errorCorrectionLevel: "H" },
+      image: logoForSvg,
+      imageOptions: QR_LOGO_OPTIONS,
       dotsOptions: {
         type: visual.dotsType,
         color: fg,
@@ -838,13 +904,13 @@ export async function exportPackZip(
   }
 
   const readme = [
-    "PACK COMPLETO — QR MESA CARDÁPIO",
+    "PACK COMPLETO - QR MESA CARDÁPIO",
     "",
     `Gerado em: ${new Date().toLocaleString("pt-BR")}`,
     `Cartões: ${cards.length}`,
     "",
-    "png/ — cartão completo em PNG 300 DPI, já no tamanho físico do suporte.",
-    "svg/ — QR Code em SVG vetorial (escala sem perda, ideal para gráfica).",
+    "png/ - cartão completo em PNG 300 DPI, já no tamanho físico do suporte.",
+    "svg/ - QR Code em SVG vetorial (escala sem perda, ideal para gráfica).",
     "",
     "Dica de impressão: configure o papel como 'tamanho real' (100%) no",
     "diálogo de impressão para respeitar as medidas físicas.",

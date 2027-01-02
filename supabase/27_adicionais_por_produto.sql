@@ -3,22 +3,22 @@
 -- O catálogo de adicionais continua por loja (`product_extras`) e agora cada
 -- produto escolhe quais adicionais ele oferece:
 --
---   1. Tabela `product_extra_links` — vínculo produto ↔ adicional da loja
+--   1. Tabela `product_extra_links` - vínculo produto ↔ adicional da loja
 --   2. RLS: select público (o QR precisa saber quais extras valem para cada
 --      produto); escrita só dono/gerente E desde que produto e adicional
 --      pertençam à mesma loja (nada cross-tenant)
 --   3. Backfill de compatibilidade: com a tabela vazia e catálogo populado,
---      liga todos a todos — é o comportamento do front antigo (lista da
+--      liga todos a todos - é o comportamento do front antigo (lista da
 --      loja). Regra 4 do plano: a migração é compatível com o front atual.
 --   4. `create_order` redefinido: extra precisa estar ligado ao produto do
 --      item; avulso da equipe (sem product_id) continua valendo qualquer
 --      extra da loja. Preço/total seguem só do catálogo (S11).
 --
 -- Pedidos antigos não mudam: `order_item_extras.extra_id` é
--- `on delete set null` (01:132) — excluir o adicional mantém a cópia de
+-- `on delete set null` (01:132) - excluir o adicional mantém a cópia de
 -- nome e preço gravada no pedido.
 --
--- Reversão: drop da tabela (só os vínculos caem — catálogo e histórico
+-- Reversão: drop da tabela (só os vínculos caem - catálogo e histórico
 -- intactos) + reexecutar o corpo de `create_order` de
 -- `22_rate_limit_pedido.sql:26-280`.
 --
@@ -90,7 +90,7 @@ select e.restaurant_id, p.id, e.id
  where not exists (select 1 from public.product_extra_links);
 
 -- ------------------------------------------------------------
--- 4. create_order — cópia fiel de 22_rate_limit_pedido.sql:26-280 com o
+-- 4. create_order - cópia fiel de 22_rate_limit_pedido.sql:26-280 com o
 --    bloco "-- 27: extra VINCULADO ao produto do item" acrescentado na
 --    validação de catálogo. Assinatura e grants não mudam.
 -- ------------------------------------------------------------
@@ -221,7 +221,7 @@ begin
         end if;
         -- 27: o extra precisa estar VINCULADO ao produto do item (a loja
         -- escolhe no editor do produto). Item avulso da equipe (sem
-        -- product_id) não tem produto que vincular — vale qualquer extra
+        -- product_id) não tem produto que vincular - vale qualquer extra
         -- da loja, como antes.
         if v_product_id is not null and not exists (
              select 1 from public.product_extra_links
@@ -231,7 +231,7 @@ begin
         then
           return jsonb_build_object('ok', false, 'error', 'invalid_item');
         end if;
-        -- Extra é cobrado à parte (product_extras.price not null) — entra no
+        -- Extra é cobrado à parte (product_extras.price not null) - entra no
         -- total que alimenta a régua de valor alto, senão dava pra passar do
         -- limite só de extras.
         v_catalog_total := v_catalog_total + (v_extra_price * v_qty);
@@ -294,7 +294,7 @@ begin
       v_product_id := nullif(v_elem ->> 'product_id', '')::uuid;
       v_qty := greatest(coalesce((v_elem ->> 'quantity')::int, 1), 1);
 
-      -- Preço/nome gravados são os do catálogo (S11) — mesmo que o cliente
+      -- Preço/nome gravados são os do catálogo (S11) - mesmo que o cliente
       -- mandasse outro valor, o que entra na conta e no KDS é o real.
       if v_product_id is null then
         v_product_name := left(coalesce(v_elem ->> 'name', 'Item'), 200);

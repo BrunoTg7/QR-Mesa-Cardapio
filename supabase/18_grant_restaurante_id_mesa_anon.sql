@@ -1,4 +1,4 @@
--- 18_grant_restaurante_id_mesa_anon.sql — corrige a leitura anon da config
+-- 18_grant_restaurante_id_mesa_anon.sql - corrige a leitura anon da config
 -- de Pix (bug latente revelado pela suíte RLS: supabase/tests/07).
 --
 -- Problema: a policy payment_configs_select (14:66-75) correlaciona a mesa
@@ -10,7 +10,7 @@
 --
 -- restaurant_id não é segredo: products/categories/bills já têm grant full
 -- para anon (o menu é público por restaurante). qr_secret e as colunas de
--- sessão continuam fora da grant — só a coluna de correlação entra.
+-- sessão continuam fora da grant - só a coluna de correlação entra.
 --
 -- Idempotente: pode rodar mais de uma vez.
 grant select (restaurant_id) on public.restaurant_tables to anon;

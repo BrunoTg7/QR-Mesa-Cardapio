@@ -1,4 +1,4 @@
-// Pix BR Code (EMV® Co Barra) — payload estático gerado LOCALMENTE, sem
+// Pix BR Code (EMV® Co Barra) - payload estático gerado LOCALMENTE, sem
 // gateway: é o MVP gratuito da spec S10 (Fase 3A). O QR é renderizado com
 // qr-code-styling (componente QrStyled) e a baixa é manual, feita pelo caixa
 // depois de conferir o comprovante.
@@ -32,7 +32,7 @@ const tlv = (tag: string, value: string): string => {
   return `${tag}${String(bytes).padStart(2, "0")}${value}`;
 };
 
-// Nome (25) e cidade (15): só A-Z/a-z/0-9/espaço, sem acentos — é o conjunto
+// Nome (25) e cidade (15): só A-Z/a-z/0-9/espaço, sem acentos - é o conjunto
 // que os apps dos bancos aceitam exibir sem quebrar.
 const sanitizeLabel = (value: string, max: number, fallback: string): string => {
   const clean = value
@@ -49,7 +49,7 @@ const sanitizeLabel = (value: string, max: number, fallback: string): string => 
 const sanitizeTxid = (value: string): string =>
   value.replace(/[^A-Za-z0-9]/g, "").slice(0, 25) || "***";
 
-// CRC16/CCITT-FALSE: polinômio 0x1021, init 0xFFFF, sem refinamento final —
+// CRC16/CCITT-FALSE: polinômio 0x1021, init 0xFFFF, sem refinamento final -
 // exatamente o algoritmo exigido pelo manual do BR Code (campo 63).
 function crc16(value: string): string {
   let crc = 0xffff;
@@ -63,7 +63,7 @@ function crc16(value: string): string {
 }
 
 // Monta o payload completo. Lança erro se a chave ou o valor não forem
-// válidos — quem chama (drawer/PWA) valida antes com isValidPixKey e trata
+// válidos - quem chama (drawer/PWA) valida antes com isValidPixKey e trata
 // o null do resultado.
 export function buildPixPayload(input: PixPayloadInput): string {
   const key = input.key.trim();

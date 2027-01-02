@@ -1,4 +1,4 @@
-# Relatório técnico do sistema QR Mesa Cardápio — para revisão externa
+# Relatório técnico do sistema QR Mesa Cardápio - para revisão externa
 
 > **Como usar este documento:** ele é autocontido. Cole em outra IA junto com a
 > pergunta que você quiser. Descreve o sistema, as decisões, o estado atual e as
@@ -13,7 +13,7 @@ restaurante, monta o cardápio e imprime um QR por mesa. O cliente escaneia, vê
 cardápio, monta o pedido e manda direto para a cozinha (KDS). O caixa fecha a
 conta e o cliente pode pagar por Pix.
 
-**Modelo de receita:** assinatura mensal — plano **Básico R$ 49,90** (até 15 mesas
+**Modelo de receita:** assinatura mensal - plano **Básico R$ 49,90** (até 15 mesas
 ativas) e **Profissional R$ 89,90** (ilimitado). Trial de 7 dias sem cartão.
 
 **Papel por usuário:** dono (tudo), gerente (tudo menos assinatura/conta), cozinha
@@ -42,7 +42,7 @@ páginas públicas (`/cardapio/:slug`, `/mesa/:n`) leem via uma view
 e `subscription_payments` via Supabase Realtime.
 
 **Modo demo:** existe um restaurante de demonstração estático (`/cardapio/casa-do-patio`)
-que usa `src/data.ts` + `localStorage`, sem tocar o banco — é o "produto andando"
+que usa `src/data.ts` + `localStorage`, sem tocar o banco - é o "produto andando"
 para quem ainda não cadastrou.
 
 ---
@@ -53,7 +53,7 @@ para quem ainda não cadastrou.
    trigger `on_auth_user_created` (7 dias de trial gravados por ele).
 2. **Pedido do cliente** → o QR abre `/cardapio/:slug/mesa/:n`; o cliente monta o
    pedido e o envia por uma única RPC `private.create_order` (o INSERT direto em
-   `orders` foi revogado de propósito — ver §5).
+   `orders` foi revogado de propósito - ver §5).
 3. **Cozinha (KDS)** → recebe em tempo real, atualiza status (`preparing`/`ready`).
    Quando fica ociosa por 15 min, um job no `pg_cron` fecha a mesa sozinho.
 4. **Caixa** → monta a conta (`bills`), aplica taxa/desconto/gorjeta/cupom e
@@ -73,7 +73,7 @@ para quem ainda não cadastrou.
 ## 4. Estado atual (verificado em 2026-10-26)
 
 **Banco: migrações 01…16 aplicadas** (schema, RLS, RPCs por papel, storage
-`assets`, `pg_cron`, publicação realtime e super admin — conferido por script
+`assets`, `pg_cron`, publicação realtime e super admin - conferido por script
 somente-leitura). **A 17 (chave pública do MP) está criada no repo e pendente
 de aplicar.**
 
@@ -87,7 +87,7 @@ pushados.
 
 **Checkout transparente implementado** (modal na landing `/planos`): cartão
 no próprio site, Pix/boleto no redirect hospedado e fallback hospedado se o
-form não montar — **ainda não testado contra o ambiente TEST do MP** (depende
+form não montar - **ainda não testado contra o ambiente TEST do MP** (depende
 dos deploys abaixo). **SEO implementado**: meta por rota aplicada em JS,
 `robots.txt` e `sitemap.xml` emitidos no build via plugin do `vite.config.ts`
 (com `SITE_URL`), mesa do QR e 404 `noindex`. **LGPD**: `/termos` e
@@ -119,23 +119,23 @@ Registrar isto evita que a revisão aponte como "problema" algo que é intencion
 - **Fail-open no gate de assinatura.** Se o status vier ambíguo (coluna ausente),
   o painel **abre** em vez de bloquear. Preferimos dar acesso indevido a travar um
   cliente legítimo na cara do cliente dele.
-- **Pix estático é gerado localmente** (payload EMV montado no front) — não depende
+- **Pix estático é gerado localmente** (payload EMV montado no front) - não depende
   de gateway para o caso básico. Pix dinâmico (com valor e conciliação automática)
   é o que depende do Mercado Pago.
 - **Edge functions de pagamento/cobrança usam `--no-verify-jwt`.** O callback do
   gateway não traz JWT de usuário; a autorização é feita por dentro (chave de API
   conferida na função).
-- **`VITE_SENTRY_DSN` é opcional e o SDK carrega por import dinâmico** — sem a env,
+- **`VITE_SENTRY_DSN` é opcional e o SDK carrega por import dinâmico** - sem a env,
   o Sentry não entra no bundle (mediu-se +441 kB apenas quando configurado).
 - **Impressão em rede (porta 9100) foi descartada** e **automação de WhatsApp foi
-  adiada**: ambas exigiriam software instalado na loja ou conta Meta verificada —
+  adiada**: ambas exigiriam software instalado na loja ou conta Meta verificada -
   incompatíveis com o "só escanear o QR".
 - **Checkout transparente: RPC falhou → resposta `200 activated:false`.** O front
-  cai no `verifySubscription` em vez de 500 — nunca reenviar o token de cartão,
+  cai no `verifySubscription` em vez de 500 - nunca reenviar o token de cartão,
   que é de uso único (evita uma 2ª assinatura com token queimado).
-- **Modal só na landing** — banner do painel e Settings seguem o redirect
+- **Modal só na landing** - banner do painel e Settings seguem o redirect
   hospedado (escopo aprovado); parcelas travadas em 1x (mensalidade não parcela).
-- **SEO via JS + build** — meta por rota aplicada em runtime (o Google executa
+- **SEO via JS + build** - meta por rota aplicada em runtime (o Google executa
   JS) e `robots.txt`/`sitemap.xml` nascem do `vite.config.ts` como fonte única;
   cardápio da mesa e 404 são `noindex`.
 
@@ -153,7 +153,7 @@ Estes são os lugares onde eu pediria uma segunda opinião:
    O gate que bloqueia o cliente (estado `suspenso`) não tem teste de componente
    cobrindo a transição real vinda do banco.
 3. **Concorrência no fecho de conta.** Duas pessoas no caixa fechando a mesma mesa
-   ao mesmo tempo — a proteção é a RPC + constraints do banco, mas não testei
+   ao mesmo tempo - a proteção é a RPC + constraints do banco, mas não testei
    cenário de corrida explicitamente.
 4. **Webhook do Mercado Pago é idempotente por design**, mas não testei reenvio
    fora de ordem (ex.: `payment` chegando antes de `preapproval`).
@@ -210,16 +210,16 @@ Pode responder todas, ou só as que valerem:
     landing? O que mais você faria indexar, e há risco em confiar na execução de
     JS pelo Google?
 12. **Negócio:** Básico R$ 49,90 (até 15 mesas) × Profissional R$ 89,90
-    (ilimitado), trial de 7 dias sem cartão — precificação e limites fazem
+    (ilimitado), trial de 7 dias sem cartão - precificação e limites fazem
     sentido para restaurantes pequenos? O que você mudaria na oferta?
 13. **Produto/crescimento:** olhando os fluxos do §3, o que você adicionaria ou
-    mudaria primeiro — feature, onboarding do restaurante, material de vendas?
+    mudaria primeiro - feature, onboarding do restaurante, material de vendas?
 
 ---
 
 ## 8. Contexto de ambiente (para calibrar a resposta)
 
-- Projeto solo, sem equipe — manutenção precisa ser barata.
+- Projeto solo, sem equipe - manutenção precisa ser barata.
 - Alvo: restaurantes pequenos, dono não-técnico, celular do cliente é o gargalo de
   performance.
 - O deploy real ainda **não** aconteceu; nada disso está servindo tráfego de

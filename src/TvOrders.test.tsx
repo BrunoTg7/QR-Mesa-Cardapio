@@ -1,8 +1,9 @@
 // Fase 1 (item 2): TV de pedidos (/tv/:token). A tela só consulta a RPC
 // `tv_orders` (anon não tem select de orders) e trata três desfechos: dado
 // ok nas duas colunas, token inválido (tela fixa, retry manual) e falha de
-// rede (banner + reconexão). O beep exige o som armado por gesto do usuário
-// (regra de autoplay dos navegadores) e o "Pronto" some passado o hold.
+// rede (banner + reconexão). O beep sai com o som LIGADO por padrão (P4 -
+// preferência persistida por aparelho; o navegador só libera o áudio após o
+// primeiro toque) e o "Pronto" some passado o hold.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
@@ -13,6 +14,7 @@ import {
   type TvOrder,
 } from "./lib/realdata";
 import TvOrders from "./TvOrders";
+import { DEFAULT_THEME } from "./lib/theme";
 
 vi.mock("./lib/realdata", () => ({
   fetchTvOrders: vi.fn(),
@@ -42,7 +44,7 @@ const deliveryOrder = (
 });
 
 beforeEach(() => {
-  // Por padrão a TV não tem pedido de delivery — cada teste que precisa
+  // Por padrão a TV não tem pedido de delivery - cada teste que precisa
   // sobrescreve o mock.
   vi.mocked(fetchTvDeliveryOrders).mockResolvedValue(deliveryOk([]));
 });
@@ -63,7 +65,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
-  // O toggle de delivery fica salvo por token (localStorage) — limpa entre
+  // O toggle de delivery fica salvo por token (localStorage) - limpa entre
   // os testes para um não herdar a escolha do anterior.
   window.localStorage.clear();
   delete (window as unknown as { AudioContext?: unknown }).AudioContext;
@@ -112,7 +114,7 @@ describe("TvOrders", () => {
     expect(fetchTvOrders).toHaveBeenCalledTimes(2);
   });
 
-  it("beepa quando um pedido entra em Pronto — só com o som armado", async () => {
+  it("beepa quando um pedido entra em Pronto - som ligado por padrão", async () => {
     const createOscillator = vi.fn(() => ({
       type: "",
       frequency: { value: 0 },
@@ -144,9 +146,8 @@ describe("TvOrders", () => {
     // Primeiro carregamento semeia o conjunto: nada de apitar ao ligar.
     expect(createOscillator).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /ativar som/i }));
-    await act(async () => {});
-
+    // P4: o som vem LIGADO por padrão (a preferência persiste por aparelho);
+    // o FakeAudioContext acima destrava o "armado" no mount do hook.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4000);
     });
@@ -231,5 +232,82 @@ describe("TvOrders", () => {
 
     expect(await screen.findByText("Seu João")).toBeTruthy();
     expect(screen.getByText("Retirada")).toBeTruthy();
+  });
+
+  // Migração 38: o card do salão mostra MESA (badge) e NOME separados -
+  // antes o `label` escolhia um os dois.
+  it("card do salão mostra mesa e nome quando a RPC devolve table/name", async () => {
+    vi.mocked(fetchTvOrders).mockResolvedValue({
+      kind: "ok",
+      snapshot: {
+        restaurant: "Bistrô da Praça",
+        hold: 60,
+        orders: [
+          {
+            number: 12,
+            label: "Maria",
+            status: "preparing",
+            statusChangedAt: Date.now(),
+            table: 7,
+            name: "Maria",
+          },
+          {
+            number: 13,
+            label: "Mesa 3",
+            status: "ready",
+            statusChangedAt: Date.now(),
+            table: 3,
+            name: "",
+          },
+        ],
+      },
+    });
+
+    render(<TvOrders token="tok" />);
+
+    expect(await screen.findByText("#12")).toBeTruthy();
+    expect(screen.getByText("Mesa 07")).toBeTruthy();
+    expect(screen.getByText("Maria")).toBeTruthy();
+    // Sem nome: o badge carrega a mesa e a segunda linha não repete "Mesa 3".
+    expect(screen.getByText("#13")).toBeTruthy();
+    expect(screen.getByText("Mesa 03")).toBeTruthy();
+    expect(screen.queryByText("Mesa 3")).toBeNull();
+  });
+
+  it("sem table/name (banco sem a migração 38) o card usa o label de sempre", async () => {
+    vi.mocked(fetchTvOrders).mockResolvedValue(ok([order(7, "Mesa 4", "ready")]));
+
+    render(<TvOrders token="tok" />);
+
+    expect(await screen.findByText("#7")).toBeTruthy();
+    expect(screen.getByText("Mesa 4")).toBeTruthy();
+    // Badge "Mesa NN" da migração 38 não pode aparecer sem os campos.
+    expect(screen.queryByText(/^Mesa \d{2}$/)).toBeNull();
+  });
+
+  it("usa o branding do restaurante quando a RPC devolve brand (migração 37)", async () => {
+    vi.mocked(fetchTvOrders).mockResolvedValue({
+      kind: "ok",
+      snapshot: {
+        restaurant: "Santa Terezinha",
+        hold: 60,
+        orders: [order(12, "Ana", "preparing")],
+        brand: {
+          logoUrl: "https://cdn.example/logo.png",
+          bannerUrl: "https://cdn.example/banner.jpg",
+          themeColor: "#7a1f2b",
+          theme: { ...DEFAULT_THEME, font: "playfair", card: "elevated" },
+          city: "São Paulo",
+        },
+      },
+    });
+
+    const { container } = render(<TvOrders token="tok" />);
+
+    expect(await screen.findByText("Santa Terezinha")).toBeTruthy();
+    expect(screen.getByText("São Paulo")).toBeTruthy();
+    expect(screen.getByText("#12")).toBeTruthy();
+    expect(container.querySelector('img[src="https://cdn.example/logo.png"]')).toBeTruthy();
+    expect(container.querySelector('img[src="https://cdn.example/banner.jpg"]')).toBeTruthy();
   });
 });

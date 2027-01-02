@@ -1,13 +1,13 @@
 // Checkout online do delivery/retirada (Fase 3, item 7).
 //
 // O cliente não está logado: quem chama é o próprio dono do pedido, provado
-// pelo TOKEN DE RASTREIO (uuid aleatório do pedido — o mesmo que abre a tela
+// pelo TOKEN DE RASTREIO (uuid aleatório do pedido - o mesmo que abre a tela
 // de acompanhamento). A função:
 //
 //   1. confere que orderId + trackingToken apontam para o MESMO pedido;
 //   2. recusa pedido já pago, cancelado ou que não é de pagamento online;
 //   3. monta a preferência do Mercado Pago com os itens gravados no banco
-//      (nome/preço do snapshot — nunca o que o navegador mandou);
+//      (nome/preço do snapshot - nunca o que o navegador mandou);
 //   4. devolve o `init_point` do checkout hospedado.
 //
 // O token de gateway fica em private.payment_secrets (nunca no .env e nunca
@@ -18,7 +18,7 @@
 // leva o pedido de received para confirmed (aí ele entra na fila da cozinha).
 //
 // Deploy: supabase functions deploy delivery-checkout --no-verify-jwt
-// (sem JWT: quem compra é anônimo — a autorização é o token de rastreio).
+// (sem JWT: quem compra é anônimo - a autorização é o token de rastreio).
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { isAllowedDeliveryReturnUrl } from "../_shared/deliveryReturn.ts";
@@ -77,7 +77,7 @@ const toReais = (value: number | string | null | undefined): number =>
 
 // Monta os itens da preferência a partir do que está GRAVADO no pedido
 // (snapshot do catálogo no momento da compra). A soma tem que dar
-// exatamente o total do pedido — o webhook compara centavo a centavo.
+// exatamente o total do pedido - o webhook compara centavo a centavo.
 function buildItems(order: OrderRow, items: ItemRow[]) {
   const lines: { title: string; quantity: number; unit_price: number; currency_id: string }[] = [];
   for (const item of items) {
@@ -106,8 +106,8 @@ function buildItems(order: OrderRow, items: ItemRow[]) {
   }
   // A2: cupom de desconto. O total_cents do pedido já vem abatido do desconto
   // (a RPC delivery_create_order calculou no servidor). Para o MP cobrar
-  // exatamente esse total — e o webhook payments-webhook bater centavo a
-  // centavo — a soma dos itens precisa incluir o desconto como linha negativa.
+  // exatamente esse total - e o webhook payments-webhook bater centavo a
+  // centavo - a soma dos itens precisa incluir o desconto como linha negativa.
   // Os itens no banco (delivery_order_items) NÃO mudam: isto é só a preferência
   // do gateway. Snapshot do catálogo fica intacto.
   if (order.discount_cents > 0) {

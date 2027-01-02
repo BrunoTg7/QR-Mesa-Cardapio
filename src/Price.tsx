@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { money } from "./data";
 
 type Props = {
-  /** Preço cobrado (sempre este — `compare_at_price` é só exibição, migração 34). */
+  /** Preço cobrado (sempre este - `compare_at_price` é só exibição, migração 34). */
   price: number;
   /** Preço "de"/original opcional. Quando > `price`, aparece riscado ao lado. */
   compareAtPrice?: number | null;
@@ -16,7 +16,7 @@ type Props = {
  * Preço com desconto opcional ("desconto no prato").
  *
  * Quando `compareAtPrice > price`, mostra o preço antigo riscado ao lado do
- * atual — "~~R$ 50,00~~ R$ 35,00". O valor COBRADO é sempre `price`: o
+ * atual - "~~R$ 50,00~~ R$ 35,00". O valor COBRADO é sempre `price`: o
  * `compare_at_price` existe só para exibição (o servidor não recalcula nada).
  * Se não há desconto (ou o "de" não é maior), renderiza só o preço atual.
  */

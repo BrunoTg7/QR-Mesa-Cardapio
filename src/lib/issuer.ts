@@ -1,8 +1,8 @@
-// Dados do emitente do recibo (spec 2026-12-24) — mesmo molde de `theme.ts`:
+// Dados do emitente do recibo (spec 2026-12-24) - mesmo molde de `theme.ts`:
 // o jsonb `restaurants.issuer` é desconfiado (banco antigo não tem a coluna,
 // valor gravado à mão pode ter tipo errado) e entra por `normalizeIssuer`
 // (whitelist de strings). A validação de CNPJ/CPF roda com dígitos
-// verificadores de verdade — o card avisa quando o documento é inválido, mas
+// verificadores de verdade - o card avisa quando o documento é inválido, mas
 // emitente mal configurado NUNCA bloqueia um recibo (degradação elegante).
 export type IssuerDocType = "cnpj" | "cpf";
 
@@ -71,7 +71,7 @@ const mod11Digit = (base: string, weights: number[]): string => {
 export function isValidDocumento(docType: IssuerDocType, value: string): boolean {
   const clean = digits(value);
   // Sequência repetida (111.111.111-11, 00.000.000/0000-00) passa no módulo
-  // 11 mas é documento inválido por regra — rejeita aqui.
+  // 11 mas é documento inválido por regra - rejeita aqui.
   if (!clean || /^(\d)\1+$/.test(clean)) return false;
   if (docType === "cnpj") {
     if (clean.length !== 14) return false;
@@ -114,7 +114,7 @@ const truncate = (line: string, width: number): string =>
   line.length > width ? `${line.slice(0, Math.max(width - 1, 0))}…` : line;
 
 /**
- * Linhas do cabeçalho do recibo (plain text — quem formata centraliza/pade
+ * Linhas do cabeçalho do recibo (plain text - quem formata centraliza/pade
  * com largura própria). Com emitente: razão social, documento, IE, endereço
  * e telefone (omitindo o que estiver vazio). Sem emitente: nome do
  * restaurante + aviso de configuração. Tudo vazio: [].

@@ -1,7 +1,7 @@
-# S4 — Estoque dinâmico (baixa automática) + Cardápio programado
+# S4 - Estoque dinâmico (baixa automática) + Cardápio programado
 
 Data: 2026-10-02
-Status: **aprovado pelo usuário (2026-10-02)** — pronto para implementação
+Status: **aprovado pelo usuário (2026-10-02)** - pronto para implementação
 Roadmap: `anotação`, itens 3 (Estoque Dinâmica) e 4 (Cardápio Programado)
 Fundação: `2026-10-02-roadmap-s1-s7.md` (T3, T6, T7)
 
@@ -13,7 +13,7 @@ Duas capacidades do gerente no mesmo ciclo:
    quantidade pedida; ao zerar, o produto aparece como **Esgotado** no cardápio
    do cliente (botão desabilitado) e no painel.
 2. **Cardápio programado**: o dono define janelas (dias + hora início/fim) por
-   produto; fora da janela o produto **some** do cardápio do cliente — sem
+   produto; fora da janela o produto **some** do cardápio do cliente - sem
    edição manual todo dia.
 
 Hoje não existe nada disso: `available` é um booleano de pausa, `hours` é texto
@@ -24,7 +24,7 @@ livre só de exibição, e nenhum código compara data/hora.
 Conferir **na abertura do ciclo de implementação**.
 
 - [ ] `Product` (`src/data.ts`) = `{ id, name, description, price, category,
-      image, popular?, available }` — sem estoque nem janelas
+      image, popular?, available }` - sem estoque nem janelas
 - [ ] Coluna `products.available boolean not null default true` é o **único**
       estado; RLS pública (`products_select`) esconde `available = false` do anon
 - [ ] `createOrder` (`src/lib/realdata.ts`) faz **3 inserts sequenciais sem
@@ -40,7 +40,7 @@ Conferir **na abertura do ciclo de implementação**.
 - [ ] Realtime de `products` já inscrito nos hooks do cliente e do painel
 - [ ] Select de produtos é a constante inline em `fetchProducts` (join
       `category:categories(name)`); `syncProducts` monta payload/diff
-- [ ] S1-S3 já implementados — S4 não toca neles (sem colisão conhecida: S4
+- [ ] S1-S3 já implementados - S4 não toca neles (sem colisão conhecida: S4
       mexe em `Operations.tsx` só na aba `products`/modal, S2 no `index.css`,
       S3 na aba `qr`)
 
@@ -58,11 +58,11 @@ Conferir **na abertura do ciclo de implementação**.
 ### Fica de fora
 
 - Repor estoque com botão rápido (reposição = editar o produto)
-- Trigger de DELETE/UPDATE de `order_items` (não existe esse fluxo — D5)
+- Trigger de DELETE/UPDATE de `order_items` (não existe esse fluxo - D5)
 - Restaurar estoque ao cancelar pedido (não existe cancelamento com devolução)
-- Agendamento por categoria ou do restaurante (só produto — D7)
-- Fuso horário configurável por restaurante (relógio local — D10)
-- RPC transacional de pedido (o formato de 3 inserts segue — D4)
+- Agendamento por categoria ou do restaurante (só produto - D7)
+- Fuso horário configurável por restaurante (relógio local - D10)
+- RPC transacional de pedido (o formato de 3 inserts segue - D4)
 - Filtro de horário na RLS, ou gating de "restaurante fechado"
 - Estoque em produtos demo (sem campos → null)
 - Vitest (T6)
@@ -71,17 +71,17 @@ Conferir **na abertura do ciclo de implementação**.
 
 | # | Decisão | Racional |
 |---|---|---|
-| D1 | `stock_qty int null` — `null` = sem controle | 90% dos produtos não precisam de estoque; zero migração de dado e o form nasce vazio |
+| D1 | `stock_qty int null` - `null` = sem controle | 90% dos produtos não precisam de estoque; zero migração de dado e o form nasce vazio |
 | D2 | `schedule jsonb` = array de janelas; `null`/`[]` = sempre à venda | [DECISÃO] usuário: múltiplas janelas (ex.: 11h-15h **e** 18h-21h) |
-| D3 | Baixa **por quantidade** (`- NEW.quantity`) | [DECISÃO] usuário — correto para o pedido real; literal da roadmap ("1 unidade") ignorado por ser enganoso |
-| D4 | Trigger `SECURITY DEFINER` em `AFTER INSERT ON order_items` | [DECISÃO] usuário — baixa atômica com lock de linha, cobre QR e painel, **zero mudança no front** do caminho de pedido; RPC transacional rejeitada por tocar caminho crítico |
+| D3 | Baixa **por quantidade** (`- NEW.quantity`) | [DECISÃO] usuário - correto para o pedido real; literal da roadmap ("1 unidade") ignorado por ser enganoso |
+| D4 | Trigger `SECURITY DEFINER` em `AFTER INSERT ON order_items` | [DECISÃO] usuário - baixa atômica com lock de linha, cobre QR e painel, **zero mudança no front** do caminho de pedido; RPC transacional rejeitada por tocar caminho crítico |
 | D5 | Sem trigger de DELETE/UPDATE de item | Não existe fluxo que deleta/edite `order_items` hoje; se nascer, precisa do trigger par (risco documentado) |
 | D6 | RLS inalterada; estoque/janela filtrados no front | Mesmo modelo do `available` (anon recebe as linhas, membro vê tudo); evita policy nova |
 | D7 | Agendamento **por produto** | [DECISÃO] usuário |
 | D8 | Janela cruza meia-noite quando `to < from` (17h→02h) | Bares/boates; custo de cálculo baixo |
-| D9 | Estoque 0 → produto **aparece** com badge "Esgotado" + botão desabilitado | [DECISÃO] usuário, literal da roadmap ("fica marcado como Esgotado") — cliente vê que existia |
+| D9 | Estoque 0 → produto **aparece** com badge "Esgotado" + botão desabilitado | [DECISÃO] usuário, literal da roadmap ("fica marcado como Esgotado") - cliente vê que existia |
 | D10 | Fuso = relógio **local do cliente** | Cliente está no restaurante; sem coluna de timezone |
-| D11 | Badge discreta "Últimas N" quando `0 < stockQty <= 5` | [DECISÃO] aprovada no Bloco 2 — gatilho de escassez sutil |
+| D11 | Badge discreta "Últimas N" quando `0 < stockQty <= 5` | [DECISÃO] aprovada no Bloco 2 - gatilho de escassez sutil |
 | D12 | Janela fechada → produto **esconde**; chips de categoria derivam dos visíveis | "Programado" = não existe agora; `PublicSite` já deriva assim, `Customer` passa a derivar igual |
 | D13 | Contagem "X disponíveis agora" do painel inalterada | Badge de status já comunica o resto; evitar regra surpresa no stat |
 | D14 | Sem vitest | T6 da fundação |
@@ -149,7 +149,7 @@ Comportamento do trigger:
   falha → `createOrder` propaga o erro → `window.alert` já existente no App
 - `product_id null` (produto deletado com item no histórico) → não faz nada
 - Dois pedidos concorrentes na última unidade: o segundo bloqueia no UPDATE e
-  falha ao reavaliar a condição — serializado pelo lock
+  falha ao reavaliar a condição - serializado pelo lock
 - **Sem restore**: não existe delete/update de `order_items` hoje; se nascer no
   futuro, este spec é a referência para o trigger par (D5)
 - Limite conhecido pré-existente: como `createOrder` são 3 requests HTTP
@@ -206,7 +206,7 @@ export function windowLabel(w: ProductWindow): string;   // "Seg–Sex · 11:00�
 - `windowLabel` renderiza os dias compactamente ("Todos", "Seg–Sex", "Sáb e Dom")
   para o badge do painel e o hint do modal
 
-## Painel (`Operations.tsx` — aba products + modal)
+## Painel (`Operations.tsx` - aba products + modal)
 
 ### Modal de produto (2 seções novas, mesmo padrão dos campos existentes)
 
@@ -217,7 +217,7 @@ export function windowLabel(w: ProductWindow): string;   // "Seg–Sex · 11:00�
    - Hint: "Zerar o estoque deixa o produto como Esgotado no cardápio"
 2. **Vendas agendadas**
    - Toggle "Disponibilizar em horários específicos" (ligado ⇔ `windows.length`)
-   - Lista de janelas: por linha — chips Seg…Dom (mínimo 1 dia), `input
+   - Lista de janelas: por linha - chips Seg…Dom (mínimo 1 dia), `input
      type="time"` início e fim, botão remover (ícone)
    - Botão "+ Adicionar janela"
    - Validação no `saveProduct`: dias não vazios e horários preenchidos;
@@ -226,7 +226,7 @@ export function windowLabel(w: ProductWindow): string;   // "Seg–Sex · 11:00�
 
 `form` do modal ganha `stockControl: boolean`, `stock: string`, `windows:
 ProductWindow[]`; `saveProduct` monta `stockQty`/`windows` no payload (edição
-não zera campos intocados — os campos novos vêm preenchidos do produto).
+não zera campos intocados - os campos novos vêm preenchidos do produto).
 
 ### Tabela de produtos
 
@@ -239,14 +239,14 @@ não zera campos intocados — os campos novos vêm preenchidos do produto).
   4. senão → "Disponível"
 - Estatística "X disponíveis agora": **inalterada** (D13)
 
-## Cardápio do cliente — 3 telas, mesma regra
+## Cardápio do cliente - 3 telas, mesma regra
 
 Ponto de aplicação = onde já está o filtro `available`:
 
 | Tela | Onde | Regra |
 |---|---|---|
 | QR/mesa (`Customer`) | filtro `filtered` | esconde se `!isOpenNow(windows)`; mantém se `stockQty === 0` (renderiza Esgotado) |
-| Público (`PublicSite`) | `visible` + categorias derivadas | idem — categorias são derivadas dos visíveis, então vaziam sozinhas |
+| Público (`PublicSite`) | `visible` + categorias derivadas | idem - categorias são derivadas dos visíveis, então vaziam sozinhas |
 | Preview (`MenuStudio`) | `available` do mock | idem |
 
 Renderização do card (as 3 telas):
@@ -259,11 +259,11 @@ Renderização do card (as 3 telas):
 
 `addItem`/`submitOrder` **não** ganham guarda nova de estoque: o trigger é a
 fonte de verdade (se esgotou entre a lista e o clique, o insert falha e o alert
-existente aparece — sem estoque negativo).
+existente aparece - sem estoque negativo).
 
 **Chips de categoria do QR (`Customer`)**: hoje vêm de `["Todos", ...categories]`
 (todas as categorias do restaurante, mesmo vazias). Para valer D12, passam a ser
-**derivadas dos produtos visíveis** (mesmo critério do `PublicSite`) — categoria
+**derivadas dos produtos visíveis** (mesmo critério do `PublicSite`) - categoria
 sem nenhum produto visível some do chip. A derivação usa a lista já filtrada por
 janela/disponibilidade, **antes** da seleção de categoria e da busca (senão o
 próprio chip selecionado sumiria).
@@ -289,10 +289,10 @@ Pedido: createOrder ── insert order_items ──► trigger decrement_stock
 | Produto demo sem campos | Os 6 literais de `data.ts` ganham `stockQty: null, windows: []` → comportamento de hoje |
 | Linha no banco com jsonb inválido/lixo | `normalizeWindows` descarta janela a janela → nunca lança |
 | Produto apagado com item no histórico (`product_id null`) | trigger não faz nada |
-| Pedido do painel (comanda manual) | mesmo trigger — cobertura total (D4) |
+| Pedido do painel (comanda manual) | mesmo trigger - cobertura total (D4) |
 | Estoque zera em corrida entre 2 mesas | lock de linha; segundo falha com alert; nunca negativo |
 | Janela com 1 dia, `from > to` | dia de `from` vale de `from`→23:59 e 00:00→`to` |
-| Relógio do celular errado/fuso errado | produto some ou aparece fora da janela — aceito (D10, cliente no restaurante) |
+| Relógio do celular errado/fuso errado | produto some ou aparece fora da janela - aceito (D10, cliente no restaurante) |
 | Dono vê produto "sumido" | badge "Fora de janela" no painel + hint no modal |
 | Estoque insuficiente no clique | insert falha → `alert` existente do fluxo de pedido; lista não reseta |
 | Salvar edição de produto | campos novos vão no payload junto; campos não tocados mantêm valor (diff do `syncProducts`) |
@@ -301,7 +301,7 @@ Pedido: createOrder ── insert order_items ──► trigger decrement_stock
 
 1. **Produto some "sozinho"** (janela fechada) assusta o dono → badge "Fora de
    janela" + hint no modal; verificação manual nº 6
-2. **Trigger sem restore** — se um futuro S6/S7 cancelar item, estoque não
+2. **Trigger sem restore** - se um futuro S6/S7 cancelar item, estoque não
    volta → risco aceito e documentado em D5; quem tocar em delete de item reler
    este spec
 3. **Hora do cliente** governa a visibilidade → aceito (D10); janela de teste
@@ -335,22 +335,22 @@ Manual (dev server em `$PORT`, banco com migração 07):
 ## Checklist de implementação
 
 - [ ] `supabase/07_produto_estoque_horario.sql` (colunas + função + trigger)
-- [ ] `PUBLICACAO.md` — item da migração 07
-- [ ] `src/data.ts` — `ProductWindow`, `Product` com `stockQty`/`windows`,
+- [ ] `PUBLICACAO.md` - item da migração 07
+- [ ] `src/data.ts` - `ProductWindow`, `Product` com `stockQty`/`windows`,
       defaults dos produtos demo
-- [ ] `src/lib/schedule.ts` — `normalizeWindows`, `isOpenNow`, `windowLabel`
-- [ ] `src/lib/realdata.ts` — select/mapping de produtos, payload e diff do
+- [ ] `src/lib/schedule.ts` - `normalizeWindows`, `isOpenNow`, `windowLabel`
+- [ ] `src/lib/realdata.ts` - select/mapping de produtos, payload e diff do
       `syncProducts`
-- [ ] `src/Operations.tsx` — modal (Estoque + Vendas agendadas), coluna
+- [ ] `src/Operations.tsx` - modal (Estoque + Vendas agendadas), coluna
       Estoque, 4 badges
-- [ ] `src/Customer.tsx` — filtro de janela, estados Esgotado/Últimas N e chips
+- [ ] `src/Customer.tsx` - filtro de janela, estados Esgotado/Últimas N e chips
       derivados dos produtos visíveis
-- [ ] `src/PublicSite.tsx` — mesma regra em `visible`/categorias/estatística
-      (estatística de contagem segue `available` — inalterada)
-- [ ] `src/MenuStudio.tsx` — mesma regra no preview
+- [ ] `src/PublicSite.tsx` - mesma regra em `visible`/categorias/estatística
+      (estatística de contagem segue `available` - inalterada)
+- [ ] `src/MenuStudio.tsx` - mesma regra no preview
 - [ ] `tsc` + `format` + `build` + checklist manual
 
 ## Fora deste spec
 
 Decisões compartilhadas: `2026-10-02-roadmap-s1-s7.md` (T3, T6, T7).
-Próximo ciclo: **S5 — Cross-sell (venda cruzada)**.
+Próximo ciclo: **S5 - Cross-sell (venda cruzada)**.

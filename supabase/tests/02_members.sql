@@ -1,8 +1,8 @@
--- 02_members.sql — isolamento da equipe do tenant (spec §4, linha 2).
+-- 02_members.sql - isolamento da equipe do tenant (spec §4, linha 2).
 -- Policies testadas: 01_schema.sql:370-392.
 --   select:  user_id = auth.uid() OR is_owner(restaurant_id)
 --            OR is_member(restaurant_id, ['dono','gerente'])
---   escrita: SÓ is_owner (gerente NÃO gerencia equipe — design atual)
+--   escrita: SÓ is_owner (gerente NÃO gerencia equipe - design atual)
 begin;
 create extension if not exists pgtap;
 
@@ -44,7 +44,7 @@ select is(
   'donoA lê a equipe inteira de A (4 membros)'
 );
 
--- 01:386-388 — escrita é só dono: donoA troca o papel de um membro.
+-- 01:386-388 - escrita é só dono: donoA troca o papel de um membro.
 -- (alvo = caixaA: a fixture não pode promover a cozinhaA, que é o alvo do
 -- teste de isolamento de leitura logo abaixo)
 with u as (

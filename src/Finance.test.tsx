@@ -1,7 +1,7 @@
 // Botão de recibo do Financeiro (spec 2026-12-24): conta sem recibo guardado
 // mostra "Emitir recibo" → issueReceiptForBill; conta com recibo guarda → abre
 // o modal (os 3 formatos moram em ReceiptActions). O realdata é mockado por
-// completo — o Finance lê várias fontes (bills, pedidos, pagamentos, caixa,
+// completo - o Finance lê várias fontes (bills, pedidos, pagamentos, caixa,
 // equipe, recibos, prefs de impressão).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";

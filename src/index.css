@@ -33,10 +33,10 @@ select:focus-visible {
   outline-offset: 3px;
 }
 /* Acessibilidade (auditoria 2026-10-29, item D-8):
-   - .skip-link: atalho "Pular para o conteúdo" (WCAG 2.4.1) — invisível até
+   - .skip-link: atalho "Pular para o conteúdo" (WCAG 2.4.1) - invisível até
      receber foco de teclado; o alvo é o <main id="conteudo"> da rota;
    - prefers-reduced-motion global: desliga animações/transições para quem
-     pediu menos movimento (WCAG 2.3.3) — cobre animate-pulse/spin do app
+     pediu menos movimento (WCAG 2.3.3) - cobre animate-pulse/spin do app
      inteiro, não só o .gate-rise abaixo. */
 .skip-link {
   position: absolute;
@@ -89,7 +89,7 @@ select:focus-visible {
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.15em;
-  /* Contraste (D-8): #6b9764 dá 3,17:1 no fundo claro — abaixo do mínimo
+  /* Contraste (D-8): #6b9764 dá 3,17:1 no fundo claro - abaixo do mínimo
      WCAG de 4,5:1 para texto pequeno. #55715a mede 5,39:1 (aprovado na
      referência da auditoria). */
   color: #55715a;
@@ -152,7 +152,7 @@ select:focus-visible {
       box-shadow 0.18s;
   }
   .input-field::placeholder {
-    /* Contraste (D-8): #a5aea5 media 2,28:1 — placeholder é texto e exige
+    /* Contraste (D-8): #a5aea5 media 2,28:1 - placeholder é texto e exige
        4,5:1. #617460 mede 5,03:1 no branco e 4,72:1 no #f8f8f5. */
     color: #617460;
   }
@@ -167,12 +167,43 @@ select:focus-visible {
   padding: 48px 24px;
   text-align: center;
   font-size: 12px;
-  /* Contraste (D-8): #879688 media 3,11:1 — #617460 mede 5,03:1 no branco. */
+  /* Contraste (D-8): #879688 media 3,11:1 - #617460 mede 5,03:1 no branco. */
   color: #617460;
   background: white;
 }
 /* Entrada do cartão do gate de assinatura: sobe 12px e aparece uma vez.
    Só animação/opacity aqui, então a utilidade não conflita com o resto. */
+@keyframes hero-ken-burns {
+  0% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.1) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+}
+.hero-ken-burns {
+  animation: hero-ken-burns 18s ease-in-out infinite;
+  will-change: transform;
+}
+.hero-cta-primary {
+  position: relative;
+  overflow: hidden;
+}
+.hero-cta-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.45) 50%, transparent 75%);
+  transform: translateX(-120%);
+  transition: transform 0.65s ease;
+  pointer-events: none;
+}
+.hero-cta-primary:hover::after {
+  transform: translateX(120%);
+}
 .gate-rise {
   animation: gate-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -189,6 +220,28 @@ select:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .gate-rise {
     animation: none;
+  }
+}
+/* Entrada ao rolar da landing (Reveal): fade + subida suave, uma vez por
+   bloco. O stagger usa transition-delay no JSX. Com "reduzir movimento"
+   ligado o conteúdo nasce visível - nada pode depender de animação para
+   aparecer (WCAG 2.3.3). */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
   }
 }
 .no-scrollbar::-webkit-scrollbar {
@@ -220,8 +273,53 @@ select:focus-visible {
 }
 .menu {
   font-family: var(--font-menu);
-  background: var(--menu-bg) var(--menu-pattern);
+  /* Longhands de propósito: o shorthand `background: cor imagem-multi-camada`
+     é INVÁLIDO no CSS (a cor só é permitida na camada final - css-backgrounds-3
+     §2.10) e a declaração inteira caía, sumindo com a cor do fundo e sem
+     renderizar estampas de 2+ camadas (Pontos, Malha, Grade, Ondas). */
+  background-color: var(--menu-bg);
+  background-image: var(--menu-pattern);
   background-size: var(--menu-pattern-size, auto);
+  background-position: var(--menu-pattern-position, 0 0);
+  color: var(--text);
+}
+
+/* --- Aparência do cardápio: as variáveis do tema mandam de verdade ----------
+   Estas regras ficam FORA de camada (@layer) de propósito: declarações sem
+   camada vencem as utilidades do Tailwind (que vivem em `@layer utilities`),
+   então "Formato do botão", "Cards" e "Cor do texto" valem para os botões e
+   cartões que já existem nas páginas públicas - sem reescrever cada JSX. */
+
+/* Botões de ação (os com utilidade de raio do Tailwind) seguem o formato
+   escolhido no estúdio. Pílulas/redondos (rounded-full) ficam intactos de
+   propósito - chips de categoria e botões circulares mantêm o formato. */
+.menu button.rounded-lg,
+.menu button.rounded-xl,
+.menu button.rounded-2xl,
+.menu a.rounded-lg,
+.menu a.rounded-xl,
+.menu a.rounded-2xl {
+  border-radius: var(--btn-radius);
+}
+
+/* Cartões (tudo que usa o fundo de cartão) recebem a sombra do modo escolhido
+   - "Elevado" ganha profundidade, "Sem borda"/"Com borda" ficam flat. */
+.menu [class*="bg-[var(--card-bg)]"] {
+  box-shadow: var(--card-shadow);
+}
+
+/* Cards do grid do cardápio: ao passar o mouse o card "sobe" (transformação
+   só no ponteiro, então não briga com o reveal de entrada) e ganha a sombra
+   de elevação do tema. "Sem borda" mantém o visual flat de propósito. */
+.menu .product-grid article {
+  height: 100%;
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease;
+}
+.menu .product-grid article:hover {
+  transform: translateY(-5px);
+  box-shadow: var(--card-lift-shadow, 0 18px 34px rgba(0, 0, 0, 0.14));
 }
 
 .menu .btn-primary {
@@ -238,9 +336,48 @@ select:focus-visible {
   background: var(--btn-active);
 }
 
+.menu .btn-secondary {
+  border-radius: var(--btn-radius);
+  border-color: var(--card-border);
+  background: var(--card-bg);
+  color: var(--text);
+}
+
+.menu .btn-secondary:hover {
+  background: var(--soft-bg);
+  color: var(--soft-fg);
+}
+
 .menu .page-title,
 .menu .section-title {
   font-family: var(--font-heading);
+  color: var(--text);
+}
+
+.menu .eyebrow {
+  color: var(--muted);
+}
+
+.menu .empty-state {
+  background: var(--card-bg);
+  border-color: var(--card-border);
+  color: var(--muted);
+  box-shadow: var(--card-shadow);
+}
+
+/* Grade de produtos - colunas configuráveis no estúdio ("Colunas do
+   cardápio"): --grid-mobile vale até 1023px, --grid-desktop a partir de
+   1024px. Vale para a página pública e para o cardápio da mesa. */
+.menu .product-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(var(--grid-mobile, 2), minmax(0, 1fr));
+}
+
+@media (min-width: 1024px) {
+  .menu .product-grid {
+    grid-template-columns: repeat(var(--grid-desktop, 3), minmax(0, 1fr));
+  }
 }
 
 .menu .input-field {
@@ -266,7 +403,7 @@ select:focus-visible {
   button {
     display: none !important;
   }
-  /* O cabeçalho do cartão do QR é um <header> — precisa voltar na impressão,
+  /* O cabeçalho do cartão do QR é um <header> - precisa voltar na impressão,
      senão a ficha sai sem nome/logo do restaurante. */
   .qr-placemat header {
     display: flex !important;
@@ -344,10 +481,10 @@ select:focus-visible {
     margin: 0;
   }
 
-  /* S7 — comanda térmica (camada A). Bloco novo e isolado: as regras do
+  /* S7 - comanda térmica (camada A). Bloco novo e isolado: as regras do
      `.table-print`/`.qr-studio-print-sheet` do QR ficam intactas.
      O `.ticket-print` é portado para o body (fora do `#root`), então o app
-     sai com `display: none` e a comanda flui em ordem normal — é isso que
+     sai com `display: none` e a comanda flui em ordem normal - é isso que
      deixa uma comanda longa quebrar em várias folhas, em vez de ser cortada
      por `position: fixed` + `overflow: hidden`. A largura exata do papel e a
      margem zero vêm do `@page` injetado em print.ts. */

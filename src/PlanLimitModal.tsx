@@ -19,7 +19,7 @@ export default function PlanLimitModal({ open, onClose, go }: Props) {
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha o modal —
+      // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha o modal -
       // mesmo comportamento de Notifications e PlanCheckoutModal.
       onKeyDown={(event) => {
         if (event.key === "Escape") onClose();
@@ -52,7 +52,7 @@ export default function PlanLimitModal({ open, onClose, go }: Props) {
           Seu plano <strong className="font-bold text-[#1e3d2c]">Básico</strong> permite até{" "}
           <strong className="font-bold text-[#1e3d2c]">{BASIC_TABLE_LIMIT} mesas ativas</strong>. O
           plano <strong className="font-bold text-[#1e3d2c]">Profissional</strong> não tem limite de
-          mesas — nem de QR Codes.
+          mesas - nem de QR Codes.
         </p>
 
         <div className="mt-6 flex flex-wrap gap-3">

@@ -1,6 +1,6 @@
 -- supabase/26_exclusao_conta_lgpd.sql
 -- ============================================================
--- Fase 0 — item 2 aprovado pelo dono (2026-12-05): exclusão de conta
+-- Fase 0 - item 2 aprovado pelo dono (2026-12-05): exclusão de conta
 -- com LOJA ANONIMIZADA e FINANCEIRO RETIDO (FASE0.md §3, desenho
 -- aprovado). A migração 25 cobre a segurança; esta cobre o fluxo LGPD.
 --
@@ -8,18 +8,18 @@
 --   1. `restaurants.deleted_at` + status 'excluido' → o TÚMULO: identidade
 --      zerada, some das views públicas e da RLS (só super admin enxerga);
 --   2. `private.retention_policy` → prazo de retenção CONFIGURÁVEL
---      (default 1825 dias = 5 anos; aguarda validação jurídica — dono
+--      (default 1825 dias = 5 anos; aguarda validação jurídica - dono
 --      altera no SQL Editor);
 --   3. RPC `private.close_restaurant_account` → o apagado server-side:
 --      409 `has_team` (equipe) e 409 `subscription_active` (assinatura
 --      ativa) ANTES de mexer em qualquer coisa; depois anonimiza a loja,
---      apaga o operacional e RETÉM o financeiro anonimizado — inclusive
+--      apaga o operacional e RETÉM o financeiro anonimizado - inclusive
 --      texto livre (obs. do pedido, pagador, BR Code, caixa), varredura
 --      de dado pessoal pedida pelo dono em 06/12/2026;
 --   4. `private.purge_expired_accounts` + job pg_cron → no fim do prazo,
 --      apaga de verdade (cascade leva o financeiro retido);
 --   5. RLS: túmulo invisível para dono/equipe; dono não tem mais DELETE
---      direto em `restaurants` — exclusão é SEMPRE pela RPC (senão o
+--      direto em `restaurants` - exclusão é SEMPRE pela RPC (senão o
 --      cascade levava o histórico financeiro que a retenção protege).
 --
 -- A edge `account-delete` (v2) chama a RPC com o JWT do DONO, purga o
@@ -72,7 +72,7 @@ create index if not exists idx_restaurants_deleted_at
   where deleted_at is not null;
 
 -- ------------------------------------------------------------
--- 2. POLÍTICA DE RETENÇÃO (configurável — validação jurídica pendente)
+-- 2. POLÍTICA DE RETENÇÃO (configurável - validação jurídica pendente)
 --    Linha única; sem grant para anon/authenticated/service_role: só
 --    postgres (pg_cron, RPC definer) e o dono no SQL Editor mexem.
 -- ------------------------------------------------------------
@@ -89,7 +89,7 @@ on conflict (id) do nothing;
 revoke all on private.retention_policy from public, anon, authenticated, service_role;
 
 -- ------------------------------------------------------------
--- 3. RPC — EXCLUSÃO SERVER-SIDE DA LOJA
+-- 3. RPC - EXCLUSÃO SERVER-SIDE DA LOJA
 --    SECURITY DEFINER (owner postgres: passa por RLS e pelo trigger da
 --    25, que só trava sessão authenticated). Autorização conferida AQUI:
 --      * caller precisa ser o dono (owner_id = auth.uid());
@@ -186,7 +186,7 @@ begin
   delete from public.categories      where restaurant_id = p_restaurant_id;
 
   -- 3.4 mesas ficam como ESTRUTURA (orders/bills/payment_transactions
-  --     retidos apontam para elas — a FK não deixa apagar), mas morrem:
+  --     retidos apontam para elas - a FK não deixa apagar), mas morrem:
   --     sem mesa ativa, sem sessão e QR girado (QR impresso para de
   --     funcionar; slug novo já derruba o link antigo também)
   update public.restaurant_tables
@@ -201,7 +201,7 @@ begin
 
   -- 3.5 FINANCEIRO RETIDO e anonimizado (prazo em private.retention_policy;
   --     created_by/closed_by viram null sozinhos quando o auth user for
-  --     apagado — FK on delete set null). Varredura de dado pessoal além
+  --     apagado - FK on delete set null). Varredura de dado pessoal além
   --     de nome/telefone (pedido do dono em 06/12/2026): texto livre do
   --     cliente, pagador, BR Code do Pix e texto do caixa também morrem.
   update public.orders
@@ -220,7 +220,7 @@ begin
    where restaurant_id = p_restaurant_id;
 
   -- pagador (scope 'pessoa') e BR Code/QR do Pix: o payload embute o
-  -- merchant name do titular da conta — a prova da transação é
+  -- merchant name do titular da conta - a prova da transação é
   -- external_id + valores, não o QR
   update public.payment_transactions
      set customer_name = null,
@@ -248,7 +248,7 @@ grant execute on function private.close_restaurant_account(uuid) to authenticate
 -- ------------------------------------------------------------
 -- 4. PURGA NO FIM DO PRAZO (pg_cron, diário)
 --    Só linhas com deleted_at vencido; o cascade leva o financeiro
---    retido. Prazo lido da retention_policy a cada execução — mudou o
+--    retido. Prazo lido da retention_policy a cada execução - mudou o
 --    número, muda a purga sem redeploy.
 -- ------------------------------------------------------------
 create or replace function private.purge_expired_accounts()
@@ -298,7 +298,7 @@ end $$;
 --    select: dono/equipe não enxergam a loja excluída (o auth user vai
 --    embora em seguida; se a edge falhar, o resto já está anônimo);
 --    super admin segue enxergando (suporte/auditoria).
---    delete: a política do dono (01:348) some — apagar loja direto era
+--    delete: a política do dono (01:348) some - apagar loja direto era
 --    cascade no histórico financeiro; agora é sempre pela RPC acima.
 --    update: dono não mexe em túmulo (nem apaga deleted_at).
 -- ------------------------------------------------------------

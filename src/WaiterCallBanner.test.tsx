@@ -1,4 +1,4 @@
-// Fase 1 (item 3): banner de chamadas do painel — invisível sem chamadas,
+// Fase 1 (item 3): banner de chamadas do painel - invisível sem chamadas,
 // mostra mesa/tipo/idade, atende no clique e apita SÓ em chamada nova (o
 // primeiro carregamento semeia o conjunto; um id que volta depois de um
 // atendimento falho não re-apita). O beep é conferido pelas chamadas de
@@ -60,13 +60,13 @@ describe("WaiterCallBanner", () => {
         onAttend={onAttend}
       />,
     );
-    expect(screen.getByText(/Mesa 04 — Garçom/)).toBeInTheDocument();
-    expect(screen.getByText(/Mesa 07 — Conta/)).toBeInTheDocument();
+    expect(screen.getByText(/Mesa 04 - Garçom/)).toBeInTheDocument();
+    expect(screen.getByText(/Mesa 07 - Conta/)).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("button", { name: /Atendido/ })[0]);
     expect(onAttend).toHaveBeenCalledWith("w1");
   });
 
-  it("apita em chamada nova — e não no primeiro carregamento", async () => {
+  it("apita em chamada nova - e não no primeiro carregamento", async () => {
     const { createOscillator } = stubAudio();
     const { rerender } = render(<WaiterCallBanner calls={[call("w1")]} onAttend={vi.fn()} />);
     await act(async () => {});

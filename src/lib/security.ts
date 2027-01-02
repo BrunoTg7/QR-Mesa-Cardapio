@@ -1,12 +1,12 @@
 import type { GpsState, SecuritySettings } from "../data";
 
-// S8 — funções puras da segurança anti-fraude. Sem Supabase aqui de propósito:
+// S8 - funções puras da segurança anti-fraude. Sem Supabase aqui de propósito:
 // é o mesmo código que roda no QR real e no demo (spec "src/lib/security.ts").
 
 type Coords = { latitude: number; longitude: number };
 
 // Distância em metros entre dois pontos (fórmula de haversine). É a régua do
-// raio do restaurante — nada de biblioteca de mapa para somar dois senos.
+// raio do restaurante - nada de biblioteca de mapa para somar dois senos.
 export function haversineMeters(a: Coords, b: Coords): number {
   const toRad = (value: number) => (value * Math.PI) / 180;
   const earthRadius = 6_371_000;
@@ -35,7 +35,7 @@ export function checkGps(settings: SecuritySettings, coords: Coords | null): Gps
 }
 
 // PIN de 4 dígitos da mesa (D12: texto puro, enforcement no banco). Bytes
-// aleatórios com rejeição — 10k combinações não viram segurança criptográfica
+// aleatórios com rejeição - 10k combinações não viram segurança criptográfica
 // (Riscos 2 do spec), mas não podem virar `Math.random` repetível.
 export function generatePin(): string {
   const digits: number[] = [];

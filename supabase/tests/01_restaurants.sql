@@ -1,4 +1,4 @@
--- 01_restaurants.sql — isolamento do tenant raiz (spec §4, linha 1).
+-- 01_restaurants.sql - isolamento do tenant raiz (spec §4, linha 1).
 -- Policies testadas: 01_schema.sql:325-351 (select/insert/update/delete).
 -- Padrão: transação + impersonação por role/claims; rollback limpa tudo.
 begin;
@@ -46,7 +46,7 @@ select is(
 reset role;
 set local request.jwt.claims to '';
 
--- 01:327 — gerente é membro e enxerga a loja (positivo do caminho member)
+-- 01:327 - gerente é membro e enxerga a loja (positivo do caminho member)
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
 
@@ -63,7 +63,7 @@ set local request.jwt.claims to '';
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
 
--- 01:335-346 — update em B (outro tenant) não afeta linha alguma
+-- 01:335-346 - update em B (outro tenant) não afeta linha alguma
 with u as (
      update public.restaurants set name = 'hackeado'
       where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'
@@ -87,7 +87,7 @@ select is(
   'donoA atualiza o próprio restaurante'
 );
 
--- 01:349-351 — delete só do próprio (owner_id); B permanece intocado
+-- 01:349-351 - delete só do próprio (owner_id); B permanece intocado
 with u as (
      delete from public.restaurants
       where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'

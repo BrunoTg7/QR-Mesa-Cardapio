@@ -1,4 +1,4 @@
-# SEO Vitrine — Checklist de Deploy
+# SEO Vitrine - Checklist de Deploy
 
 ## Pré-requisitos
 - [ ] Domínio configurado na Vercel

@@ -28,26 +28,26 @@ export type Restaurant = {
   // vazios, preservando o visual atual até o dono rodar a migração.
   cep: string;
   social_links: SocialLinks;
-  // Emitente do recibo (migração 41) — sempre normalizado (vazio por padrão).
+  // Emitente do recibo (migração 41) - sempre normalizado (vazio por padrão).
   issuer: Issuer;
   // Fim do trial de 7 dias (migração 04). Opcional de propósito: a cadeia de
-  // fallback do select pode entregar um registro sem a chave — `undefined`
+  // fallback do select pode entregar um registro sem a chave - `undefined`
   // (não veio) ≠ `null` (veio vazia) e `subscriptionState()` depende dessa
   // diferença para o fail-open. NÃO defaultar para `null`.
   trial_ends_at?: string | null;
-  // Tema do cardápio (migração 05) — null/undefined = defaults (pixel idêntico ao atual).
+  // Tema do cardápio (migração 05) - null/undefined = defaults (pixel idêntico ao atual).
   theme: ThemeSettings | undefined;
-  // Preferências de impressora do KDS (migração 10) — null = banco antigo,
+  // Preferências de impressora do KDS (migração 10) - null = banco antigo,
   // o consumo aplica DEFAULT_PRINT_SETTINGS.
   print_settings: PrintSettings | null;
-  // Régua anti-fraude do QR (migração 11) — null = banco antigo, o consumo
+  // Régua anti-fraude do QR (migração 11) - null = banco antigo, o consumo
   // aplica DEFAULT_SECURITY_SETTINGS. Não defaultar aqui: a cadeia de fallback
   // do select usa a presença do campo para saber que a migração entrou.
   security_settings: SecuritySettings | null;
 };
 
 // Banco rodando o 01_schema.sql antigo (sem as colunas novas): o select
-// falha, caímos no select legado e esta normalização aplica os defaults —
+// falha, caímos no select legado e esta normalização aplica os defaults -
 // cardápio publicado e sem identidade customizada (comportamento de antes).
 export function normalizeRestaurant(row: Record<string, unknown>): Restaurant {
   const text = (value: unknown, fallback = "") =>
@@ -249,7 +249,7 @@ export async function disableMfa(factorId: string): Promise<string | null> {
 }
 
 // Revisão dos textos legais exibidos em /termos e /privacidade. Mudou o
-// texto mostrado ao usuário? Some +1 aqui — é o `terms_version` gravado como
+// texto mostrado ao usuário? Some +1 aqui - é o `terms_version` gravado como
 // prova do aceite no cadastro (auditoria 2026-10-29, item 17).
 export const LEGAL_TERMS_VERSION = "2026-10";
 
@@ -264,7 +264,7 @@ export async function signUp(input: {
   if (!supabase) return { error: NOT_CONFIGURED, needsConfirmation: false };
   // Prova do aceite (auditoria item 17): o checkbox do cadastro precisa ter
   // sido marcado E a prova vai em `user_metadata`, que o Supabase grava em
-  // auth.users NO ATO do signUp — no servidor, com timestamp do provedor e
+  // auth.users NO ATO do signUp - no servidor, com timestamp do provedor e
   // sobrevivendo à confirmação de e-mail (não depende de sessão depois).
   if (!input.termsAccepted)
     return { error: "Aceite os termos para continuar.", needsConfirmation: false };
@@ -305,7 +305,7 @@ const MEMBER_RESTAURANT_FIELDS = "id, name, slug, plan, status, city, monthly_pr
 const MEMBER_IDENTITY_FIELDS = "logo_url, banner_url, theme_color, published, qr_style";
 const MEMBER_PROFILE_FIELDS = "description, hours, address, phone";
 // `trial_ends_at` só no primeiro select da cadeia: se o banco ainda não rodou
-// a migração 04, o select falha e caímos no passo seguinte — que tem as mesmas
+// a migração 04, o select falha e caímos no passo seguinte - que tem as mesmas
 // colunas menos a data. Assim a tela de configuração não perde `description`/
 // `theme` só por ter faltado o 04 (desconhecido = fail-open no predicado).
 const MEMBER_TRIAL_FIELDS = "trial_ends_at";
@@ -325,50 +325,118 @@ const MEMBER_BRAND_SECURITY = `${MEMBER_BRAND_PRINT}, security_settings`;
 const MEMBER_BRAND_SOCIAL = `${MEMBER_BRAND_SECURITY}, cep, social_links`;
 // Migração 41: `issuer` entra no degrau mais alto. Banco antigo perde só o
 // emitente do recibo (default vazio) e o painel continua abrindo com tema,
-// perfil e impressão — fail-open idêntico ao padrão de `cep`/`print_settings`.
+// perfil e impressão - fail-open idêntico ao padrão de `cep`/`print_settings`.
 const MEMBER_BRAND_ISSUER = `${MEMBER_BRAND_SOCIAL}, issuer`;
 
-export async function fetchMembership(userId: string): Promise<Membership | null> {
+const ACTIVE_RESTAURANT_KEY = "qrmesa_active_restaurant_id";
+const SUPPORT_RESTAURANT_KEY = "qrmesa_support_restaurant_id";
+
+export function getSupportRestaurantId(): string | null {
+  try {
+    return sessionStorage.getItem(SUPPORT_RESTAURANT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSupportRestaurantId(restaurantId: string | null): void {
+  try {
+    if (restaurantId) sessionStorage.setItem(SUPPORT_RESTAURANT_KEY, restaurantId);
+    else sessionStorage.removeItem(SUPPORT_RESTAURANT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function logAdminSupportAccess(restaurantId: string): Promise<void> {
+  if (!supabase || !restaurantId) return;
+  try {
+    await supabase.rpc("log_admin_support_access", { p_restaurant_id: restaurantId });
+  } catch {
+    // migração 50 ainda pode não ter sido aplicada
+  }
+}
+
+export async function fetchRestaurantAsAdmin(restaurantId: string): Promise<Membership | null> {
   const client = supabase;
-  if (!client) return null;
+  if (!client || !restaurantId) return null;
+  const query = (fields: string) =>
+    client.from("restaurants").select(fields).eq("id", restaurantId).maybeSingle();
+  let { data, error } = await query(MEMBER_BRAND_ISSUER);
+  if (error) ({ data, error } = await query(MEMBER_BRAND_SOCIAL));
+  if (error) ({ data, error } = await query(MEMBER_BRAND_SECURITY));
+  if (error) ({ data, error } = await query(MEMBER_BRAND_PRINT));
+  if (error) ({ data, error } = await query(MEMBER_BRAND_FIELDS));
+  if (error) ({ data, error } = await query(MEMBER_BRAND_NO_TRIAL));
+  if (error) ({ data, error } = await query(MEMBER_LEGACY_FIELDS));
+  if (error) ({ data, error } = await query(MEMBER_RESTAURANT_FIELDS));
+  if (error || !data) return null;
+  return {
+    role: "dono",
+    restaurant: normalizeRestaurant(data as unknown as Record<string, unknown>),
+  };
+}
+
+export function getPreferredRestaurantId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_RESTAURANT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setPreferredRestaurantId(restaurantId: string): void {
+  try {
+    localStorage.setItem(ACTIVE_RESTAURANT_KEY, restaurantId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function fetchAllMemberships(userId: string): Promise<Membership[]> {
+  const client = supabase;
+  if (!client) return [];
   const query = (fields: string) =>
     client.from("restaurant_members").select(`role, restaurants(${fields})`).eq("user_id", userId);
   let { data, error } = await query(MEMBER_BRAND_ISSUER);
-  // Banco sem a migração 41_recibos_emitente.sql ainda.
   if (error) ({ data, error } = await query(MEMBER_BRAND_SOCIAL));
-  // Banco sem a migração 37_perfil_redes_tv_branding.sql ainda.
   if (error) ({ data, error } = await query(MEMBER_BRAND_SECURITY));
-  // Banco sem a migração 11_seguranca_comanda.sql ainda.
   if (error) ({ data, error } = await query(MEMBER_BRAND_PRINT));
-  // Banco sem a migração 10_impressao.sql ainda.
   if (error) ({ data, error } = await query(MEMBER_BRAND_FIELDS));
-  // Banco sem a migração 04_trial_assinatura.sql ainda.
   if (error) ({ data, error } = await query(MEMBER_BRAND_NO_TRIAL));
-  // Banco sem a migração 03_perfil_publico.sql ainda.
   if (error) ({ data, error } = await query(MEMBER_LEGACY_FIELDS));
-  // Banco sem a migração 02_identidade_publicacao.sql ainda.
   if (error) ({ data, error } = await query(MEMBER_RESTAURANT_FIELDS));
-  if (error || !data?.length) return null;
+  if (error || !data?.length) return [];
   const rows = data as unknown as {
     role: Role;
     restaurants: Record<string, unknown> | Record<string, unknown>[] | null;
   }[];
-  type Entry = { role: Role; restaurant: Restaurant & { owner_id: string | null } };
-  const entries: Entry[] = [];
+  const entries: (Membership & { owner_id: string | null })[] = [];
   for (const row of rows) {
     const restaurant = Array.isArray(row.restaurants) ? row.restaurants[0] : row.restaurants;
     if (!restaurant) continue;
     entries.push({
       role: row.role,
-      restaurant: {
-        ...normalizeRestaurant(restaurant),
-        owner_id: (restaurant.owner_id as string | null) ?? null,
-      },
+      restaurant: normalizeRestaurant(restaurant),
+      owner_id: (restaurant.owner_id as string | null) ?? null,
     });
   }
+  return entries.sort((a, b) => {
+    const aOwned = a.owner_id === userId ? 0 : 1;
+    const bOwned = b.owner_id === userId ? 0 : 1;
+    return aOwned - bOwned;
+  });
+}
+
+export async function fetchMembership(userId: string): Promise<Membership | null> {
+  const entries = await fetchAllMemberships(userId);
   if (!entries.length) return null;
-  // Se a conta participa de mais de um restaurante, prefere o que ela possui.
-  return entries.find((entry) => entry.restaurant.owner_id === userId) ?? entries[0];
+  const preferred = getPreferredRestaurantId();
+  if (preferred) {
+    const found = entries.find((entry) => entry.restaurant.id === preferred);
+    if (found) return found;
+  }
+  return entries[0];
 }
 
 function translate(message: string): string {

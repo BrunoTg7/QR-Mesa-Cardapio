@@ -1,6 +1,6 @@
 // backUrl do plans-checkout (spec 2026-10-17 §7): o /planos de produção
 // continua HTTPS-only; em dev, http://localhost (qualquer porta) também é
-// aceito — o MP pode se recusar a redirecionar para http:// fora de
+// aceito - o MP pode se recusar a redirecionar para http:// fora de
 // localhost, então a exceção é mínima e proposital. A função mora em
 // supabase/functions/_shared/ porque a edge function importa de lá; o teste
 // fica em src/ porque só aqui o vitest descobre casos.

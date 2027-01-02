@@ -28,7 +28,7 @@ export type QrVisual = {
   cornerDot: QrCornerDotType;
   gradient?: QrGradient;
   // Campos "panel*": o painel/moldura que existia ao redor do QR. Hoje NÃO é
-  // renderizado — o dono não quer a "área redonda": o código fica sozinho na
+  // renderizado - o dono não quer a "área redonda": o código fica sozinho na
   // faixa central, com o quiet zone próprio (4 módulos) que garante a leitura.
   /** Aro decorativo desenhado ao redor do painel do QR (CSS background). */
   panelRing?: string;
@@ -75,7 +75,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
   const fg = style.fg || "#1e4433";
 
   switch (style.dots) {
-    // Matrix de Pontos — círculos puros, aro pontilhado e brilho suave.
+    // Matrix de Pontos - círculos puros, aro pontilhado e brilho suave.
     case "dots":
       return {
         dotsType: "dots",
@@ -88,7 +88,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
         quietBoost: 2,
       };
 
-    // Fluido Orgânico — curvas contínuas, cantos em gota e aro degradê.
+    // Fluido Orgânico - curvas contínuas, cantos em gota e aro degradê.
     case "classy":
       return {
         dotsType: "classy-rounded",
@@ -122,7 +122,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
         quietBoost: 4,
       };
 
-    // Degradê Vibrante — módulos redondos com transição luminosa em 45º.
+    // Degradê Vibrante - módulos redondos com transição luminosa em 45º.
     case "gradient":
       return {
         dotsType: "rounded",
@@ -157,7 +157,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
         quietBoost: 5,
       };
 
-    // Clean Minimal — módulos sutis, aro capilar e respiro generoso.
+    // Clean Minimal - módulos sutis, aro capilar e respiro generoso.
     case "minimal":
       return {
         dotsType: "extra-rounded",
@@ -183,7 +183,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
         quietBoost: 2,
       };
 
-    // Dotted Minimal — pontos pequenos e espaçados, aro capilar.
+    // Dotted Minimal - pontos pequenos e espaçados, aro capilar.
     case "dotted":
       return {
         dotsType: "dots",
@@ -196,7 +196,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
         quietBoost: 2,
       };
 
-    // Rounded Blocks — módulos grandes e arredondados com cantos retos.
+    // Rounded Blocks - módulos grandes e arredondados com cantos retos.
     case "rounded-blocks":
       return {
         dotsType: "rounded",
@@ -209,7 +209,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
         quietBoost: 3,
       };
 
-    // Pixel Art — módulos retos, sem borda, visual retrô/geométrico.
+    // Pixel Art - módulos retos, sem borda, visual retrô/geométrico.
     case "pixel":
       return {
         dotsType: "square",
@@ -222,7 +222,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
         quietBoost: 2,
       };
 
-    // Gradient Fade — o degradê "desaparece" do centro para as bordas.
+    // Gradient Fade - o degradê "desaparece" do centro para as bordas.
     case "fade":
       return {
         dotsType: "rounded",
@@ -244,7 +244,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
         quietBoost: 4,
       };
 
-    // Transparent Background — fundo 100% transparente (PNG/SVG vetorial).
+    // Transparent Background - fundo 100% transparente (PNG/SVG vetorial).
     case "transparent":
       return {
         dotsType: "square",
@@ -258,7 +258,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
         transparentBg: true,
       };
 
-    // Quadrado Clássico — módulos e cantos angulares tradicionais.
+    // Quadrado Clássico - módulos e cantos angulares tradicionais.
     case "square":
     default:
       return {
@@ -276,7 +276,7 @@ export function getQrVisual(style: QrStyle): QrVisual {
 
 /**
  * Dimensões físicas de cada suporte (fonte única de verdade).
- * Morava em `lib/qrExport.ts` — foi movido para cá para que a regra do QR
+ * Morava em `lib/qrExport.ts` - foi movido para cá para que a regra do QR
  * (`getQrMm`) use exatamente a mesma largura sem importar o módulo de
  * exportação (evita ciclo de import).
  */
@@ -290,7 +290,7 @@ export const DISPLAY_FORMAT_DIMENSIONS: Record<
     widthPx300: number;
     heightPx300: number;
     /**
-     * Altura reservada (mm) para o cabeçalho e o rodapé — o resto da folha
+     * Altura reservada (mm) para o cabeçalho e o rodapé - o resto da folha
      * é do QR. O tamanho do QR em mm mora em `getQrMm()` (lib/qrTheme.ts).
      */
     headerMm: number;
@@ -344,7 +344,7 @@ export const DISPLAY_FORMAT_DIMENSIONS: Record<
  *
  * Regra única para TODOS os suportes: o QR ocupa sempre 45% da largura do
  * cartão. Antes cada formato tinha uma medida solta (56 / 45 / 42 / 82 mm) e
- * o dono via um card com o QR enorme e outro com o QR pequeno — não fazia
+ * o dono via um card com o QR enorme e outro com o QR pequeno - não fazia
  * sentido. Com a proporção fixa, todos os formatos mostram o MESMO QR
  * (relativo ao cartão) e o 10 × 10 continua exatamente como ele aprovou.
  */
@@ -357,7 +357,7 @@ export const QR_WIDTH_RATIO = 0.45;
  * mesmo tamanho físico na tela e no arquivo exportado, (3) espaço para o
  * texto SEM cortar frase.
  *
- * Regra: `qrMm` é sempre 45% da largura do cartão — o QR nunca invade o
+ * Regra: `qrMm` é sempre 45% da largura do cartão - o QR nunca invade o
  * cabeçalho/rodapé e nunca fica "do tamanho do mundo".
  */
 export function getQrMm(format: QrDisplayFormat): number {

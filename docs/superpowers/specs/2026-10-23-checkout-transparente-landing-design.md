@@ -1,4 +1,4 @@
-# Checkout transparente na landing /planos — design (2026-10-23)
+# Checkout transparente na landing /planos - design (2026-10-23)
 
 ## 1. Contexto e decisões
 
@@ -9,17 +9,17 @@ do Mercado Pago (init_point do plano por restaurante, spec da reconciliação
 Decisões registradas na conversa:
 
 - **Cartão + Pix no mesmo modal.** O cartão é 100% transparente (form no
-  modal); Pix/boleto são concluídos no checkout hospedado do MP — a API de
+  modal); Pix/boleto são concluídos no checkout hospedado do MP - a API de
   assinatura exige `card_token_id` (só cartão) e **Pix pela API só existe como
   pagamento avulso, que não financia recorrência** hoje. O checkout hospedado
   oferece Pix/boleto (strings "Pix"/"Boleto" presentes na página do
   `init_point`, verificado empiricamente).
-- **Modal só na landing** (cards de `Plans` — Home e `/planos`). Banner do
+- **Modal só na landing** (cards de `Plans` - Home e `/planos`). Banner do
   painel e card Assinatura do Settings **ficam como estão** (redirect
   hospedado).
 - **Modal próprio + SDK oficial** `MercadoPago.js` v2 (campos em iframe do MP;
   sem dependência npm). Payment Brick e iframe do checkout descartados.
-- Chave pública do MP segue a regra das chaves: **nada no `.env`** — mora em
+- Chave pública do MP segue a regra das chaves: **nada no `.env`** - mora em
   `private.platform_secrets.mp_public_key` e é entregue por `plans-checkout`
   (verify-jwt).
 
@@ -37,7 +37,7 @@ Decisões registradas na conversa:
 - Recusa/erro → `role="alert"` no modal; botão reabilita. Enquanto envia,
   botão "Enviando..." travado (X/fechamento bloqueados).
 - Falha ao montar o form (SDK/chave) → alerta + botão de fallback
-  "Pagar no Mercado Pago" (hosted) — nunca beco sem saída.
+  "Pagar no Mercado Pago" (hosted) - nunca beco sem saída.
 
 ## 3. Fluxo do cartão (dados)
 
@@ -52,10 +52,10 @@ Decisões registradas na conversa:
    - `requireOwner` idêntico ao `plans-checkout` (só dono);
    - token em `platform_secrets` → 409 `integration_not_configured`;
    - `ensureMpPlan` de `supabase/functions/_shared/plans.ts` (extraído do
-     `plans-checkout`; agora devolve `{planId, initPoint}`) — plano por
+     `plans-checkout`; agora devolve `{planId, initPoint}`) - plano por
      restaurante com cache (`preapproval_plan/search`);
    - `POST /preapproval {preapproval_plan_id, card_token_id, external_reference:
-     restaurantId, status: "authorized", payer_email?, back_url}` — é o modelo
+     restaurantId, status: "authorized", payer_email?, back_url}` - é o modelo
      documentado do MP para assinatura **com plano** (exige cartão na mão);
    - **RPC `private.register_plan_payment`** (migração 15) com o status
      autoritativo do MP → `restaurants.status = 'ativo'` + plano/valor na
@@ -81,14 +81,14 @@ landing (hoje ficaria stale até reload).
 
 - `LandingPurchase` (PublicSite, tipagem; só o App consome) ganha:
   `restaurantId: string` e `onVerified: () => void`. `onSubscribe` passa a
-  **abrir o modal** (devolve `null`; continua `Promise<string | null>` — se a
+  **abrir o modal** (devolve `null`; continua `Promise<string | null>` - se a
   membership ainda carregou, devolve erro e o alerta aparece no card, mecanismo
   já existente). **Zero mudança de lógica no PublicSite.**
 - `realdata`: `fetchPlanPublicKey()`, `subscribeWithCard()` +
   `PLAN_SUBSCRIBE_STATUS_MESSAGES` (402 recusa do cartão com a causa do MP
   quando legível, 403/404/409/502 espelhando o checkout hospedado).
 - `src/lib/mpSdk.ts`: `loadMpSdk()` (script único + memo de Promise + timeout
-  de 15s), `createCardForm(publicKey, config)` (usa `window.MercadoPago`) —
+  de 15s), `createCardForm(publicKey, config)` (usa `window.MercadoPago`) -
   interface `MpCardForm` pequena, injetável nos testes via `vi.mock`.
 
 ## 6. Testes (TDD)
@@ -102,13 +102,13 @@ landing (hoje ficaria stale até reload).
   `window.MercadoPago` já existe.
 - `PublicSite.test.tsx`: fixture `purchase` ganha os novos campos (contrato
   inalterado, 5 casos seguem válidos).
-- Funções Deno: sem suite (padrão do projeto) — sintaxe com
+- Funções Deno: sem suite (padrão do projeto) - sintaxe com
   `tsc --noResolve` + deploy manual.
 - Pipeline: `format`, `typecheck`, `vitest run`, `build` verdes.
 
 ## 7. Riscos e fora de escopo
 
-- **Pix/boleto nunca foi nem é transparente aqui** — depende do suporte do MP
+- **Pix/boleto nunca foi nem é transparente aqui** - depende do suporte do MP
   a recorrência via Pix na API de assinaturas (Pix Automático não exposto
   hoje). Reavaliar quando o MP documentar.
 - **Primeira cobrança é agendada (~1h)** após a criação com `card_token`:
@@ -118,10 +118,10 @@ landing (hoje ficaria stale até reload).
   fallback hospedado do próprio modal cobre.
 - **Token de cartão é de uso único**: uma tentativa não pode ser repetida com
   o mesmo token; cada submit gera token novo. Dupla assinatura manual (duas
-  tentativas aprovadas) é risco pré-existente do fluxo hospedado também —
+  tentativas aprovadas) é risco pré-existente do fluxo hospedado também -
   fora do escopo (cancelamento/gestão é pós-checkout).
 - **`mp_public_key` precisa ser preenchida** (`update private.platform_secrets
-  set mp_public_key = '...' where id = true;`) — até lá `plans-checkout`
+  set mp_public_key = '...' where id = true;`) - até lá `plans-checkout`
   responde 409 e o modal cai no fallback hospedado.
 - Migração 17: `alter table private.platform_secrets add column
   mp_public_key text` (linha única `id = true`, mesmo espelho do token).

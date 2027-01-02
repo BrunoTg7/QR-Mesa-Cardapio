@@ -1,12 +1,12 @@
--- 23. Caixa do dia (fechamento de caixa) — página Fechamento & pagamentos
+-- 23. Caixa do dia (fechamento de caixa) - página Fechamento & pagamentos
 --
 -- A página de fechamento já cobre contas, rateio, descontos, taxa, gorjeta,
 -- cupom e recebimentos (tudo sobre `bills` / `payment_transactions`, migração
 -- 14). O que faltava para um restaurante era o CAIXA DO DIA:
 --
---   cash_sessions  — uma sessão por caixa aberto (fundo de troco, abertura,
+--   cash_sessions  - uma sessão por caixa aberto (fundo de troco, abertura,
 --                    fechamento com conferência do dinheiro contado).
---   cash_movements — sangria (retirada) e suprimento (entrada de troco).
+--   cash_movements - sangria (retirada) e suprimento (entrada de troco).
 --
 -- Regras:
 --   1. Só pode existir UMA sessão aberta por loja (índice único parcial).
@@ -72,7 +72,7 @@ create index if not exists idx_cash_movement_session
   on public.cash_movements (session_id, created_at desc);
 
 -- ------------------------------------------------------------
--- 3. RLS — leitura para a equipe; escrita só pelas RPCs (definer)
+-- 3. RLS - leitura para a equipe; escrita só pelas RPCs (definer)
 -- ------------------------------------------------------------
 alter table public.cash_sessions enable row level security;
 alter table public.cash_movements enable row level security;
@@ -93,7 +93,7 @@ grant select on public.cash_sessions to authenticated;
 grant select on public.cash_movements to authenticated;
 
 -- ------------------------------------------------------------
--- 4. TOTAIS DA SESSÃO (interno — chamado pelas RPCs com gate)
+-- 4. TOTAIS DA SESSÃO (interno - chamado pelas RPCs com gate)
 --    Devolve null quando a sessão não existe.
 -- ------------------------------------------------------------
 create or replace function private._cash_totals(p_session uuid)
@@ -199,7 +199,7 @@ $$;
 revoke all on function private._cash_totals(uuid) from public, anon, authenticated;
 
 -- ------------------------------------------------------------
--- 5. RPC — ABRIR CAIXA
+-- 5. RPC - ABRIR CAIXA
 -- ------------------------------------------------------------
 create or replace function private.open_cash_session(
   p_restaurant uuid,
@@ -242,7 +242,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 6. RPC — SANGRIA / SUPRIMENTO
+-- 6. RPC - SANGRIA / SUPRIMENTO
 -- ------------------------------------------------------------
 create or replace function private.register_cash_movement(
   p_session uuid,
@@ -293,7 +293,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 7. RPC — RESUMO DA SESSÃO (polling da página)
+-- 7. RPC - RESUMO DA SESSÃO (polling da página)
 -- ------------------------------------------------------------
 create or replace function private.cash_summary(p_session uuid)
 returns jsonb
@@ -320,7 +320,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 8. RPC — FECHAR CAIXA (conferência do dinheiro)
+-- 8. RPC - FECHAR CAIXA (conferência do dinheiro)
 -- ------------------------------------------------------------
 create or replace function private.close_cash_session(
   p_session uuid,

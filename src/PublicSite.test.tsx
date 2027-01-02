@@ -2,13 +2,24 @@
 // quem está logado compra pela página de planos ABRINDO o modal de checkout
 // (PlanCheckoutModal, renderizado pelo App); o visitante anônimo segue no
 // "Começar teste gratuito" de sempre. O papel/estado da assinatura vêm do
-// App (purchase) — o contrato é inalterado, só ganhou restaurantId/onVerified.
+// App (purchase) - o contrato é inalterado, só ganhou restaurantId/onVerified.
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Plans, type LandingPurchase } from "./PublicSite";
+import { Plans, RestaurantHeader, type LandingPurchase } from "./PublicSite";
+import type { Restaurant } from "./lib/auth";
 
 const go = vi.fn();
+
+// Header temático das páginas do restaurante (spec 2026-12-24): o botão
+// "Ver cardápio" some quando onMenu não é passado (página de pedido/delivery)
+// e logo/nome viram volta pra página principal com onHome.
+const headerRestaurant = {
+  id: "r1",
+  name: "Santa Terezinha",
+  slug: "santa-terezinha",
+  logo_url: "",
+} as unknown as Restaurant;
 
 const renderPlans = (purchase?: LandingPurchase | null) =>
   render(<Plans go={go} purchase={purchase} />);
@@ -74,5 +85,31 @@ describe("Plans (landing /planos)", () => {
     await userEvent.click(buttons[0]);
     expect(go).toHaveBeenCalledWith("/app/cardapio");
     expect(onSubscribe).not.toHaveBeenCalled();
+  });
+});
+
+describe("RestaurantHeader (páginas do restaurante)", () => {
+  it("sem onMenu não mostra o botão Ver cardápio", () => {
+    render(<RestaurantHeader restaurant={headerRestaurant} accent="#1e4433" />);
+    expect(screen.queryByRole("button", { name: /ver cardápio/i })).toBeNull();
+  });
+
+  it("com onMenu mostra o botão e chama o callback", async () => {
+    const onMenu = vi.fn();
+    render(<RestaurantHeader restaurant={headerRestaurant} accent="#1e4433" onMenu={onMenu} />);
+    await userEvent.click(screen.getByRole("button", { name: /ver cardápio/i }));
+    expect(onMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it("logo/nome voltam pra página principal quando onHome é passado", async () => {
+    const onHome = vi.fn();
+    render(<RestaurantHeader restaurant={headerRestaurant} accent="#1e4433" onHome={onHome} />);
+    await userEvent.click(screen.getByRole("button", { name: /página principal/i }));
+    expect(onHome).toHaveBeenCalledTimes(1);
+  });
+
+  it("sem onHome o nome continua não-clicável", () => {
+    render(<RestaurantHeader restaurant={headerRestaurant} accent="#1e4433" />);
+    expect(screen.queryByRole("button", { name: /página principal/i })).toBeNull();
   });
 });

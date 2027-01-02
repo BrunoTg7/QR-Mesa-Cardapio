@@ -1,4 +1,4 @@
--- 20_pedido_garcom.sql — pedido pelo garçom + gate de plano (Fase 2;
+-- 20_pedido_garcom.sql - pedido pelo garçom + gate de plano (Fase 2;
 -- migração 30_pedido_garcom.sql).
 --
 -- O que valida:
@@ -14,7 +14,7 @@
 --        fica com created_by nulo;
 --  12-24. o garçom NÃO alcança: PIN da mesa (ler/regenerar), sugestões do
 --        cardápio, equipe, identidade da loja, conta/botoeira e o
---        diretório de e-mails — e ALCANÇA o que é dele: status no KDS,
+--        diretório de e-mails - e ALCANÇA o que é dele: status no KDS,
 --        pedidos e mesas da própria loja;
 --  25. regressão: os papéis antigos (cozinha) seguem lendo o PIN exatamente
 --        como antes (zero regressão do array da policy).
@@ -190,7 +190,7 @@ select is(
 -- ---------------------------------------------------------------
 -- 10-11. a request_id é única POR LOJA (a mesma chave de P vale em B) e o
 --        pedido do QR fica com created_by nulo. Rodam como superusuário:
---        anon não tem SELECT direto em orders (01:489 — o QR lê a própria
+--        anon não tem SELECT direto em orders (01:489 - o QR lê a própria
 --        mesa só pela RPC table_orders), então não enxergaria as 2 linhas.
 -- ---------------------------------------------------------------
 reset role;

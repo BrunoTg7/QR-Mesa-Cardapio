@@ -18,7 +18,8 @@ import {
   Sliders,
   Loader2,
 } from "lucide-react";
-import { Placemat, PrintCard } from "./QrFrame";
+import { FrontCard, Placemat, PrintCard } from "./QrFrame";
+import { FRAME_META } from "./lib/qrFrames";
 import {
   exportCardPng,
   exportCardPdf,
@@ -136,128 +137,14 @@ const DOTS_OPTIONS: { value: QrDots; label: string; desc: string; badge: string 
   },
 ];
 
-const FRAME_OPTIONS: { value: QrFrame; label: string; desc: string; sampleBg: string }[] = [
-  {
-    value: "nenhuma",
-    label: "Minimalista",
-    desc: "Borda limpa e contemporânea",
-    sampleBg: "#f8f8f5",
-  },
-  {
-    value: "solido",
-    label: "Sólido",
-    desc: "Cor da casa em destaque com relevo",
-    sampleBg: "#1e4433",
-  },
-  {
-    value: "floral",
-    label: "Bistrô Floral",
-    desc: "Arabescos botânicos ricos & linho francês",
-    sampleBg: "#fbf7f0",
-  },
-  {
-    value: "madeira",
-    label: "Rústico Madeira",
-    desc: "Textura nobre de carvalho & steakhouse",
-    sampleBg: "#422915",
-  },
-  {
-    value: "tropical",
-    label: "Tropical Sunset",
-    desc: "Folhagens em tons esmeralda vivos",
-    sampleBg: "#0e3722",
-  },
-  {
-    value: "neon",
-    label: "Cyber Neon",
-    desc: "Glow ciano & magenta com HUD sci-fi",
-    sampleBg: "#050711",
-  },
-  {
-    value: "dourado",
-    label: "Ouro Elegance",
-    desc: "Filetes dourados para alta gastronomia",
-    sampleBg: "#1a1b20",
-  },
-  {
-    value: "vintage",
-    label: "Vintage Retrô",
-    desc: "Selo de cervejaria & cantoneiras clássicas",
-    sampleBg: "#f4ece0",
-  },
-  {
-    value: "minimalista-dark",
-    label: "Minimalista Dark",
-    desc: "Fundo escuro com QR branco",
-    sampleBg: "#1a1a1a",
-  },
-  {
-    value: "gradiente-suave",
-    label: "Gradiente Suave",
-    desc: "Cores pastel com transição suave",
-    sampleBg: "linear-gradient(135deg, #fbc2eb 0%, #a6c1ee 100%)",
-  },
-  {
-    value: "geometrico",
-    label: "Geométrico Moderno",
-    desc: "Formas geométricas abstratas",
-    sampleBg: "#e0e0e0",
-  },
-  {
-    value: "marble",
-    label: "Marble Elegante",
-    desc: "Textura de mármore com detalhes dourados",
-    sampleBg: "#f5f5f5",
-  },
-  {
-    value: "paper-craft",
-    label: "Paper Craft",
-    desc: "Estilo papel reciclado com bordas irregulares",
-    sampleBg: "#f4f1e8",
-  },
-  {
-    value: "glassmorphism",
-    label: "Glassmorphism",
-    desc: "Efeito vidro fosco com blur",
-    sampleBg: "rgba(255,255,255,0.2)",
-  },
-  {
-    value: "neon-gradient",
-    label: "Neon Gradient",
-    desc: "Cores neon com gradiente vibrante",
-    sampleBg: "linear-gradient(135deg, #ff00cc 0%, #3333ff 100%)",
-  },
-  {
-    value: "watercolor",
-    label: "Watercolor",
-    desc: "Aquarela suave com cores orgânicas",
-    sampleBg: "#e8f4f8",
-  },
-  {
-    value: "industrial",
-    label: "Industrial",
-    desc: "Estilo industrial com metal e concreto",
-    sampleBg: "#3a3a3a",
-  },
-  {
-    value: "vintage-paper",
-    label: "Vintage Paper",
-    desc: "Papel envelhecido com bordas queimadas",
-    sampleBg: "#e8dcc4",
-  },
-  {
-    value: "holografico",
-    label: "Holográfico",
-    desc: "Efeito holográfico com mudança de cor",
-    sampleBg: "linear-gradient(135deg, #ff6ec4 0%, #7873f5 100%)",
-  },
-  {
-    value: "minimal-line",
-    label: "Minimal Line",
-    desc: "Apenas linhas finas delimitando o QR",
-    sampleBg: "#ffffff",
-  },
-];
+const FRAME_OPTIONS: { value: QrFrame; label: string; desc: string; sampleBg: string }[] = (
+  Object.entries(FRAME_META) as [QrFrame, (typeof FRAME_META)[QrFrame]][]
+).map(([value, meta]) => ({
+  value,
+  label: meta.label,
+  desc: meta.desc,
+  sampleBg: meta.sampleBg,
+}));
 
 type Props = {
   qrStyle?: QrStyle | null;
@@ -288,8 +175,9 @@ export default function QrStudio({
   const [showControls, setShowControls] = useState(true);
   const [calloutText, setCalloutText] = useState("Acesse nosso Cardápio Digital");
   const [wifiText, setWifiText] = useState("");
+  const [cardFace, setCardFace] = useState<"back" | "front">("back");
   // Visualização ampliada (modal): o dono precisa conferir o cartão como ele
-  // vai sair impresso — na tela pequena do grid dá para errar a leitura.
+  // vai sair impresso - na tela pequena do grid dá para errar a leitura.
   const [zoom, setZoom] = useState<{ kind: "mesa"; table: Table } | { kind: "generico" } | null>(
     null,
   );
@@ -336,7 +224,10 @@ export default function QrStudio({
   const activeTables = tables.filter((t) => t.active);
   const currentFormat = style.displayFormat || "tstand";
   const formatInfo = DISPLAY_FORMAT_DIMENSIONS[currentFormat] || DISPLAY_FORMAT_DIMENSIONS.tstand;
-  // Tamanho do QR em mm (recomendado do suporte × ajuste do dono) — é o
+  // Escala visual proporcional ao tamanho físico real (relativo ao A5 = 150 mm)
+  // para que o usuário veja imediatamente a diferença entre 8×12, 10×10, A6 e A5.
+  const previewMaxWidthPx = Math.round((formatInfo.widthMm / 150) * 290);
+  // Tamanho do QR em mm (recomendado do suporte × ajuste do dono) - é o
   // número que o dono precisa ver para não criar um QR "gigante" que invade
   // o texto do cartão.
   const qrMmRecommended = getQrMm(currentFormat);
@@ -346,7 +237,7 @@ export default function QrStudio({
   const genericValue = genericSlug ? menuUrl(genericSlug) : menuUrl(DEMO_SLUG);
 
   // S11: URL do QR de cada mesa, com o segredo embutido (`?chave=`). É o que
-  // impede um atacante remoto de abrir a mesa — só quem escaneou tem a chave.
+  // impede um atacante remoto de abrir a mesa - só quem escaneou tem a chave.
   const qrSlug = qrPrefix.match(/^\/([^/]+)\/mesa\//)?.[1] ?? DEMO_SLUG;
   const tableValue = (table: Table) =>
     `${window.location.origin}${tableQrSecretPath(qrSlug, table.id, table.secret)}`;
@@ -354,7 +245,7 @@ export default function QrStudio({
   // Exportação individual da mesa com suporte a renderização nativa 300 DPI
   const handleExportTablePng = async (table: Table) => {
     if (planBlocked) {
-      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      flash("error", "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.");
       return;
     }
     const tableId = table.id;
@@ -390,7 +281,7 @@ export default function QrStudio({
 
   const handleExportTablePdf = async (table: Table) => {
     if (planBlocked) {
-      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      flash("error", "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.");
       return;
     }
     const tableId = table.id;
@@ -432,7 +323,7 @@ export default function QrStudio({
   // Exportação individual do QR genérico com suporte a renderização nativa 300 DPI
   const handleExportGenericPng = async () => {
     if (planBlocked) {
-      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      flash("error", "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.");
       return;
     }
     setExportingId("qr-generic-png");
@@ -462,7 +353,7 @@ export default function QrStudio({
 
   const handleExportGenericPdf = async () => {
     if (planBlocked) {
-      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      flash("error", "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.");
       return;
     }
     setExportingId("qr-generic-pdf");
@@ -496,7 +387,7 @@ export default function QrStudio({
   // EXPORTAÇÃO EM LOTE: todos os cards em UM PDF (múltiplos por página A4)
   const handleExportAllPdf = async () => {
     if (planBlocked) {
-      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      flash("error", "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.");
       return;
     }
     if (!activeTables.length) return;
@@ -530,10 +421,10 @@ export default function QrStudio({
     }
   };
 
-  // QR VETORIAL (SVG) de uma mesa — arquivo de vetor para a gráfica
+  // QR VETORIAL (SVG) de uma mesa - arquivo de vetor para a gráfica
   const handleExportTableSvg = async (table: Table) => {
     if (planBlocked) {
-      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      flash("error", "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.");
       return;
     }
     const tableId = table.id;
@@ -563,10 +454,10 @@ export default function QrStudio({
     }
   };
 
-  // PNG TRANSPARENTE do QR (sem cartão, sem fundo) — para montar no layout
+  // PNG TRANSPARENTE do QR (sem cartão, sem fundo) - para montar no layout
   const handleExportTablePngTransparent = async (table: Table) => {
     if (planBlocked) {
-      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      flash("error", "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.");
       return;
     }
     const tableId = table.id;
@@ -599,7 +490,7 @@ export default function QrStudio({
   // PACOTE COMPLETO (ZIP): PNG 300 DPI + SVG de todas as mesas
   const handleExportPackZip = async () => {
     if (planBlocked) {
-      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      flash("error", "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.");
       return;
     }
     if (!activeTables.length) return;
@@ -633,7 +524,7 @@ export default function QrStudio({
   // IMPRESSÃO NATIVA FIEL (Com Tema, Cores, Molduras, Espaçamento & Marcas de Corte)
   const handlePrint = () => {
     if (planBlocked) {
-      flash("error", "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.");
+      flash("error", "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.");
       return;
     }
     setPrintPageRule(style.printSheet || "a4");
@@ -761,7 +652,7 @@ export default function QrStudio({
       {planBlocked && (
         <div className="rounded-xl border border-[#f0d7ce] bg-[#fdf3ef] px-4 py-3 text-[12px] font-semibold text-[#a4513a] flex items-center gap-2">
           <Sparkles size={16} />
-          Assinatura bloqueada — assine para religar o cardápio e voltar a editar. Você pode
+          Assinatura bloqueada - assine para religar o cardápio e voltar a editar. Você pode
           visualizar os modelos, mas não exportar ou salvar alterações.
         </div>
       )}
@@ -882,7 +773,7 @@ export default function QrStudio({
                         >
                           <div
                             className="w-full h-2.5 rounded-xs mb-1 border border-black/10"
-                            style={{ backgroundColor: opt.sampleBg }}
+                            style={{ background: opt.sampleBg }}
                           />
                           <span className="block text-[10px] font-bold text-[#1e4433] truncate">
                             {opt.label}
@@ -1082,11 +973,81 @@ export default function QrStudio({
                     </span>
                   </label>
                 </div>
+
+                <div className="pt-2.5 space-y-2 border-t border-[#f0f3ed]">
+                  <label className="block text-[10.5px] font-bold text-[#334433]">
+                    Foto de fundo da Moldura Temática (opcional)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      aria-label="Enviar foto para fundo da moldura"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > 2_500_000) {
+                          flash("error", "Escolha uma imagem de até 2,5 MB.");
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === "string") {
+                            handleChange({ customFrameImage: reader.result });
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                      className="block w-full text-[10.5px] text-[#5c6f60] file:mr-2 file:rounded-lg file:border-0 file:bg-[#eef4ec] file:px-2.5 file:py-1.5 file:text-[10.5px] file:font-bold file:text-[#1e4433]"
+                    />
+                    {style.customFrameImage && (
+                      <button
+                        type="button"
+                        onClick={() => handleChange({ customFrameImage: "" })}
+                        className="shrink-0 rounded-lg border border-[#f0d6c9] px-2 py-1 text-[10px] font-bold text-[#b0543c]"
+                      >
+                        Remover
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={style.frontPhrase ?? ""}
+                    onChange={(e) => handleChange({ frontPhrase: e.target.value })}
+                    placeholder="Frase da capa frontal (ex.: Sabores preparados na hora)"
+                    aria-label="Frase da capa frontal"
+                    className="input-field text-[11px] py-1.5"
+                  />
+                  <div className="flex gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setCardFace("back")}
+                      className={`flex-1 rounded-lg px-2 py-1.5 text-[10.5px] font-bold transition ${
+                        cardFace === "back"
+                          ? "bg-[#1e4433] text-white"
+                          : "bg-[#f1f4ef] text-[#55715a]"
+                      }`}
+                    >
+                      Verso (QR Code)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCardFace("front")}
+                      className={`flex-1 rounded-lg px-2 py-1.5 text-[10.5px] font-bold transition ${
+                        cardFace === "front"
+                          ? "bg-[#1e4433] text-white"
+                          : "bg-[#f1f4ef] text-[#55715a]"
+                      }`}
+                    >
+                      Frente (Capa)
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* BLOCO 4: AJUSTES FINOS (compacto — QR, posição e fonte) */}
+          {/* BLOCO 4: AJUSTES FINOS (compacto - QR, posição e fonte) */}
           <div className="rounded-2xl border border-[#e8ece5] bg-white p-4 shadow-xs">
             <div className="flex items-center gap-2">
               <Sliders size={15} className="text-[var(--accent)]" />
@@ -1258,20 +1219,30 @@ export default function QrStudio({
                       key={table.id}
                       className="w-full max-w-[310px] flex flex-col items-center bg-[#fafbf9] p-3.5 rounded-2xl border border-[#e5eae1] shadow-xs hover:border-[#ccd4c8] transition-all min-w-0"
                     >
-                      {/* O CARD DO PLACEMAT — width 100% para escalar no container */}
-                      <Placemat
-                        cardId={tableCardId}
-                        style={style}
-                        value={tableValue(table)}
-                        logoSrc={logoUrl}
-                        restaurantName={restaurantName}
-                        tableNumber={table.id}
-                        titleCallout={calloutText}
-                        wifiInfo={wifiText}
-                        url={tableValue(table)}
-                      >
-                        {/* BARRA DE AÇÕES INTEGRADA AO CARD DA MESA */}
-                        <div className="w-full mt-2.5 bg-white p-1.5 rounded-xl border border-[#e5e8e2] shadow-xs flex items-center gap-1.5">
+                      {cardFace === "front" ? (
+                        <div className="mx-auto w-full" style={{ maxWidth: `${previewMaxWidthPx}px` }}>
+                          <FrontCard
+                            restaurantName={restaurantName}
+                            style={style}
+                            logoSrc={logoUrl}
+                            tableNumber={table.id}
+                          />
+                        </div>
+                      ) : (
+                        <div className="mx-auto w-full" style={{ maxWidth: `${previewMaxWidthPx}px` }}>
+                          <Placemat
+                            cardId={tableCardId}
+                            style={style}
+                            value={tableValue(table)}
+                            logoSrc={logoUrl}
+                            restaurantName={restaurantName}
+                            tableNumber={table.id}
+                            titleCallout={calloutText}
+                            wifiInfo={wifiText}
+                            url={tableValue(table)}
+                          >
+                            {/* BARRA DE AÇÕES INTEGRADA AO CARD DA MESA */}
+                            <div className="w-full mt-2.5 bg-white p-1.5 rounded-xl border border-[#e5e8e2] shadow-xs flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleExportTablePng(table)}
@@ -1279,7 +1250,7 @@ export default function QrStudio({
                             className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
                             title={
                               planBlocked
-                                ? "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+                                ? "Assinatura bloqueada - assine para religar o cardápio e voltar a editar."
                                 : "Baixar imagem em 300 DPI"
                             }
                           >
@@ -1297,7 +1268,7 @@ export default function QrStudio({
                             className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
                             title={
                               planBlocked
-                                ? "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+                                ? "Assinatura bloqueada - assine para religar o cardápio e voltar a editar."
                                 : `Baixar PDF nas dimensões (${formatInfo.widthMm} × ${formatInfo.heightMm} mm)`
                             }
                           >
@@ -1319,7 +1290,7 @@ export default function QrStudio({
                             className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
                             title={
                               planBlocked
-                                ? "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+                                ? "Assinatura bloqueada - assine para religar o cardápio e voltar a editar."
                                 : "QR Code em SVG vetorial (escala sem perda, ideal para gráfica)"
                             }
                           >
@@ -1337,7 +1308,7 @@ export default function QrStudio({
                             className="flex-1 btn-secondary text-[10.5px] py-1.5 px-2 justify-center gap-1 font-bold text-[#284331]"
                             title={
                               planBlocked
-                                ? "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+                                ? "Assinatura bloqueada - assine para religar o cardápio e voltar a editar."
                                 : "PNG do QR Code com fundo transparente"
                             }
                           >
@@ -1358,7 +1329,9 @@ export default function QrStudio({
                             Ver grande
                           </button>
                         </div>
-                      </Placemat>
+                          </Placemat>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1481,7 +1454,7 @@ export default function QrStudio({
               />
 
               <p className="mt-3 text-center text-[10.5px] leading-4 text-[#8c968e]">
-                O QR do link impresso vai sem a chave secreta ({`?chave=…`}) — o segredo fica apenas
+                O QR do link impresso vai sem a chave secreta ({`?chave=…`}) - o segredo fica apenas
                 no QR codificado.
               </p>
             </div>

@@ -1,4 +1,4 @@
-// S8 — segurança anti-fraude. A régua de raio e a de valor alto decidem se o
+// S8 - segurança anti-fraude. A régua de raio e a de valor alto decidem se o
 // pedido do QR vai direto pra cozinha ou entra na fila de confirmação do caixa:
 // errar aqui é liberar pedido de fora do restaurante ou travar o salão.
 import { describe, expect, it } from "vitest";

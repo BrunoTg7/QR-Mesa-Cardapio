@@ -1,6 +1,6 @@
-// Janelas de venda por produto (spec S4 — cardápio programado).
+// Janelas de venda por produto (spec S4 - cardápio programado).
 // Puro, sem React: é importado pelo painel, pelo cardápio do cliente e pela
-// pré-visualização — mesma função de "está aberto agora" nos três lugares.
+// pré-visualização - mesma função de "está aberto agora" nos três lugares.
 import type { ProductWindow } from "../data";
 
 /** Índice = `Date.getDay()`: 0 = Dom … 6 = Sáb. */
@@ -47,7 +47,7 @@ export function normalizeWindows(raw: unknown): ProductWindow[] {
  *
  * `to < from` cruza a meia-noite (D8): 17h→02h vale da parte da tarde do dia
  * que abre até 23h59 e da 00h até 02h **se o dia anterior também estava nos
- * `days`** — ex.: Sex e Sáb, 17h→02h.
+ * `days`** - ex.: Sex e Sáb, 17h→02h.
  */
 export function isOpenNow(windows: ProductWindow[], now = new Date()): boolean {
   // Array.isArray de propósito: o demo guarda produtos em localStorage de
@@ -94,7 +94,7 @@ function dayLabel(days: number[]): string {
   return `${labels.slice(0, -1).join(", ")} e ${labels[labels.length - 1]}`;
 }
 
-/** "Seg–Sex · 11:00–15:00" — badge do painel e resumo no modal. */
+/** "Seg–Sex · 11:00–15:00" - badge do painel e resumo no modal. */
 export function windowLabel(window: ProductWindow): string {
   const [normalized] = normalizeWindows([window]);
   if (!normalized) return "";

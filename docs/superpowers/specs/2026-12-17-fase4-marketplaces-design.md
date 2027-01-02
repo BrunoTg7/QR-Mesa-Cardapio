@@ -1,7 +1,7 @@
-# Fase 4 — Integração com Marketplaces (iFood primeiro)
+# Fase 4 - Integração com Marketplaces (iFood primeiro)
 
 **Data:** 2026-12-17
-**Status:** ESPECIFICAÇÃO DE ARQUITETURA (design). **Não implementada** — depende de credenciais de parceiro iFood (Fase 4.0).
+**Status:** ESPECIFICAÇÃO DE ARQUITETURA (design). **Não implementada** - depende de credenciais de parceiro iFood (Fase 4.0).
 **Origem:** Opção C de `docs/analise-melhorias-cardapio.md`.
 **Regra:** este documento é o desenho. Só vira código depois do "gostei" do dono + credenciais iFood.
 
@@ -9,7 +9,7 @@
 
 ## 1. Contexto e objetivo
 
-Hoje o restaurante recebe pedidos de **delivery próprio** (QR da mesa → `delivery_orders` → KDS/TV). Marketplaces (iFood, Rappi, Uber Eats) obrigam o restaurante a **redigitar** o pedido num sistema paralelo — erro e atraso.
+Hoje o restaurante recebe pedidos de **delivery próprio** (QR da mesa → `delivery_orders` → KDS/TV). Marketplaces (iFood, Rappi, Uber Eats) obrigam o restaurante a **redigitar** o pedido num sistema paralelo - erro e atraso.
 
 **Objetivo da Fase 4:** pedidos dos marketplaces caem **direto no KDS/TV** do restaurante (sem redigitar), o cardápio sincroniza do QR Mesa para o iFood, e o status volta para o marketplace. O restaurante opera **uma tela só** (próprio + marketplace).
 
@@ -27,7 +27,7 @@ Hoje o restaurante recebe pedidos de **delivery próprio** (QR da mesa → `deli
 
 ---
 
-## 2. Estado atual (verificado — regra "checa antes de construir")
+## 2. Estado atual (verificado - regra "checa antes de construir")
 
 **Não existe código de marketplace** no repo (grep em `supabase/` e `src/` não achou tabelas/RPCs/integração). O que existe e será **reaproveitado**:
 
@@ -79,11 +79,11 @@ Hoje o restaurante recebe pedidos de **delivery próprio** (QR da mesa → `deli
 ```
 
 ### Princípios de desenho
-1. **Adaptador por marketplace** — tabelas são agnósticas (`marketplace = 'ifood' | 'rappi' | ...`); iFood é o 1º adaptador, os outros entram depois sem mudar o esquema.
-2. **Reaproveita o pipeline operacional** — pedido de marketplace vira um `delivery_orders` (com `source='ifood'`) → mesmo KDS/TV/status. **É o coração do valor: zero redigitação.**
-3. **Segredos só no servidor** — tokens OAuth no schema privado (igual `payment_secrets`), nunca no front.
-4. **iFood é a autoridade de preço** do pedido de marketplace — nós sincronizamos cardápio/preços **para** o iFood; o registro interno grava o que o iFood cobrou (snapshot), não recalcula do catálogo.
-5. **Webhook primário + polling de rede** — webhook em tempo real; um poller agendado reconcilia eventos perdidos (padrão `events:polling` + `events/acknowledgment` do iFood).
+1. **Adaptador por marketplace** - tabelas são agnósticas (`marketplace = 'ifood' | 'rappi' | ...`); iFood é o 1º adaptador, os outros entram depois sem mudar o esquema.
+2. **Reaproveita o pipeline operacional** - pedido de marketplace vira um `delivery_orders` (com `source='ifood'`) → mesmo KDS/TV/status. **É o coração do valor: zero redigitação.**
+3. **Segredos só no servidor** - tokens OAuth no schema privado (igual `payment_secrets`), nunca no front.
+4. **iFood é a autoridade de preço** do pedido de marketplace - nós sincronizamos cardápio/preços **para** o iFood; o registro interno grava o que o iFood cobrou (snapshot), não recalcula do catálogo.
+5. **Webhook primário + polling de rede** - webhook em tempo real; um poller agendado reconcilia eventos perdidos (padrão `events:polling` + `events/acknowledgment` do iFood).
 
 ---
 
@@ -128,7 +128,7 @@ Pedido normalizado do marketplace (metadata + link ao pedido operacional).
 | `acknowledged_at` | timestamptz | quando confirmamos o evento ao iFood |
 | `created_at` / `updated_at` | timestamptz | |
 
-- `unique (marketplace, external_order_id)` — idempotência (webhook repetido não duplica).
+- `unique (marketplace, external_order_id)` - idempotência (webhook repetido não duplica).
 - **RLS:** membro lê; anon não.
 
 ### 4.3 `public.marketplace_menu_sync`
@@ -149,7 +149,7 @@ Mapeamento item local ↔ item no marketplace + estado de sync.
 - `unique (marketplace, entity_type, local_id)`.
 
 ### 4.4 Alteração em `delivery_orders`
-- `source text not null default 'own'` — `'own'` \| `'ifood'` \| ...
+- `source text not null default 'own'` - `'own'` \| `'ifood'` \| ...
 - `marketplace_order_id uuid` (FK `marketplace_orders`, nullable).
 - `zone_id` já é nullable e `delivery_fee_cents` default 0 → pedido de marketplace entra com `zone_id=null`, `source='ifood'`. (A taxa é a do iFood, gravada em `marketplace_orders`.)
 
@@ -173,7 +173,7 @@ Todas seguem a convenção existente: Deno, `service_role`, CORS, segredos via e
 ### 6.1 Conexão (OAuth2 + homologação iFood)
 1. Dono abre **Manager → aba "Marketplaces"** (nova, no padrão da aba de pagamentos OAuth).
 2. "Conectar iFood" → fluxo OAuth2 de parceiro.
-3. **Realidade iFood:** exige parceria do restaurante + aprovação do nosso app (**homologação**) — mesmo estado "parceria pendente" que o OAuth de banco já trata no código.
+3. **Realidade iFood:** exige parceria do restaurante + aprovação do nosso app (**homologação**) - mesmo estado "parceria pendente" que o OAuth de banco já trata no código.
 4. Após autorizar: troca de token → grava em `private.marketplace_connections` (só servidor).
 5. UI mostra status: *pendente de homologação* / *conectado* / *erro*. **Token nunca aparece no front.**
 
@@ -202,7 +202,7 @@ Todas seguem a convenção existente: Deno, `service_role`, CORS, segredos via e
 
 ## 7. Segurança
 - **Tokens OAuth** só no schema privado (`marketplace_connections`); nunca em resposta ao front nem em log.
-- **Validação de webhook:** assinatura/origem do iFood (segredo compartilhado ou mTLS, conforme o modelo do iFood) — rejeita inválido.
+- **Validação de webhook:** assinatura/origem do iFood (segredo compartilhado ou mTLS, conforme o modelo do iFood) - rejeita inválido.
 - **Gate de plano no servidor:** edge functions + RPCs checam `restaurants.plan` antes de conectar/sincronizar. A flag `marketplaces` (`planLimits.ts`) é a fonte; o gate é **server-side**, não só UI.
 - **Nenhum segredo no front** (mesma regra do Mercado Pago).
 
@@ -212,8 +212,8 @@ Todas seguem a convenção existente: Deno, `service_role`, CORS, segredos via e
 - Servidor: rechça o plano em toda edge function/RPC de marketplace.
 
 ## 9. Regras inegociáveis (AGENTS.md) aplicadas à Fase 4
-- **Preço/total do pedido de marketplace:** o iFood é a autoridade (nós sincronizamos cardápio/preços **para** ele). O registro interno grava **o que o iFood cobrou** (snapshot do webhook validado servidor-a-servidor) — não recalcula do catálogo próprio. A regra "recalcula no servidor" vale para o delivery **próprio** (não confiar no input do cliente); no marketplace, a fonte é o webhook validado.
-- **Pedido grava cópia de nome/preço** — pedido de marketplace antigo não muda se o cardápio mudar depois.
+- **Preço/total do pedido de marketplace:** o iFood é a autoridade (nós sincronizamos cardápio/preços **para** ele). O registro interno grava **o que o iFood cobrou** (snapshot do webhook validado servidor-a-servidor) - não recalcula do catálogo próprio. A regra "recalcula no servidor" vale para o delivery **próprio** (não confiar no input do cliente); no marketplace, a fonte é o webhook validado.
+- **Pedido grava cópia de nome/preço** - pedido de marketplace antigo não muda se o cardápio mudar depois.
 - **Validação de permissão/plano no servidor** (nunca só no front).
 - **Segredos nunca no front.**
 
@@ -228,33 +228,33 @@ Todas seguem a convenção existente: Deno, `service_role`, CORS, segredos via e
 
 ## 11. Plano de implementação por fase
 
-### Fase 4.0 — Pré-requisitos (dono)
+### Fase 4.0 - Pré-requisitos (dono)
 - Conta de parceiro iFood + app (`client_id`/`secret`) + parceria/homologação do restaurante.
 - Definir com o iFood: webhook vs polling (desenho suporta os dois).
 
-### Fase 4.1 — MVP: entrada de pedido (iFood → cozinha)
+### Fase 4.1 - MVP: entrada de pedido (iFood → cozinha)
 - Migração: `marketplace_connections`, `marketplace_orders`, colunas `source`/`marketplace_order_id` em `delivery_orders`.
 - Edge: `marketplace-webhook` (recebe, normaliza, cria `delivery_orders`, ack) + `marketplace-order-poller`.
 - KDS/TV mostra pedidos de marketplace (reaproveita `tv_delivery_orders`).
 - UI: aba "Marketplaces" no Manager + fluxo OAuth2 + status de homologação.
 - Testes: pgTAP (tabelas/RLS/idempotência/gate de plano) + unit (normalização).
 
-### Fase 4.2 — Status + cancelamento
+### Fase 4.2 - Status + cancelamento
 - Push de status ao iFood (hook em `delivery_update_status` para `source='ifood'`).
 - Cancelamento iFood → cancela pedido interno.
 - Testes.
 
-### Fase 4.3 — Cardápio (QR Mesa → iFood)
+### Fase 4.3 - Cardápio (QR Mesa → iFood)
 - Migração: `marketplace_menu_sync`.
 - Edge: `marketplace-sync-menu`.
 - UI: botão "Sincronizar com iFood" + estado de sync por item.
 - Testes.
 
-### Fase 4.4 — Etiquetas/impressão
+### Fase 4.4 - Etiquetas/impressão
 - Edge: `marketplace-print-label` (reaproveita `printer.ts`).
 - Auto-impressão em pedido novo.
 
-### Fase 4.5 — Outros marketplaces (futuro)
+### Fase 4.5 - Outros marketplaces (futuro)
 - Adaptadores Rappi/Uber Eats (mesmas tabelas, novo adaptador + conexão).
 
 ---
@@ -262,10 +262,10 @@ Todas seguem a convenção existente: Deno, `service_role`, CORS, segredos via e
 ## 12. Estratégia de testes
 - **pgTAP:** tabelas, RLS (membro vs anon; tokens protegidos), idempotência de `marketplace_orders`, gate de plano, mapeamento de status, cancelamento.
 - **Unit:** normalização de payload (fixture por marketplace), mapeamento de sync de cardápio.
-- **Integração (sandbox de homologação iFood):** ponta a ponta — pedido entra, status volta, cardápio sincroniza.
+- **Integração (sandbox de homologação iFood):** ponta a ponta - pedido entra, status volta, cardápio sincroniza.
 
 ## 13. Decisões que precisam do dono
-1. **Conta de parceiro iFood:** já tem? (a homologação pode demorar — é o maior risco de prazo.)
+1. **Conta de parceiro iFood:** já tem? (a homologação pode demorar - é o maior risco de prazo.)
 2. **Webhook vs polling:** o iFood exige/prefere qual? (desenho suporta os dois.)
 3. **Quais marketplaces depois do iFood?** (Rappi? Uber Eats?)
 4. **Etiquetas:** auto-imprimir todo pedido de marketplace ou manual?

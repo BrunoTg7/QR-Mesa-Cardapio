@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, ChefHat, ChevronRight, Clock3, Store, X } from "lucide-react";
+import { Bell, ChefHat, ChevronRight, Clock3, Store, Truck, X } from "lucide-react";
 import { money, orderTotal, type Order, type Status } from "./data";
 
 type Props = {
@@ -32,12 +32,17 @@ const ago = (timestamp: number) => {
   return `há ${Math.floor(minutes / 60)}h`;
 };
 
-// Onde cada notificação deve cair: pedido novo/preparo vai para a cozinha,
-// pedido pronto já pode ser cobrado no caixa (comanda da mesa).
-const primaryTarget = (order: Order) =>
-  order.status === "ready"
+// Onde cada notificação deve cair: delivery/retirada tem seção própria (P3 -
+// a cozinha e o caixa não gerenciam delivery); no salão, pedido novo/preparo
+// vai para a cozinha e o pronto já pode ser cobrado no caixa (comanda).
+const primaryTarget = (order: Order) => {
+  if (order.deliveryType) {
+    return { path: "/app/delivery", label: "Ver no delivery", icon: Truck };
+  }
+  return order.status === "ready"
     ? { path: "/app/cashier", label: "Abrir comanda", icon: Store }
     : { path: "/app/kitchen", label: "Ver na cozinha", icon: ChefHat };
+};
 
 export function unreadCount(orders: Order[], readIds: string[]) {
   return orders.filter((order) => !readIds.includes(order.id)).length;
@@ -66,7 +71,16 @@ function NotificationItem({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-[13px] font-bold text-[#2c3f33]">
-              Mesa {String(order.table).padStart(2, "0")} — {order.name}
+              {/* Delivery/retirada NÃO tem mesa (delivery_orders nem tem
+                  table_id) - nunca escrever "Mesa 00" para eles. */}
+              {order.deliveryType
+                ? order.deliveryType === "takeout"
+                  ? "Retirada"
+                  : "Delivery"
+                : order.table === 0
+                  ? "Balcão"
+                  : `Mesa ${String(order.table).padStart(2, "0")}`}{" "}
+              - {order.name}
             </p>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${STATUS_META[order.status].chip}`}

@@ -1,4 +1,4 @@
-// Estúdio de QR Code — catálogo de molduras/modelos, ajustes finos e pacote ZIP.
+// Estúdio de QR Code - catálogo de molduras/modelos, ajustes finos e pacote ZIP.
 //
 // Regressões cobertas aqui:
 //  1. normalizeQrStyle precisa ACEITAR todas as molduras (20) e todos os
@@ -7,7 +7,7 @@
 //  2. Os ajustes finos (tamanho/posição do QR e fonte) precisam sobreviver
 //     à normalização, com clamp nos limites.
 //  3. Todo modelo/moldura novo precisa ter identidade visual própria
-//     (getQrVisual / frameTextColors) — senão o cartão sai em branco.
+//     (getQrVisual / frameTextColors) - senão o cartão sai em branco.
 //  4. O ZIP gerado precisa ser um PKZIP válido (assinaturas + CRC).
 import { describe, expect, it } from "vitest";
 import {
@@ -22,7 +22,7 @@ import { getQrVisual } from "./qrTheme";
 import { frameTextColors, frameTone, FRAME_META } from "./qrFrames";
 import { createZip, crc32 } from "./zip";
 
-describe("normalizeQrStyle — persistência do estilo salvo", () => {
+describe("normalizeQrStyle - persistência do estilo salvo", () => {
   it("mantém as 20 molduras do catálogo", () => {
     expect(QR_FRAME_VALUES.length).toBe(20);
     for (const frame of QR_FRAME_VALUES) {
@@ -81,7 +81,7 @@ describe("normalizeQrStyle — persistência do estilo salvo", () => {
   });
 });
 
-describe("getQrVisual — identidade dos modelos de QR", () => {
+describe("getQrVisual - identidade dos modelos de QR", () => {
   it("cada modelo novo tem visual próprio (não cai no padrão)", () => {
     const seen = new Set<string>();
     for (const dots of QR_DOTS_VALUES) {
@@ -104,7 +104,7 @@ describe("getQrVisual — identidade dos modelos de QR", () => {
   });
 });
 
-describe("qrFrames — tom de texto e identidade das molduras", () => {
+describe("qrFrames - tom de texto e identidade das molduras", () => {
   it("toda moldura do catálogo tem metadados completos", () => {
     for (const frame of QR_FRAME_VALUES) {
       const meta = FRAME_META[frame];
@@ -133,7 +133,7 @@ describe("qrFrames — tom de texto e identidade das molduras", () => {
   });
 });
 
-describe("zip — pacote completo do Estúdio", () => {
+describe("zip - pacote completo do Estúdio", () => {
   it("CRC32Known é o valor oficial", () => {
     // "123456789" → 0xCBF43926
     const bytes = new TextEncoder().encode("123456789");

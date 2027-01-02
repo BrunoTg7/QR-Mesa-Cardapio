@@ -1,11 +1,11 @@
 // SDK do Mercado Pago (checkout transparente, spec 2026-10-23): o <script>
 // entra UMA vez na página e o carregamento é compartilhado por todos os
-// chamadores (memo de Promise). jsdom não executa scripts externos — os
+// chamadores (memo de Promise). jsdom não executa scripts externos - os
 // eventos load/error são disparados manualmente, o que torna cada caminho
 // determinístico (sucesso, falha com fallback, retry e timeout de 15s).
 //
 // Auditoria 2026-10-29, item 15: a versão do SDK fica FIXADA em
-// /mp-sdk/v2-2026-10-30.js (snapshot oficial hospedado por nós — o MP não
+// /mp-sdk/v2-2026-10-30.js (snapshot oficial hospedado por nós - o MP não
 // publica URL versionada). Se o arquivo local falhar, cai para a URL
 // oficial (fail-open), para o checkout nunca ficar sem SDK.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

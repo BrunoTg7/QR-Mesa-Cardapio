@@ -1,9 +1,9 @@
-// Cobrança da assinatura da plataforma — Fase 4 do plano de produção (T7).
+// Cobrança da assinatura da plataforma - Fase 4 do plano de produção (T7).
 //
 // Duas actions (POST + JWT obrigatório):
-//   1. { restaurantId, plan, backUrl } — cria/reusa o plano da loja no MP
+//   1. { restaurantId, plan, backUrl } - cria/reusa o plano da loja no MP
 //      e devolve o `init_point` do checkout HOSPEDADO para redirecionar;
-//   2. { action: "public-key" } — devolve a public key do SDK usada pelo
+//   2. { action: "public-key" } - devolve a public key do SDK usada pelo
 //      checkout TRANSPARENTE (modal da landing, spec 2026-10-23).
 //
 // O token e a public key moram em private.platform_secrets (nunca no .env,
@@ -73,7 +73,7 @@ async function requireOwner(
 
 // ensureMpPlan (plano por restaurante, cache por search) saiu para
 // _shared/plans.ts em 2026-10-23: o checkout transparente da landing
-// (plans-subscribe) usa exatamente o mesmo plano — fonte única.
+// (plans-subscribe) usa exatamente o mesmo plano - fonte única.
 
 async function handleStart(
   admin: SupabaseClient,
@@ -81,7 +81,7 @@ async function handleStart(
   body: Record<string, unknown>,
 ): Promise<Response> {
   // Checkout transparente (spec 2026-10-23): a public key do SDK só vai pro
-  // browser de quem está logado (verify-jwt aqui) — mesma regra do access
+  // browser de quem está logado (verify-jwt aqui) - mesma regra do access
   // token, que continua exclusivamente no banco. Vem ANTES das validações de
   // restaurantId/plan/backUrl: esta action não manda esses campos e não
   // precisa de requireOwner (a chave é pública; o gate é a sessão).
@@ -103,7 +103,7 @@ async function handleStart(
   if (!UUID_RE.test(restaurantId)) return json(400, { error: "Requisição inválida." });
   if (!(plan in PLANS)) return json(400, { error: "Plano inválido." });
   // Só retorno por HTTPS no /planos da própria origem do painel (ou
-  // localhost em dev — regra pura compartilhada, testada no front, §7).
+  // localhost em dev - regra pura compartilhada, testada no front, §7).
   if (!isAllowedCheckoutBackUrl(backUrl)) return json(400, { error: "Requisição inválida." });
 
   const caller = await requireOwner(authHeader, restaurantId);

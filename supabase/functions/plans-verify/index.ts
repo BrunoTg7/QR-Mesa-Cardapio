@@ -9,13 +9,13 @@
 // Corpo: { restaurantId? }. Com restaurantId → requireOwner idêntico ao
 // plans-checkout (só o dono). Sem → modo "all": o servidor lista via RLS
 // as lojas onde o caller é dono (caso do /planos, que não conhece a
-// membership) e verifica cada uma — 1 GET por loja, sem paralelismo.
+// membership) e verifica cada uma - 1 GET por loja, sem paralelismo.
 //
 // O token mora em private.platform_secrets (service_role); o corpo do
-// cliente nunca é fonte de verdade — status vem do GET, igual ao webhook.
+// cliente nunca é fonte de verdade - status vem do GET, igual ao webhook.
 //
 // Deploy: supabase functions deploy plans-verify
-// (MANTER o verify-jwt ligado: quem chama é o painel/landing logados —
+// (MANTER o verify-jwt ligado: quem chama é o painel/landing logados -
 // o contrário do plans-webhook, que o MP chama sem JWT.)
 
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
@@ -49,7 +49,7 @@ const mpGet = (accessToken: string, path: string) =>
   });
 
 // Espelho dos helpers do plans-webhook (linhas 97-103): mesmos domínios da
-// 15 (`check (plan in ...)`) — valor de fora que não estoura a constraint.
+// 15 (`check (plan in ...)`) - valor de fora que não estoura a constraint.
 const planOr = (value: unknown, fallback = "basico"): string =>
   value === "profissional" || value === "basico" ? value : fallback;
 
@@ -104,7 +104,7 @@ async function listOwnerRestaurants(
     global: { headers: { Authorization: authHeader } },
   });
   // Token explícito, igual ao requireOwner: no edge runtime não existe
-  // "sessão salva" no cliente — sem isto o getUser cai em "session missing".
+  // "sessão salva" no cliente - sem isto o getUser cai em "session missing".
   const token = authHeader.replace(/^Bearer\s+/i, "");
   const { data: caller, error } = await scoped.auth.getUser(token);
   if (error || !caller.user) return { status: 401, error: "Sessão inválida." };
@@ -137,7 +137,7 @@ async function handleVerify(
     targets = listed.ids;
   }
   // Sem loja nenhuma (nunca assinou / não é dono de nada): caso legítimo,
-  // mesmo shape de "sem preapproval" — nada a consultar no MP.
+  // mesmo shape de "sem preapproval" - nada a consultar no MP.
   if (targets.length === 0)
     return json(200, { ok: true, checked: false, reason: "no_subscription" });
 
@@ -167,7 +167,7 @@ async function handleVerify(
 
     // A assinatura vive no MP. No fluxo por plano hospedado (2026-10-18) o
     // MP cria a preapproval NO PAGAMENTO herdando o plano cujo
-    // external_reference é o restaurantId — o search é o caminho. Sem
+    // external_reference é o restaurantId - o search é o caminho. Sem
     // resultado, cai no id gravado (fluxo antigo, 2026-10-17).
     let preapprovalId: string | null = null;
     let preapproval: MpPreapproval | null = null;
@@ -227,7 +227,7 @@ async function handleVerify(
                 : "pending";
 
     // Plano/valor: o cliente nunca manda. No fluxo por plano hospedado a
-    // linha e o metadata podem não existir — restaurants.plan é a fonte
+    // linha e o metadata podem não existir - restaurants.plan é a fonte
     // (é o plano que o dono escolheu no painel; a RPC alinha o mesmo valor).
     const { data: restaurantRow } = await admin
       .from("restaurants")

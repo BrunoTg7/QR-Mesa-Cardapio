@@ -1,18 +1,18 @@
-# Suíte de testes de RLS multi-tenant (pgTAP + Supabase local) — design (2026-10-28)
+# Suíte de testes de RLS multi-tenant (pgTAP + Supabase local) - design (2026-10-28)
 
 ## 1. Contexto e decisões
 
 A revisão externa (rodada 1, `docs/revisoes/2026-10-28-triagem-rodada1.md`)
 confirmou como **único P0 técnico de código puro** que não existe **nenhuma
-suíte automatizada provando o isolamento RLS** — os 150 testes atuais são
+suíte automatizada provando o isolamento RLS** - os 150 testes atuais são
 Vitest do front. Multi-tenant sem teste de policy = o pior vazamento
 possível está sem rede.
 
 Decisões registradas na conversa:
 
 - **Forma A (escolhida): pgTAP + stack local do Supabase no CI.** Descartadas
-  B (SQL puro com `DO`/`RAISE` — verboso, sem runner) e C (Vitest +
-  `service_role` contra stack local — impersonação menos real, suíte lenta e
+  B (SQL puro com `DO`/`RAISE` - verboso, sem runner) e C (Vitest +
+  `service_role` contra stack local - impersonação menos real, suíte lenta e
   mistura front com banco).
 - **Não mexer no fluxo de produção:** os arquivos `supabase/0*.sql…17`
   continuam soltos e sendo aplicados com `supabase db query -f --linked`;
@@ -27,10 +27,10 @@ Decisões registradas na conversa:
 
 - `supabase init` → **`supabase/config.toml` commitado** (não afeta
   `db query --linked` nem `functions deploy --project-ref`).
-- Diretório **`supabase/tests/*.sql`** — arquivos pgTAP descobertos pelo
+- Diretório **`supabase/tests/*.sql`** - arquivos pgTAP descobertos pelo
   runner `supabase test db`.
 - **`scripts/db-test.mjs`** (Node puro, `child_process`, sem dependências):
-  1. `supabase status --json` — se a stack não estiver de pé, `supabase start`
+  1. `supabase status --json` - se a stack não estiver de pé, `supabase start`
      e espera healthy; lê a URL/instância do Postgres de lá;
   2. aplica as migrações **em ordem lexical** (zero-padded: `01…17`,
      excluindo `diagnostico_*`/`fix_*`) via `psql` **de dentro do container**
@@ -42,19 +42,19 @@ Decisões registradas na conversa:
 
 - Papel: `set local role authenticated;` (ou `anon`) +
   `set local request.jwt.claims to '{"sub":"<uuid>","role":"authenticated"}';`
-  — o `auth.uid()` lê a claim, então os usuários de teste são UUIDs
+  - o `auth.uid()` lê a claim, então os usuários de teste são UUIDs
   seedados.
 - **Seed mínimo por arquivo:** Restaurante **A** e **B**, um membro de cada
   papel (dono, gerente, cozinha, caixa), mesas mínimas e um pedido/conta
   quando a tabela exigir. As FKs para `auth.users` existem mesmo
-  (`restaurants.owner_id`, `restaurant_members.user_id`, `bills.closed_by` —
+  (`restaurants.owner_id`, `restaurant_members.user_id`, `bills.closed_by` -
   `01_schema.sql:27,45,147`), então o seed insere a linha mínima de
   `auth.users` (id + email) para cada usuário de teste.
 - **Cada arquivo é autocontido e isolado**: dados com sufixo único (uuid do
-  teste) e cleanup no fim — um arquivo nunca depende do estado que outro
+  teste) e cleanup no fim - um arquivo nunca depende do estado que outro
   deixou.
 
-## 4. Cobertura — rodada 1 (matriz papel × tabela)
+## 4. Cobertura - rodada 1 (matriz papel × tabela)
 
 | Arquivo de teste | Tabela(s) | O que prova |
 |---|---|---|
@@ -70,7 +70,7 @@ Decisões registradas na conversa:
 **Padrão de asserção:** escrita → `lives_ok` (permitido) e `throws_ok` ou
 contagem inalterada (negado); **leitura cruzada → contagem `= 0`** (RLS
 silencioso: provar *vazio*, não só erro). Todo arquivo testa também o caso
-positivo (o próprio dono CONSEGUE ler/escrever — senão um "tudo negado"
+positivo (o próprio dono CONSEGUE ler/escrever - senão um "tudo negado"
 também passaria).
 
 ## 5. CI
@@ -78,7 +78,7 @@ também passaria).
 Job **`db-tests`** novo no `.github/workflows/ci.yml`, paralelo ao `build`:
 
 1. `actions/checkout@v4`
-2. `actions/setup-node@v4` (node 22 — só pra rodar o script)
+2. `actions/setup-node@v4` (node 22 - só pra rodar o script)
 3. `supabase/action-setup@v1` (CLI)
 4. `node scripts/db-test.mjs`
 
@@ -93,7 +93,7 @@ existente fica intacto.
 - Mover os `.sql` para `migrations/` ou mudar como produção aplica migrações.
 - Testes unitários do próprio `db-test.mjs` (script fino: a validação dele é
   ele rodando no CI; a suíte de verdade é o pgTAP).
-- Rate limit por IP, chave Pix restrita a dono, alerta do fail-open — outros
+- Rate limit por IP, chave Pix restrita a dono, alerta do fail-open - outros
   achados da triagem, em planos próprios quando aprovados.
 
 ## 7. Critérios de aceite

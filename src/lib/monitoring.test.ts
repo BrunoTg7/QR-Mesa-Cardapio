@@ -1,5 +1,5 @@
 // Monitoria: precisa ser silenciosa e sem efeitos colaterais quando não
-// configurada — a maioria dos ambientes (dev, CI, clientes ainda sem plano)
+// configurada - a maioria dos ambientes (dev, CI, clientes ainda sem plano)
 // não tem DSN, e telemetria nunca pode derrubar o produto.
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 

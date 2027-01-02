@@ -1,4 +1,4 @@
--- 19. LGPD — exclusão de conta em cascata (auditoria 2026-10-29, item D-4)
+-- 19. LGPD - exclusão de conta em cascata (auditoria 2026-10-29, item D-4)
 --
 -- Problema: products.category_id, orders.table_id, bills.table_id,
 -- payment_transactions.table_id e bill_orders.order_id são ON DELETE
@@ -12,7 +12,7 @@
 --   • delete completo da loja (tudo em cascata na mesma transação) → passa;
 --   • delete ISOLADO de categoria com produtos ou mesa com pedidos → continua
 --     recusado (o app não transaciona multiplas deleções, então o erro chega
---     igual ao usuário) — a proteção original permanece.
+--     igual ao usuário) - a proteção original permanece.
 --
 -- Idempotente: reexecutar descobre a constraint atual pelo catálogo (pg_constraint)
 -- e recria com a definição nova.

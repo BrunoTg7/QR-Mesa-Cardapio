@@ -11,9 +11,13 @@ import {
   Smartphone,
   Trash2,
   UserRound,
+  Volume2,
 } from "lucide-react";
 import { QrStyled } from "./QrStyled";
+import CustomDomainPanel from "./CustomDomainPanel";
 import PasswordFields from "./PasswordFields";
+import { SoundSettingsFields } from "./SoundControls";
+import { useAreaSound } from "./lib/useAreaSound";
 import {
   changePassword,
   confirmMfa,
@@ -40,7 +44,7 @@ import {
 import { toast } from "./lib/toast";
 import { defaultQrStyle } from "./data";
 
-type Tab = "account" | "security" | "restaurant";
+type Tab = "account" | "security" | "sound" | "restaurant";
 
 type Props = {
   email: string;
@@ -61,6 +65,7 @@ type Props = {
 const tabs: { id: Tab; label: string; icon: typeof UserRound }[] = [
   { id: "account", label: "Conta", icon: UserRound },
   { id: "security", label: "Segurança", icon: ShieldCheck },
+  { id: "sound", label: "Som", icon: Volume2 },
   { id: "restaurant", label: "Restaurante", icon: Building2 },
 ];
 
@@ -78,6 +83,8 @@ export default function AccountSettings({
   onLogout,
 }: Props) {
   const [tab, setTab] = useState<Tab>(restaurant ? "restaurant" : "account");
+  const kitchenSound = useAreaSound("kitchen");
+  const waiterSound = useAreaSound("waiter");
 
   const [displayName, setDisplayName] = useState(name);
   const [accountError, setAccountError] = useState("");
@@ -123,13 +130,13 @@ export default function AccountSettings({
   };
 
   // Assinatura (Fase 4 da produção): mesma fonte do gate (membership), só
-  // muda quem cobra — antes texto na landing, agora checkout do Mercado Pago.
+  // muda quem cobra - antes texto na landing, agora checkout do Mercado Pago.
   const subState = restaurant ? subscriptionState(restaurant) : null;
   // Modo consulta (spec 2026-10-18): bloqueado → aba Restaurante só leitura;
   // Conta/Segurança e o card Assinatura continuam vivos (é a saída de compra).
   const planBlocked = subState === "vencido" || subState === "suspenso";
   // Reconciliação sob demanda (spec 2026-10-17): quem já pagou e não vê o
-  // efeito não precisa esperar o webhook — o clique consulta o MP agora.
+  // efeito não precisa esperar o webhook - o clique consulta o MP agora.
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyNote, setVerifyNote] = useState<{
     message: string;
@@ -138,21 +145,27 @@ export default function AccountSettings({
 
   const subSummary = (() => {
     if (!restaurant) return "";
+    const endDate = restaurant.trial_ends_at
+      ? new Date(restaurant.trial_ends_at).toLocaleDateString("pt-BR")
+      : null;
     if (subState === "trial") {
       const days = trialDaysLeft(restaurant.trial_ends_at);
-      return `Teste grátis${days === null ? "" : ` · ${Math.max(0, days)}d restantes`}`;
+      return `Teste grátis${days === null ? "" : ` · ${Math.max(0, days)}d restantes`}${
+        endDate ? ` (até ${endDate})` : ""
+      }`;
     }
     // Fonte única: sem plano contratado nunca exibe "Plano Básico" (a pedido
-    // do dono, 2026-10-28) — vencido/suspenso/desconhecido falam "Sem plano".
+    // do dono, 2026-10-28) - vencido/suspenso/desconhecido falam "Sem plano".
     const label = planStatusLabel(subState, restaurant.plan);
     if (subState === "ativo") return `${label} · R$ ${planPriceLabel(restaurant.plan)}/mês`;
-    if (subState === "vencido") return `${label} · teste encerrado — assine para continuar`;
+    if (subState === "vencido")
+      return `${label} · teste encerrado${endDate ? ` em ${endDate}` : ""} - assine para continuar`;
     if (subState === "suspenso") return `${label} · assinatura suspensa`;
     return label;
   })();
 
   // Checkout transparente (2026-10-28, pedido do dono): o botão ABRE o
-  // PlanCheckoutModal no App — cartão dentro do site; Pix/boleto e o
+  // PlanCheckoutModal no App - cartão dentro do site; Pix/boleto e o
   // fallback hospedado saem pelo onHosted do próprio modal. Erros do
   // servidor aparecem DENTRO do modal (role=alert dele), não aqui.
   const startCheckout = (chosen?: "basico" | "profissional") => {
@@ -160,7 +173,7 @@ export default function AccountSettings({
     onCheckout(chosen ?? (restaurant.plan === "profissional" ? "profissional" : "basico"));
   };
 
-  // Exclusão de conta (LGPD art. 18 — auditoria 2026-10-29, item D-4):
+  // Exclusão de conta (LGPD art. 18 - auditoria 2026-10-29, item D-4):
   // trava digitada "EXCLUIR" + busy (evita duplo clique) + erro com role=alert;
   // sucesso → onLogout encerra a sessão e o servidor já apagou tudo.
   const [deleteConfirm, setDeleteConfirm] = useState("");
@@ -514,13 +527,38 @@ export default function AccountSettings({
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             {subState === "ativo" ? (
-              <p
-                role="status"
-                className="flex items-center gap-2 rounded-lg bg-[#edf7e9] px-3 py-2 text-[12px] font-semibold text-[#3e774a]"
-              >
-                <Check size={15} /> Assinatura ativa — renovação mensal de R${" "}
-                {planPriceLabel(restaurant.plan)}.
-              </p>
+              <div className="w-full space-y-3">
+                <p
+                  role="status"
+                  className="flex items-center gap-2 rounded-lg bg-[#edf7e9] px-3 py-2 text-[12px] font-semibold text-[#3e774a]"
+                >
+                  <Check size={15} /> Assinatura ativa — renovação mensal de R${" "}
+                  {planPriceLabel(restaurant.plan)}.
+                </p>
+                <div className="rounded-xl border border-[#e3eadf] bg-[#fafbf9] p-3.5 text-[12px] leading-5 text-[#546858]">
+                  <p>
+                    <strong>Direito de arrependimento (CDC, art. 49):</strong> em até 7 dias após a
+                    contratação, você pode solicitar o cancelamento com reembolso integral. Após
+                    esse prazo, o cancelamento interrompe a próxima renovação mensal.
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                    <a
+                      href={`mailto:${import.meta.env.VITE_COMPANY_EMAIL || "suporte@qrmesacardapio.com.br"}?subject=${encodeURIComponent(`Solicitação de cancelamento de plano — ${restaurant.name}`)}&body=${encodeURIComponent(`Olá, solicito o cancelamento/anulação do plano.\n\nRestaurante: ${restaurant.name}\nID: ${restaurant.id}\nE-mail da conta: ${email}\nMotivo (opcional): `)}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#f0d6c9] bg-white px-3 py-1.5 text-[12px] font-bold text-[#b0543c] hover:bg-[#fff7f4]"
+                    >
+                      Solicitar cancelamento / reembolso
+                    </a>
+                    <a
+                      href="/reembolso"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[12px] font-semibold text-[#3e774a] underline"
+                    >
+                      Ver política de reembolso
+                    </a>
+                  </div>
+                </div>
+              </div>
             ) : canEditRestaurant ? (
               <>
                 <button onClick={() => startCheckout()} className="btn-primary">
@@ -554,6 +592,74 @@ export default function AccountSettings({
               </button>
             )}
           </div>
+        </section>
+      )}
+
+      {tab === "sound" && (
+        <section className="mt-6 rounded-2xl border border-[#e3eadf] bg-white p-6">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#edf7e9] text-[#3e774a]">
+              <Volume2 size={18} />
+            </span>
+            <div>
+              <h2 className="text-[15px] font-extrabold tracking-[-0.02em] text-[#1e3d2c]">
+                Alertas sonoros
+              </h2>
+              <p className="text-[12px] text-[#617460]">Som e volume neste dispositivo</p>
+            </div>
+          </div>
+          <p className="mt-4 max-w-[600px] text-[12px] leading-5 text-[#5d6f63]">
+            Escolha se o painel apita quando houver novidade neste navegador e qual o volume dos
+            avisos. As preferências ficam salvas neste dispositivo e podem ser ajustadas a qualquer
+            momento pelo ícone de som no topo de cada tela.
+          </p>
+
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
+            <div
+              role="group"
+              aria-label="Cozinha (KDS)"
+              className="rounded-xl border border-[#e3eadf] bg-white p-4"
+            >
+              <h3 className="text-[13px] font-extrabold text-[#1e3d2c]">Cozinha (KDS)</h3>
+              <p className="mt-1 text-[11px] leading-5 text-[#617460]">
+                Apita quando entra um pedido novo.
+              </p>
+              <div className="mt-3">
+                <SoundSettingsFields
+                  on={kitchenSound.prefs.on}
+                  volume={kitchenSound.prefs.volume}
+                  onToggle={() => void kitchenSound.toggle()}
+                  onVolume={kitchenSound.setVolume}
+                  onTest={() => void kitchenSound.test()}
+                />
+              </div>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Chamadas de garçom"
+              className="rounded-xl border border-[#e3eadf] bg-white p-4"
+            >
+              <h3 className="text-[13px] font-extrabold text-[#1e3d2c]">Chamadas de garçom</h3>
+              <p className="mt-1 text-[11px] leading-5 text-[#617460]">
+                Apita quando um cliente chama o garçom ou pede a conta.
+              </p>
+              <div className="mt-3">
+                <SoundSettingsFields
+                  on={waiterSound.prefs.on}
+                  volume={waiterSound.prefs.volume}
+                  onToggle={() => void waiterSound.toggle()}
+                  onVolume={waiterSound.setVolume}
+                  onTest={() => void waiterSound.test()}
+                />
+              </div>
+            </div>
+          </div>
+
+          <p className="mt-4 text-[11px] leading-5 text-[#8c968e]">
+            A TV de pedidos fica em outra tela: o som dela é ajustado pelo próprio ícone de som no
+            cabeçalho da TV.
+          </p>
         </section>
       )}
 
@@ -768,7 +874,7 @@ export default function AccountSettings({
               </h2>
               <p className="text-[12px] text-[#617460]">
                 {planBlocked
-                  ? "Assinatura bloqueada — assine para religar e editar"
+                  ? "Assinatura bloqueada - assine para religar e editar"
                   : canEditRestaurant
                     ? "Aparece no cardápio e no QR Code da mesa"
                     : "Somente o dono pode editar estes dados"}
@@ -852,7 +958,7 @@ export default function AccountSettings({
             <div className="mt-6 max-w-[460px] rounded-xl border border-[#e6ebe4] bg-[#fbfcfa] p-4">
               <p className="text-[12px] font-bold text-[#354e3b]">Compartilhar cardápio</p>
               <p className="mt-1 text-[11px] leading-5 text-[#97a398]">
-                É este endereço que o cliente abre — pelo celular ou pelo QR da mesa.
+                É este endereço que o cliente abre - pelo celular ou pelo QR da mesa.
               </p>
               <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#e3e9e1] bg-white p-2">
                 <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#3d5744]">
@@ -886,6 +992,7 @@ export default function AccountSettings({
               </div>
             </div>
           )}
+          <CustomDomainPanel restaurantId={restaurant.id} disabled={!canEditRestaurant} />
         </section>
       )}
 

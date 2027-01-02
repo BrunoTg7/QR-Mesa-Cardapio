@@ -1,6 +1,6 @@
--- 06_assinatura.sql — isolamento do histórico de assinatura (spec §4, linha 6).
+-- 06_assinatura.sql - isolamento do histórico de assinatura (spec §4, linha 6).
 -- Policies/grants: 15_plano_checkout.sql:65-72.
---   select: SÓ private.is_owner(restaurant_id) — gerente/_Manager não vê.
+--   select: SÓ private.is_owner(restaurant_id) - gerente/_Manager não vê.
 --   escrita: nenhum policy + revoke → só service_role (webhook/checkout).
 begin;
 create extension if not exists pgtap;
@@ -63,7 +63,7 @@ reset role;
 set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
--- gerenteA (/_Manager): leitura é SÓ dono (15:68 is_owner) — não vê
+-- gerenteA (/_Manager): leitura é SÓ dono (15:68 is_owner) - não vê
 -- ---------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';

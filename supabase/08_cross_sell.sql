@@ -1,14 +1,14 @@
 -- ============================================================
--- QR Mesa Cardápio — 08_cross_sell.sql
+-- QR Mesa Cardápio - 08_cross_sell.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
--- Migração IDEMPOTENTE: S5 — venda cruzada (cross-sell) no carrinho.
+-- Migração IDEMPOTENTE: S5 - venda cruzada (cross-sell) no carrinho.
 --   1. Tabela product_suggestions (produto de origem → produtos sugeridos)
---   2. Índice (product_id, position) — o front lê os pares em ordem
+--   2. Índice (product_id, position) - o front lê os pares em ordem
 --   3. RLS: select público (anon), escrita só membro do restaurante
 --
 -- Pode rodar mais de uma vez sem erro.
 --
--- Sem trigger, sem função, sem RPC — só DDL + policy (D1/D2 do spec S5).
+-- Sem trigger, sem função, sem RPC - só DDL + policy (D1/D2 do spec S5).
 -- As duas FKs são `on delete cascade`: apagou o produto, o par some sozinho.
 -- ============================================================
 
@@ -34,7 +34,7 @@ create index if not exists idx_suggestions_product
 -- ------------------------------------------------------------
 -- 2. ROW LEVEL SECURITY
 --    Select livre (D2): os pares derivam de produtos já públicos e só
---    expõem ids — nenhuma informação sensível. Escrita só para membro
+--    expõem ids - nenhuma informação sensível. Escrita só para membro
 --    do restaurante (mesmo `private.is_member` das demais tabelas).
 -- ------------------------------------------------------------
 alter table public.product_suggestions enable row level security;

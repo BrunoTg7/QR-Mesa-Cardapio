@@ -1,4 +1,4 @@
--- 17_adicionais_por_produto.sql — adicionais por produto (Fase 1, item 1;
+-- 17_adicionais_por_produto.sql - adicionais por produto (Fase 1, item 1;
 -- migração 27_adicionais_por_produto.sql).
 --
 -- O que valida:
@@ -27,7 +27,7 @@
 --    20. cliente QR (não-membro) mandando extra sem extra_id → invalid_item;
 --   Histórico:
 --    21. excluir o adicional mantém o pedido antigo com nome, preço e
---        extra_id nulo (on delete set null — 01:132).
+--        extra_id nulo (on delete set null - 01:132).
 begin;
 create extension if not exists pgtap;
 
@@ -43,7 +43,7 @@ insert into auth.users (id, email) values
   ('d1700000-0000-4000-8000-000000000004', 'cozinhaa17@teste.local');
 
 -- Loja A Profissional de propósito (migração 30): todos os create_order de
--- membro aqui miram a A (única com mesa) — o gate de plano (só Profissional)
+-- membro aqui miram a A (única com mesa) - o gate de plano (só Profissional)
 -- não é o objeto deste teste. A B (padrão Básico) não recebe pedido de equipe.
 insert into public.restaurants (id, owner_id, name, slug, plan) values
   ('a1700000-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'd1700000-0000-4000-8000-000000000001',
@@ -70,7 +70,7 @@ insert into public.products (id, restaurant_id, category_id, name, price, availa
   ('9b170000-0000-4000-8000-00000000000b', 'a1700000-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
    'cb170000-0000-4000-8000-00000000000b', 'Prato B', 39.90, true);
 
--- Bacon (disponível), Queijo (indisponível — teste 17), Bacon B (outra loja)
+-- Bacon (disponível), Queijo (indisponível - teste 17), Bacon B (outra loja)
 insert into public.product_extras (id, restaurant_id, name, price, available) values
   ('e1700000-0000-4000-8000-000000000001', 'a1700000-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
    'Bacon', 6.00, true),
@@ -79,7 +79,7 @@ insert into public.product_extras (id, restaurant_id, name, price, available) va
   ('e1700000-0000-4000-8000-000000000003', 'a1700000-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
    'Bacon B', 5.00, true);
 
--- Pedido antigo com o snapshot do adicional (histórico não muda — teste 21)
+-- Pedido antigo com o snapshot do adicional (histórico não muda - teste 21)
 insert into public.orders (id, restaurant_id, table_id, customer_name, created_at) values
   ('04170000-0000-4000-8000-0000000000a1', 'a1700000-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
    '7a170000-0000-4000-8000-000000000001', 'Cliente antigo', now() - interval '1 day');
@@ -144,7 +144,7 @@ reset role;
 set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
--- 2. gerenteA atualiza preço (6.00 → 7.00 — vale para o pedido novo)
+-- 2. gerenteA atualiza preço (6.00 → 7.00 - vale para o pedido novo)
 -- ---------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"d1700000-0000-4000-8000-000000000003","role":"authenticated"}';
@@ -250,7 +250,7 @@ reset role;
 set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
--- 11. anon (QR) lê os vínculos — select público
+-- 11. anon (QR) lê os vínculos - select público
 -- ---------------------------------------------------------------
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
@@ -353,7 +353,7 @@ set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
 -- 20. cliente QR (não-membro) com PIN válido: extra sem extra_id é
---     recusado — só a equipe manda avulso
+--     recusado - só a equipe manda avulso
 -- ---------------------------------------------------------------
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
@@ -372,7 +372,7 @@ set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
 -- 21. excluir o adicional: o pedido antigo mantém nome, preço e
---     extra_id vira null (01:132 — pedidos antigos não mudam)
+--     extra_id vira null (01:132 - pedidos antigos não mudam)
 -- ---------------------------------------------------------------
 delete from public.product_extras
  where id = 'e1700000-0000-4000-8000-000000000001';

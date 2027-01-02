@@ -1,6 +1,8 @@
 import { supabase } from "./backend";
 import {
   DEFAULT_PAYMENT_CONFIG,
+  DEFAULT_PRINT_SETTINGS,
+  normalizePrintSettings,
   normalizeSecuritySettings,
   orderTotal,
   type BillScope,
@@ -41,6 +43,7 @@ import { normalizeTheme, type ThemeSettings } from "./theme";
 import type { SocialLinks } from "./profile";
 import { normalizeIssuer, type Issuer } from "./issuer";
 import type { ReceiptData } from "./receipt";
+import { isSafeStorageFolder, prepareImageFile } from "./media";
 
 export type Category = { id: string; name: string; position: number };
 export type TeamMember = {
@@ -62,7 +65,7 @@ const PUBLIC_IDENTITY_FIELDS = "logo_url, banner_url, theme_color, published";
 const PUBLIC_PROFILE_FIELDS = "description, hours, address, phone";
 const PUBLIC_BRAND_FIELDS = `${PUBLIC_RESTAURANT_FIELDS}, ${PUBLIC_IDENTITY_FIELDS}, ${PUBLIC_PROFILE_FIELDS}, theme`;
 const PUBLIC_LEGACY_FIELDS = `${PUBLIC_RESTAURANT_FIELDS}, ${PUBLIC_IDENTITY_FIELDS}`;
-// S8 (D18): o visitante do cardápio enxerga a régua anti-fraude — o endereço já
+// S8 (D18): o visitante do cardápio enxerga a régua anti-fraude - o endereço já
 // é público e a coordenada não acrescenta vazamento novo. Banco sem a 11 cai
 // no tier de baixo e o cardápio segue com os defaults.
 const PUBLIC_SECURITY_FIELDS = `${PUBLIC_BRAND_FIELDS}, security_settings`;
@@ -140,9 +143,14 @@ export async function updatePrintSettings(
   settings: PrintSettings,
 ): Promise<string | null> {
   if (!supabase) return "Serviço não configurado. Fale com o suporte.";
+  const normalized = normalizePrintSettings(settings) ?? DEFAULT_PRINT_SETTINGS;
   const payload = {
-    paperWidth: settings.paperWidth === 58 ? 58 : 80,
-    autoPrint: settings.autoPrint === true,
+    paperWidth: normalized.paperWidth,
+    autoPrint: normalized.autoPrint,
+    bridgeUrl: normalized.bridgeUrl,
+    printerHost: normalized.printerHost,
+    printerPort: normalized.printerPort,
+    bridgeToken: normalized.bridgeToken,
   };
   const { data, error } = await supabase
     .from("restaurants")
@@ -154,7 +162,9 @@ export async function updatePrintSettings(
   return null;
 }
 
-// S7: lê as preferências de impressão do KDS (largura do papel + auto-print)
+// S7: lê as preferências de impressão do KDS (largura do papel + auto-print +
+// ponte de rede). Normaliza para que linhas antigas do jsonb ganhem os defaults
+// da ponte sem precisar de migração.
 export async function fetchPrintSettings(restaurantId: string): Promise<PrintSettings | null> {
   const client = supabase;
   if (!client) return null;
@@ -164,7 +174,7 @@ export async function fetchPrintSettings(restaurantId: string): Promise<PrintSet
     .eq("id", restaurantId)
     .maybeSingle();
   if (error || !data) return null;
-  return data.print_settings as PrintSettings;
+  return normalizePrintSettings(data.print_settings);
 }
 
 // S8: régua anti-fraude (raio GPS + alerta de alto valor), jsonb
@@ -209,38 +219,38 @@ export async function setMenuPublished(
   return null;
 }
 
-const IMAGE_EXTENSIONS: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/jpg": "jpg",
-  "image/webp": "webp",
-  "image/avif": "avif",
-  "image/gif": "gif",
-};
-
 // Upload para o bucket público "assets" (caminho {restaurantId}/arquivo).
-// Devolve a URL pública pra guardar em logo_url/banner_url/products.image.
+// Toda imagem passa pelo pipeline seguro (assinatura + reencode WebP +
+// ajuste de qualidade) antes de tocar o Storage; o nome original é descartado.
 export async function uploadRestaurantAsset(input: {
   restaurantId: string;
   file: File;
   kind: "logo" | "banner" | "product" | "avatar";
-}): Promise<{ url: string } | { error: string }> {
+}): Promise<{ url: string; notice?: string } | { error: string }> {
   if (!supabase) return { error: "Serviço não configurado. Fale com o suporte." };
-  const extension = IMAGE_EXTENSIONS[input.file.type];
-  if (!extension) return { error: "Envie uma imagem PNG, JPG, WebP ou GIF." };
-  if (input.file.size > 5 * 1024 * 1024) return { error: "A imagem pode ter no máximo 5 MB." };
-  const path = `${input.restaurantId}/${input.kind}-${crypto.randomUUID()}.${extension}`;
-  const { error } = await supabase.storage.from("assets").upload(path, input.file, {
+  if (!isSafeStorageFolder(input.restaurantId)) {
+    return { error: "Restaurante inválido para envio de imagem." };
+  }
+  const prepared = await prepareImageFile(input.file, { kind: input.kind });
+  if ("error" in prepared) return { error: prepared.error };
+  const path = `${input.restaurantId}/${input.kind}-${crypto.randomUUID()}.webp`;
+  const { error } = await supabase.storage.from("assets").upload(path, prepared.file, {
     cacheControl: "3600",
     upsert: false,
+    contentType: "image/webp",
   });
   if (error) {
     if (/row-level security|policy/i.test(error.message))
       return { error: "Você não tem permissão para enviar imagens deste restaurante." };
+    if (/mime|not supported|invalid/i.test(error.message))
+      return {
+        error:
+          "O Storage recusou o formato WebP. Aplique a migração 46 no Supabase e tente novamente.",
+      };
     return { error: error.message };
   }
   const { data } = supabase.storage.from("assets").getPublicUrl(path);
-  return { url: data.publicUrl };
+  return { url: data.publicUrl, notice: prepared.notice };
 }
 
 export async function fetchCategories(restaurantId: string): Promise<Category[]> {
@@ -254,12 +264,14 @@ export async function fetchCategories(restaurantId: string): Promise<Category[]>
 }
 
 // S4: colunas de estoque e agenda só existem depois da migração 07.
-// `compare_at_price` (migração 34) é o preço "de"/riscado — display only.
+// `compare_at_price` (migração 34) é o preço "de"/riscado - display only.
 const PRODUCT_FIELDS = "id, name, description, price, image, popular, available, position";
 const PRODUCT_STOCK_FIELDS = `${PRODUCT_FIELDS}, stock_qty, schedule, compare_at_price`;
 // P2 (migração 40): rota do produto. Banco sem a 40 cai no select de estoque
-// acima (rota vira "cozinha" — conservador, a cozinha continua vendo tudo).
+// acima (rota vira "cozinha" - conservador, a cozinha continua vendo tudo).
 const PRODUCT_ROUTE_FIELDS = `${PRODUCT_STOCK_FIELDS}, route`;
+// Migração 43: tempo de preparo por produto (opcional).
+const PRODUCT_SOCIAL_FIELDS = `${PRODUCT_ROUTE_FIELDS}, prep_time_min`;
 
 export async function fetchProducts(restaurantId: string): Promise<Product[]> {
   const client = supabase;
@@ -272,9 +284,10 @@ export async function fetchProducts(restaurantId: string): Promise<Product[]> {
       .order("position");
 
   // Cadeia de fallback (mesmo padrão de fetchMembership/fetchAdminRestaurants):
-  // banco sem o 07 não pode deixar o cardápio inteiro em branco — só perde os
+  // banco sem o 07 não pode deixar o cardápio inteiro em branco - só perde os
   // campos novos, que caem em `stockQty: null` / `windows: []` (D1/D2).
-  let { data, error } = await run(PRODUCT_ROUTE_FIELDS);
+  let { data, error } = await run(PRODUCT_SOCIAL_FIELDS);
+  if (error) ({ data, error } = await run(PRODUCT_ROUTE_FIELDS));
   if (error) ({ data } = await run(PRODUCT_STOCK_FIELDS));
   if (error) ({ data } = await run(PRODUCT_FIELDS));
   return ((data ?? []) as unknown as ProductRow[]).map((row) => {
@@ -304,6 +317,12 @@ export async function fetchProducts(restaurantId: string): Promise<Product[]> {
           : null,
       // P2 (migração 40): ausente (banco sem a coluna) = cozinha.
       route: row.route === "balcao" ? "balcao" : "cozinha",
+      // Migração 43: tempo estimado de preparo (opcional).
+      prepTimeMin:
+        typeof (row as { prep_time_min?: unknown }).prep_time_min === "number" &&
+        Number.isFinite((row as { prep_time_min?: number }).prep_time_min)
+          ? Number((row as { prep_time_min?: number }).prep_time_min)
+          : null,
     };
   });
 }
@@ -324,7 +343,7 @@ type ProductRow = {
   route?: string | null;
 };
 
-// S5: pares de venda cruzada, ordenados por `position` — a ordem é o que o
+// S5: pares de venda cruzada, ordenados por `position` - a ordem é o que o
 // pop-up do cliente respeita (D9). Sem migração 08 aplicada o select falha,
 // `data` vem null e o cardápio simplesmente segue sem sugestões.
 export async function fetchSuggestions(restaurantId: string): Promise<ProductSuggestion[]> {
@@ -343,40 +362,67 @@ export async function fetchSuggestions(restaurantId: string): Promise<ProductSug
   );
 }
 
-// S8 (D13): as 3 colunas de sessão entram só na frente da cadeia — banco sem a
+// S8 (D13): as 3 colunas de sessão entram só na frente da cadeia - banco sem a
 // migração 11 perde o gate de PIN, não a lista de mesas. `session_active` vem
 // pelo canal `menu-tables`/`panel-tables` que já existe (mesma tabela).
-// S9 (D35): as 2 colunas do relógio entram na mesma cadeia — banco sem a
+// S9 (D35): as 2 colunas do relógio entram na mesma cadeia - banco sem a
 // migração 12 cai no fallback de 5 campos e desliga o gate (a ordem de
 // publicação é migração primeiro, front depois).
 const TABLE_FIELDS = "id, number, seats, location, active";
 const TABLE_SESSION_FIELDS = `${TABLE_FIELDS}, session_active, session_opened_by, session_opened_at, session_expires_at, session_close_reason`;
 // S11: `qr_secret` só existe depois da migração 16. Se o banco ainda não tem,
-// o `run` abaixo cai no erro e a leitura recai para os campos antigos — o QR
+// o `run` abaixo cai no erro e a leitura recai para os campos antigos - o QR
 // sai sem a chave e o `open` entra no modo legado (fail-open, como o gate).
 const TABLE_QR_FIELDS = `${TABLE_SESSION_FIELDS}, qr_secret`;
+// Migração 47: coluna is_counter. O painel pede includeCounter=true para
+// localizar a linha técnica do balcão; cliente/QR e demais telas continuam
+// recebendo só mesas físicas (também filtradas pela RLS para anon).
+const TABLE_COUNTER_FIELDS = `${TABLE_QR_FIELDS}, is_counter`;
 
-export async function fetchTables(restaurantId: string): Promise<Table[]> {
+export async function fetchTables(
+  restaurantId: string,
+  options?: { includeCounter?: boolean },
+): Promise<Table[]> {
   const client = supabase;
   if (!client) return [];
+  const includeCounter = options?.includeCounter === true;
   const run = (fields: string) =>
     client
       .from("restaurant_tables")
       .select(fields)
       .eq("restaurant_id", restaurantId)
       .order("number");
-  let { data, error } = await run(TABLE_QR_FIELDS);
-  if (error) ({ data, error } = await run(TABLE_SESSION_FIELDS));
-  if (error) ({ data } = await run(TABLE_FIELDS));
-  return ((data ?? []) as unknown as TableRow[]).map((row) => ({
-    uid: row.id,
-    id: row.number,
-    seats: row.seats,
-    location: row.location,
-    active: row.active,
-    session: row.session_active === undefined ? null : sessionOf(row),
-    secret: row.qr_secret ?? null,
-  }));
+  // Público/QR: lê is_counter quando existe para filtrar a linha técnica mesmo
+  // quando o chamador é membro autenticado (a RLS só a esconde de não-membros).
+  // `TABLE_SESSION_FIELDS` já tem grant por coluna para anon; is_counter ganhou
+  // a mesma grant na migração 47.
+  const TABLE_COUNTER_PUBLIC_FIELDS = `${TABLE_SESSION_FIELDS}, is_counter`;
+  const chain = includeCounter
+    ? [
+        TABLE_COUNTER_FIELDS,
+        TABLE_QR_FIELDS,
+        TABLE_COUNTER_PUBLIC_FIELDS,
+        TABLE_SESSION_FIELDS,
+        TABLE_FIELDS,
+      ]
+    : [TABLE_COUNTER_PUBLIC_FIELDS, TABLE_QR_FIELDS, TABLE_SESSION_FIELDS, TABLE_FIELDS];
+  let result = await run(chain[0]);
+  for (let index = 1; index < chain.length && result.error; index += 1) {
+    result = await run(chain[index]);
+  }
+  const rows = (result.data ?? []) as unknown as TableRow[];
+  return rows
+    .filter((row) => includeCounter || row.is_counter !== true)
+    .map((row) => ({
+      uid: row.id,
+      id: row.number,
+      seats: row.seats,
+      location: row.location,
+      active: row.active,
+      isCounter: row.is_counter === true,
+      session: row.session_active === undefined ? null : sessionOf(row),
+      secret: row.qr_secret ?? null,
+    }));
 }
 
 type TableRow = {
@@ -385,6 +431,7 @@ type TableRow = {
   seats: number;
   location: string;
   active: boolean;
+  is_counter?: boolean;
   session_active?: boolean;
   session_opened_by?: string | null;
   session_opened_at?: string | null;
@@ -423,7 +470,7 @@ const mapExtraRow = (row: ExtraRow): CatalogExtra & { available: boolean } => ({
   productIds: (row.product_extra_links ?? []).map((link) => link.product_id),
 });
 
-// Fase 1 (item 1): catálogo do CLIENTE/garçom — só disponíveis, com os
+// Fase 1 (item 1): catálogo do CLIENTE/garçom - só disponíveis, com os
 // produtos que o oferecem (o front filtra por produto antes de mostrar).
 export async function fetchExtras(restaurantId: string): Promise<CatalogExtra[]> {
   if (!supabase) return [];
@@ -436,7 +483,7 @@ export async function fetchExtras(restaurantId: string): Promise<CatalogExtra[]>
 }
 
 // Lista COMPLETA para o CRUD do painel (inclusive os indisponíveis, que só a
-// equipe vê — RLS da 01:462). `available` guia o toggle na lista.
+// equipe vê - RLS da 01:462). `available` guia o toggle na lista.
 export type AdminExtra = CatalogExtra & { available: boolean };
 
 export async function fetchExtrasAdmin(restaurantId: string): Promise<AdminExtra[]> {
@@ -469,7 +516,7 @@ export async function saveExtra(input: {
 }
 
 // Excluir o adicional não mexe em pedido antigo: order_item_extras.extra_id
-// é `on delete set null` (01:132) — a cópia de nome/preço fica.
+// é `on delete set null` (01:132) - a cópia de nome/preço fica.
 export async function deleteExtra(id: string): Promise<string | null> {
   if (!supabase) return "Serviço não configurado. Fale com o suporte.";
   const { error } = await supabase.from("product_extras").delete().eq("id", id);
@@ -513,8 +560,8 @@ const ORDER_SELECT = `id, order_number, customer_name, customer_phone, status, c
 // continuam nascendo sem flag.
 const ORDER_SELECT_SECURE = `${ORDER_SELECT}, requires_confirmation, confirmation_reason, gps_unverified`;
 
-// P2 (migração 40): rota do item — select primário. Banco sem a 40 cai no
-// select acima (item conta como cozinha — a cozinha continua vendo tudo).
+// P2 (migração 40): rota do item - select primário. Banco sem a 40 cai no
+// select acima (item conta como cozinha - a cozinha continua vendo tudo).
 const ORDER_SELECT_ROUTE_SECURE = `id, order_number, customer_name, customer_phone, status, created_at,
   table:restaurant_tables(number),
   order_items(${ORDER_ITEMS_FIELDS}, route,
@@ -542,7 +589,7 @@ function mapOrder(row: OrderRow): Order {
       extras: (item.order_item_extras ?? []).map((extra) => extra.name),
       note: item.note,
       doneness: item.doneness ?? undefined,
-      // P2 (migração 40): snapshot da rota — ausente (banco sem a coluna) = cozinha.
+      // P2 (migração 40): snapshot da rota - ausente (banco sem a coluna) = cozinha.
       route: item.route === "balcao" ? "balcao" : "cozinha",
     })),
   };
@@ -637,7 +684,7 @@ function mapDeliveryOrder(row: any): Order {
 }
 
 // Pedidos de um período para a análise financeira (produtos e horários de
-// pico). Inclui os já pagos — o painel só usa pedidos abertos, então os
+// pico). Inclui os já pagos - o painel só usa pedidos abertos, então os
 // quitados precisam vir daqui.
 export async function fetchOrdersInRange(
   restaurantId: string,
@@ -658,7 +705,7 @@ export async function fetchOrdersInRange(
 }
 
 // D-6 (auditoria 2026-10-29): a leitura do cliente do QR passa pela RPC
-// `table_orders`, que exige o `qr_secret` da mesa (migração 20) — o select
+// `table_orders`, que exige o `qr_secret` da mesa (migração 20) - o select
 // direto de `anon` não enxerga mais linhas. Com QR antigo/banco sem a
 // migração 20 (RPC ausente), mantém o select direto como fail-open.
 export async function fetchTableOrders(tableUid: string, qrKey?: string | null): Promise<Order[]> {
@@ -697,7 +744,7 @@ export type TvOrder = {
   label: string;
   status: "received" | "preparing" | "ready";
   statusChangedAt: number;
-  // Migração 38: mesa e primeiro nome separados — o card mostra os dois em
+  // Migração 38: mesa e primeiro nome separados - o card mostra os dois em
   // vez de escolher um (o `label` antigo caía em "Mesa N" só quando não
   // havia nome). Ausentes em banco sem a migração → null, e a TV usa o
   // `label` de sempre.
@@ -789,7 +836,7 @@ export async function fetchTvOrders(token: string): Promise<TvFetchResult> {
   }
 }
 
-// Fase 3 (item 5): TV de delivery/retirada — a mesma TV de pedidos, mas o
+// Fase 3 (item 5): TV de delivery/retirada - a mesma TV de pedidos, mas o
 // canal de delivery. O anon não tem select de delivery_orders, então a RPC
 // `private.tv_delivery_orders` (migração 32) devolve só o recorte seguro:
 // número, primeiro nome, status traduzido, canal e zona.
@@ -846,7 +893,7 @@ export async function fetchTvDeliveryOrders(token: string): Promise<TvDeliveryFe
 }
 
 // Gestão da TV na aba "TV de pedidos" do Operations: config + token. A
-// coluna existe só com a migração 28 — select dela falha no banco antigo e
+// coluna existe só com a migração 28 - select dela falha no banco antigo e
 // a aba avisa em vez de travar.
 export type TvConfig = { token: string | null; hold: number };
 
@@ -894,7 +941,7 @@ export async function fetchDeliveryZones(restaurantId: string): Promise<any[]> {
 
 // --------------------------------------------------------------- avaliações
 // S6: o cliente nota a mesa (1-5) + comentário na tela "thanks" e grava em
-// `nps_ratings` (migração 09). A policy `nps_select` já deixa MEMBRO ler —
+// `nps_ratings` (migração 09). A policy `nps_select` já deixa MEMBRO ler -
 // esta é a leitura pro painel do Manager (média + distribuição + comentários).
 export type NpsRating = {
   id: string;
@@ -947,7 +994,7 @@ export async function submitNpsRating(input: {
   return { ok: false, error: data?.error ?? "db" };
 }
 
-// Token aleatório de 24 bytes (48 hex) — acima do mínimo de 32 do check
+// Token aleatório de 24 bytes (48 hex) - acima do mínimo de 32 do check
 // da migração 28. Mesmo comprimento do qr_secret: nada de token curto.
 export function generateTvToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
@@ -974,7 +1021,7 @@ export async function saveTvConfig(
   }
   const { error } = await client.from("restaurants").update(payload).eq("id", restaurantId);
   if (!error) return null;
-  if (error.code === "23505") return "Esse token já está em uso — gere outro.";
+  if (error.code === "23505") return "Esse token já está em uso - gere outro.";
   if (error.code === "23514") return "Valor recusado pelo banco (10 a 600 s / token ≥ 32).";
   return "Não foi possível salvar. Tente de novo.";
 }
@@ -1039,7 +1086,7 @@ export type TableWaiterCall = {
 
 export type WaiterCallsFetch =
   | { kind: "ok"; calls: TableWaiterCall[] }
-  // RPC ausente (banco sem a migração 29) ou mesa recusada — esconde os botões.
+  // RPC ausente (banco sem a migração 29) ou mesa recusada - esconde os botões.
   | { kind: "unavailable" }
   // Falha de rede: mantém o último estado conhecido em vez de piscar a UI.
   | { kind: "error" };
@@ -1121,7 +1168,7 @@ export async function fetchWaiterCalls(restaurantId: string): Promise<WaiterCall
 
 // Marcar como atendida: update simples de status; attended_at/attended_by
 // são do gatilho da migração 29 (servidor, não payload). false = falha de
-// rede/RLS — o chamador refaz a leitura para reconciliar.
+// rede/RLS - o chamador refaz a leitura para reconciliar.
 export async function attendWaiterCall(id: string): Promise<boolean> {
   const client = supabase;
   if (!client) return false;
@@ -1133,7 +1180,7 @@ export async function attendWaiterCall(id: string): Promise<boolean> {
 
 // As 4 funções moram no schema `private` (D11), então o client precisa dizer
 // qual schema chamar. Se o schema não estiver exposto no Data API ou a função
-// não existir (banco sem a migração 11), caímos no caminho antigo — é o mesmo
+// não existir (banco sem a migração 11), caímos no caminho antigo - é o mesmo
 // fail-open das cadeias de select do repo.
 const isMissingRpc = (error: { code?: string | null; message?: string | null }): boolean => {
   const code = error.code ?? "";
@@ -1142,7 +1189,7 @@ const isMissingRpc = (error: { code?: string | null; message?: string | null }):
     code === "PGRST202" ||
     code === "PGRST300" ||
     code === "PGRST303" ||
-    // PGRST106 = "Invalid schema: private" — PostgREST só responde assim quando
+    // PGRST106 = "Invalid schema: private" - PostgREST só responde assim quando
     // o schema está fora do Data API. É o mesmo caso do "exposed schema".
     code === "PGRST106" ||
     code === "42883" ||
@@ -1153,7 +1200,7 @@ const isMissingRpc = (error: { code?: string | null; message?: string | null }):
 };
 
 // Erro cru do PostgREST. A UI só vê a tradução em pt-BR, então o console
-// guarda `code` + `message` + `hint` — e é o `hint` que entrega a causa raiz,
+// guarda `code` + `message` + `hint` - e é o `hint` que entrega a causa raiz,
 // ex.: "Only the following schemas are exposed: public, graphql_public".
 type RpcError = { code?: string; message: string; hint?: string | null };
 
@@ -1242,7 +1289,7 @@ export async function openTableSession(input: {
   return { ok: false, error: data?.error ?? "db" };
 }
 
-// Validar PIN (sempre conta a tentativa — spec: sem `count_failure`).
+// Validar PIN (sempre conta a tentativa - spec: sem `count_failure`).
 export async function verifyTablePin(input: {
   tableUid: string;
   pin: string;
@@ -1319,19 +1366,19 @@ export async function releaseTableSession(tableUid: string): Promise<string | nu
   if (!error) return null;
   // Schema fora do Data API com a migração 11 já rodada: a sessão é real, então
   // o fail-open abaixo mentiria para o Caixa ("mesa liberada" sem liberar).
-  // Devolve o passo que falta em vez do erro cru do PostgREST — e o `hint`
+  // Devolve o passo que falta em vez do erro cru do PostgREST - e o `hint`
   // (ex.: "Only the following schemas are exposed: public, graphql_public")
   // diz quais schemas de fato estão no expose agora.
   if (error.code === "PGRST106")
     return (
-      "o schema `private` não está exposto na API — Supabase → Settings → API → " +
+      "o schema `private` não está exposto na API - Supabase → Settings → API → " +
       `Exposed schemas${error.hint ? ` (${error.hint})` : ""}`
     );
   return isMissingRpc(error) ? null : error.message;
 }
 
 // S10 (edge case): "Liberar mesa sem faturar" também marca as contas ABERTAS
-// como canceladas e devolve os pedidos ao faturável — sem a migração 14 é
+// como canceladas e devolve os pedidos ao faturável - sem a migração 14 é
 // no-op (a bill cancelada nem existe). Só equipe: sem grant para anon.
 export async function cancelOpenBill(tableUid: string): Promise<void> {
   if (!supabase) return;
@@ -1350,7 +1397,7 @@ const CANCEL_UNAVAILABLE =
 
 const CANCEL_ERROR_MESSAGES: Record<string, string> = {
   table_inactive: "Esta mesa não está ativa.",
-  invalid_qr_key: "QR Code inválido — escaneie o QR da mesa de novo.",
+  invalid_qr_key: "QR Code inválido - escaneie o QR da mesa de novo.",
   order_not_found: "Este pedido não está mais disponível nesta mesa.",
   status_not_cancellable: "Este pedido não pode mais ser cancelado.",
   window_expired: "O prazo de cancelamento (60s) já passou. Chame o garçom.",
@@ -1410,7 +1457,7 @@ export async function cancelTable(tableUid: string): Promise<{
 }
 
 // Regenerar PIN (D10: só o painel). É também como o Caixa destrava uma mesa
-// bloqueada — zera `failed_attempts` e `locked_at` junto do código.
+// bloqueada - zera `failed_attempts` e `locked_at` junto do código.
 export async function regenerateTablePin(
   tableUid: string,
 ): Promise<{ pin?: string; error?: string }> {
@@ -1471,7 +1518,7 @@ const ORDER_ERROR_MESSAGES: Record<string, string> = {
   takeout_disabled: "A retirada está desativada neste restaurante.",
   min_order: "O pedido ainda não atingiu o valor mínimo.",
   // Fase 2 (D5): pedido de EQUIPE (garçom logado) só existe no Profissional.
-  // A mensagem é a mesma da tela do garçom — o servidor é quem decide.
+  // A mensagem é a mesma da tela do garçom - o servidor é quem decide.
   plan_required:
     "O pedido feito pelo garçom é exclusivo do Plano Profissional. Faça upgrade para liberar.",
 };
@@ -1553,7 +1600,7 @@ export async function validateTableQr(input: {
 }
 
 // S10: recusas das RPCs de pagamento (migração 14) em pt-BR. É a mesma lista
-// de códigos que o SQL devolve em {ok:false, error} — se a RPC mudar um
+// de códigos que o SQL devolve em {ok:false, error} - se a RPC mudar um
 // código, muda aqui junto.
 const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   table_inactive: "Esta mesa não está aceitando pedidos agora.",
@@ -1575,6 +1622,21 @@ const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   integration_not_configured: "Pagamento online não configurado. Use dinheiro ou cartão.",
   amount_mismatch: "Valor informado não confere com o saldo da conta.",
   unavailable: "Pagamento indisponível. Atualize a página ou chame a equipe.",
+  counter_unavailable:
+    "Venda no balcão indisponível. Aplique a migração 47 no Supabase e recarregue o painel.",
+  counter_busy: "Há uma venda em aberto no balcão. Finalize-a antes de iniciar outra.",
+  empty_cart: "Adicione pelo menos um item ao carrinho.",
+  invalid_item: "Um item do carrinho está indisponível ou foi alterado. Revise e tente de novo.",
+  stock: "Estoque insuficiente para um dos itens.",
+  plan_required: "Este recurso está disponível no plano Profissional.",
+  rate_limited: "Muitos pedidos em pouco tempo. Aguarde um instante e tente de novo.",
+  // Migração 48: maquininha (cartão).
+  terminal_not_configured:
+    "Maquininha não configurada. Conecte o terminal na aba Pagamentos.",
+  charge_not_found: "Cobrança da maquininha não encontrada.",
+  provider_unreachable: "A maquininha não respondeu. Tente de novo em instantes.",
+  order_failed: "Não foi possível criar o pedido para a maquininha.",
+  bill_failed: "Não foi possível faturar a conta para a maquininha.",
   db: "Não foi possível concluir o pagamento.",
 };
 
@@ -1611,7 +1673,7 @@ export async function createOrder(input: {
   // Ambos só valem no caminho da RPC; o caminho legado não tem onde guardá-los.
   pin?: string;
   gpsUnverified?: boolean;
-  // Fase 2 (D3): idempotência — chave de retry por loja. O front gera e
+  // Fase 2 (D3): idempotência - chave de retry por loja. O front gera e
   // reenvia o mesmo id na chamada repetida (falha de rede).
   requestId?: string;
 }): Promise<string | null> {
@@ -1642,7 +1704,7 @@ export async function createOrder(input: {
   // erro de verdade e precisa chegar no cliente.
   if (!isMissingRpc(error)) return error.message;
   // Caminho legado (banco sem a migração 11). Com a 11 já rodada e `private`
-  // fora do expose o insert abaixo é negado pelo RLS — registra os dois lados
+  // fora do expose o insert abaixo é negado pelo RLS - registra os dois lados
   // para o QR não falhar "mudo".
   console.warn("[rpc] create_order → RPC indisponível, tentando insert direto", {
     code: error.code ?? null,
@@ -1781,7 +1843,7 @@ export async function createDeliveryOrder(input: {
  * A2: prévia do cupom de desconto no delivery. Roda a RPC anon
  * `delivery_coupon_preview` (não consome o limite do cupom) para o cliente ver
  * "Cupom X: -R$ Y" antes de finalizar. O servidor é a fonte da verdade: o
- * desconto exibido aqui é só estimativa — o total real é recalculado em
+ * desconto exibido aqui é só estimativa - o total real é recalculado em
  * `createDeliveryOrder`.
  */
 export async function previewDeliveryCoupon(input: {
@@ -1883,7 +1945,7 @@ export async function trackDeliveryOrder(token: string): Promise<{
 }
 
 // Fase 3 (item 7): checkout online do delivery/retirada. O front NÃO manda
-// valor — a edge function `delivery-checkout` lê o pedido (pelo token de
+// valor - a edge function `delivery-checkout` lê o pedido (pelo token de
 // rastreio, que é o que prova que quem chama é o dono do pedido), monta a
 // preferência no Mercado Pago e devolve o `init_point` do checkout hospedado.
 // O token de gateway fica no servidor (private.payment_secrets).
@@ -2051,7 +2113,7 @@ export async function updateOrderStatus(orderUid: string, status: Status): Promi
 
 // --------------------------------------------------------------- S10 pagamentos
 // Conta devolvida pela RPC (`private._bill_payload`): a composição gravada no
-// servidor (D4) é a fonte da verdade — a UI corrige o rascunho local com ela.
+// servidor (D4) é a fonte da verdade - a UI corrige o rascunho local com ela.
 export type PaymentResult = {
   error: string | null;
   bill?: BillSummary;
@@ -2059,15 +2121,17 @@ export type PaymentResult = {
   remaining?: number;
   unavailable?: boolean;
   // Recibo funcional (spec 2026-12-24): emitido automaticamente após o
-  // pagamento bem-sucedido (best-effort — o pagamento NUNCA falha por causa
+  // pagamento bem-sucedido (best-effort - o pagamento NUNCA falha por causa
   // do recibo). `receipt` = emitido {id, number}; `receiptFailed` = a emissão
   // falhou (a UI então oferece "Emitir recibo" para recuperar).
   receipt?: { id: string; number: number };
   receiptFailed?: boolean;
+  // Migração 47: pedido criado pela venda atômica de balcão.
+  orderId?: string;
 };
 
 // Composição financeira que o drawer do Caixa manda para o closeBill (D4:
-// o total NÃO vai aqui — o servidor recalcula). `amount` só existe no
+// o total NÃO vai aqui - o servidor recalcula). `amount` só existe no
 // rateio (1ª parcela); `received` só no dinheiro (troco).
 export type PaymentInput = {
   serviceFeeEnabled: boolean;
@@ -2111,7 +2175,7 @@ const readPaymentResponse = (fn: string, data: Record<string, unknown> | null): 
 };
 
 // Emissão best-effort do recibo após pagamento bem-sucedido (spec 2026-12-24):
-// NUNCA altera `error` — pagamento já está no banco; no máximo acrescenta
+// NUNCA altera `error` - pagamento já está no banco; no máximo acrescenta
 // `receipt` (emitido) ou `receiptFailed: true` (a UI oferece "Emitir recibo").
 const withReceipt = async (
   result: PaymentResult,
@@ -2123,7 +2187,7 @@ const withReceipt = async (
 };
 
 // Fechar conta: RPC `private.close_bill` (migração 14) recalcula o total no
-// servidor — o front não manda mais `total` (D4). Comportamento do caixa na
+// servidor - o front não manda mais `total` (D4). Comportamento do caixa na
 // S10: dinheiro, valor integral, aprovado na hora (drawer 2 etapas = Fase 2).
 // Banco sem a 14 (ou schema `private` fora do expose) → caminho legado.
 export async function closeBill(input: {
@@ -2166,7 +2230,7 @@ export async function closeBill(input: {
     return withReceipt(result, result.bill?.billId);
   }
   if (!isMissingRpc(error)) return { error: error.message };
-  // Fase 4: o fluxo PENDENTE do PWA (status pending) não tem caminho legado —
+  // Fase 4: o fluxo PENDENTE do PWA (status pending) não tem caminho legado -
   // o INSERT antigo marcava tudo como pago. Sem a migração 14 o Pix online
   // fica indisponível e a UI manda o cliente para o caixa (D3).
   if (input.status === "pending")
@@ -2174,7 +2238,61 @@ export async function closeBill(input: {
   return legacyCloseBill(input);
 }
 
-// Caminho legado (banco sem a migração 14): o comportamento de antes da S10 —
+export type CounterSaleItemInput = {
+  product_id: string;
+  quantity: number;
+  note?: string;
+  extras?: { extra_id: string }[];
+};
+
+export type CounterSaleInput = {
+  restaurantId: string;
+  items: CounterSaleItemInput[];
+  method: PaymentMethod;
+  received?: number;
+  idempotencyKey?: string;
+  customerName?: string;
+};
+
+// O card do caixa não conhece o restaurantId (o App injeta no handler).
+export type CounterSaleRequest = Omit<CounterSaleInput, "restaurantId">;
+
+// Migração 47: venda de balcão atômica (pedido + conta + pagamento na mesma
+// transação do servidor, sem taxa de serviço). Sem caminho legado - banco sem
+// a migração responde indisponível com aviso claro para o operador.
+export async function counterSale(input: CounterSaleInput): Promise<PaymentResult> {
+  if (!supabase)
+    return { error: "Serviço não configurado. Fale com o suporte.", unavailable: true };
+  const idempotencyKey = input.idempotencyKey ?? crypto.randomUUID();
+  const { data, error } = await privateRpc<Record<string, unknown>>("counter_sale", {
+    p_restaurant_id: input.restaurantId,
+    p_items: input.items,
+    p_method: input.method,
+    p_received: input.received ?? null,
+    p_idem: idempotencyKey,
+    p_customer_name: input.customerName ?? "Balcão",
+    p_integration: null,
+  });
+  if (error) {
+    if (isMissingRpc(error))
+      return { error: paymentErrorMessage("counter_unavailable"), unavailable: true };
+    return { error: error.message };
+  }
+  const result = readPaymentResponse("counter_sale", data);
+  const orderId =
+    data && typeof data.order_id === "string" && data.order_id ? data.order_id : undefined;
+  if (result.error) {
+    const unavailable = data?.error === "counter_unavailable";
+    return {
+      ...result,
+      ...(orderId ? { orderId } : {}),
+      ...(unavailable ? { unavailable: true } : {}),
+    };
+  }
+  return withReceipt(orderId ? { ...result, orderId } : result, result.bill?.billId);
+}
+
+// Caminho legado (banco sem a migração 14): o comportamento de antes da S10 -
 // total somado no aparelho, INSERT direto em `bills` (que a 14 não revogou)
 // e baixa dos pedidos. Sem taxa/desconto/cupom: isso é S10 de verdade.
 async function legacyCloseBill(input: {
@@ -2216,11 +2334,11 @@ async function legacyCloseBill(input: {
   if (error) return { error: error.message };
 
   // D5: fechar a conta da mesa também zera a sessão da comanda. Fecho por
-  // PESSOA não libera — a mesa continua com gente nela.
+  // PESSOA não libera - a mesa continua com gente nela.
   if (input.scope === "mesa") await releaseTableSession(input.tableUid);
 
   // Recibo funcional (spec 2026-12-24): emite para a conta recém-criada. O
-  // caminho legado só roda sem a migração 14 — e quase sempre sem a 41 — então
+  // caminho legado só roda sem a migração 14 - e quase sempre sem a 41 - então
   // a emissão costuma falhar de forma graciosa (receiptFailed), nunca dura.
   const newBillId = inserted ? String((inserted as { id?: unknown }).id ?? "") : "";
   if (!newBillId) return { error: null, receiptFailed: true };
@@ -2230,8 +2348,8 @@ async function legacyCloseBill(input: {
 
 // Conta de MESA ainda aberta na mesa (rateio interrompido: o drawer ao
 // reabrir precisa saber quanto já entrou para não cobrar a mesma parcela
-// duas vezes; o PWA do cliente usa a mesma leitura para o extrato — Fase 4).
-// Escopo pessoa fica de fora — cada pessoa tem a sua bill. Banco sem a 14 /
+// duas vezes; o PWA do cliente usa a mesma leitura para o extrato - Fase 4).
+// Escopo pessoa fica de fora - cada pessoa tem a sua bill. Banco sem a 14 /
 // RLS / sem conta → null (o close_bill do servidor ainda reusa a bill aberta
 // por baixo).
 // D-6 (migração 20): com `qrKey` a leitura do PWA passa pela RPC
@@ -2289,7 +2407,7 @@ export async function fetchOpenBill(
   return mapBill(data as Record<string, unknown>);
 }
 
-// Cobrança Pix dinâmica (Mercado Pago) — edge function `pix-charge`. O token
+// Cobrança Pix dinâmica (Mercado Pago) - edge function `pix-charge`. O token
 // do gateway nunca passa por aqui (D8): a função lê private.payment_secrets
 // com service_role e devolve o BR Code pronto. Erros da função chegam como
 // código (bill_not_found, integration_not_configured…) ou texto pronto.
@@ -2376,7 +2494,7 @@ export async function registerPayment(input: {
 }
 
 // Prévias do cupom no drawer do Caixa (D12): validade/mínimo/limite são
-// conferidos no servidor. Só dono/gerente — a RPC tem o gate D7 dentro.
+// conferidos no servidor. Só dono/gerente - a RPC tem o gate D7 dentro.
 export type CouponPreview = {
   discountType: DiscountType;
   discountValue: number;
@@ -2420,6 +2538,9 @@ export async function validateCoupon(input: {
 
 const PAYMENT_CONFIG_FIELDS =
   "active_integration, static_pix_key, static_pix_holder, static_pix_city, mp_public_key, service_fee_enabled, service_fee_percentage, tip_enabled";
+// Migração 48: colunas da maquininha. Banco sem a 48 → o select cai no de
+// cima (mesma cadeia de fallback das demais colunas opcionais).
+const PAYMENT_CONFIG_CARD_FIELDS = `${PAYMENT_CONFIG_FIELDS}, card_provider, card_terminal_id, card_device_serials`;
 
 const normalizePaymentConfig = (raw: Record<string, unknown>): PaymentConfig => ({
   activeIntegration: (raw.active_integration as IntegrationType) ?? "static_pix",
@@ -2433,6 +2554,14 @@ const normalizePaymentConfig = (raw: Record<string, unknown>): PaymentConfig => 
       ? DEFAULT_PAYMENT_CONFIG.serviceFeePercentage
       : num(raw.service_fee_percentage),
   tipEnabled: raw.tip_enabled !== false,
+  cardProvider:
+    raw.card_provider === "mercadopago_point" || raw.card_provider === "pagarme_connect"
+      ? raw.card_provider
+      : null,
+  cardTerminalId: (raw.card_terminal_id as string | null) ?? null,
+  cardDeviceSerials: Array.isArray(raw.card_device_serials)
+    ? (raw.card_device_serials as string[]).filter((serial) => typeof serial === "string")
+    : [],
 });
 
 // Config da loja. Banco sem a migração 14 → null e o chamador cai em
@@ -2440,11 +2569,19 @@ const normalizePaymentConfig = (raw: Record<string, unknown>): PaymentConfig => 
 export async function fetchPaymentConfig(restaurantId: string): Promise<PaymentConfig | null> {
   const client = supabase;
   if (!client) return null;
-  const { data, error } = await client
+  // Com a 48 lê as colunas da maquininha; banco sem a 48 cai no select antigo.
+  let { data, error } = await client
     .from("restaurant_payment_configs")
-    .select(PAYMENT_CONFIG_FIELDS)
+    .select(PAYMENT_CONFIG_CARD_FIELDS)
     .eq("restaurant_id", restaurantId)
     .maybeSingle();
+  if (error) {
+    ({ data, error } = await client
+      .from("restaurant_payment_configs")
+      .select(PAYMENT_CONFIG_FIELDS)
+      .eq("restaurant_id", restaurantId)
+      .maybeSingle());
+  }
   if (error || !data) return null;
   return normalizePaymentConfig(data as Record<string, unknown>);
 }
@@ -2454,20 +2591,35 @@ export async function savePaymentConfig(input: {
   config: PaymentConfig;
 }): Promise<string | null> {
   if (!supabase) return "Serviço não configurado. Fale com o suporte.";
-  const { data, error } = await supabase
+  const base = {
+    restaurant_id: input.restaurantId,
+    active_integration: input.config.activeIntegration,
+    static_pix_key: input.config.staticPixKey,
+    static_pix_holder: input.config.staticPixHolder,
+    static_pix_city: input.config.staticPixCity,
+    mp_public_key: input.config.mpPublicKey,
+    service_fee_enabled: input.config.serviceFeeEnabled,
+    service_fee_percentage: input.config.serviceFeePercentage,
+    tip_enabled: input.config.tipEnabled,
+  };
+  const withCard = {
+    ...base,
+    card_provider: input.config.cardProvider,
+    card_terminal_id: input.config.cardTerminalId,
+    card_device_serials: input.config.cardDeviceSerials,
+  };
+  let { data, error } = await supabase
     .from("restaurant_payment_configs")
-    .upsert({
-      restaurant_id: input.restaurantId,
-      active_integration: input.config.activeIntegration,
-      static_pix_key: input.config.staticPixKey,
-      static_pix_holder: input.config.staticPixHolder,
-      static_pix_city: input.config.staticPixCity,
-      mp_public_key: input.config.mpPublicKey,
-      service_fee_enabled: input.config.serviceFeeEnabled,
-      service_fee_percentage: input.config.serviceFeePercentage,
-      tip_enabled: input.config.tipEnabled,
-    })
+    .upsert(withCard)
     .select("restaurant_id");
+  // Banco sem a migração 48: coluna inexistente → salva só o núcleo (a
+  // maquininha fica desligada até a migração ser aplicada).
+  if (error && /card_provider|card_terminal_id|card_device_serials|schema cache/i.test(error.message)) {
+    ({ data, error } = await supabase
+      .from("restaurant_payment_configs")
+      .upsert(base)
+      .select("restaurant_id"));
+  }
   if (error) return error.message;
   // Escrita filtrada pelo RLS não devolve linha: fingir que salvou é pior.
   if (!data?.length) return "Você não tem permissão para editar os pagamentos.";
@@ -2582,10 +2734,10 @@ export async function saveCoupon(input: {
 }
 
 // ---------------------------------------------------------------
-// Assinatura da plataforma (Fase 4 do plano de produção — T7)
+// Assinatura da plataforma (Fase 4 do plano de produção - T7)
 // Checkout hospedado do Mercado Pago (preapproval mensal). Daqui sai só
 // { restaurantId, plan, backUrl }: o preço é decidido no servidor
-// (supabase/functions/plans-checkout) — o cliente nunca manda valor.
+// (supabase/functions/plans-checkout) - o cliente nunca manda valor.
 // Banco sem a migração 15 / função não publicada → 404/409 traduzidos,
 // nenhum travamento: a assinatura continua no estado que já estava.
 // ---------------------------------------------------------------
@@ -2601,8 +2753,8 @@ const planCheckoutError = (status?: number): string =>
   (status && PLAN_CHECKOUT_STATUS_MESSAGES[status]) ||
   "Não foi possível abrir o checkout. Tente novamente em instantes.";
 
-// Exclusão de conta (LGPD art. 18 — auditoria 2026-10-29, item D-4): o
-// apagado real é server-side — a edge `account-delete` v2 chama a RPC
+// Exclusão de conta (LGPD art. 18 - auditoria 2026-10-29, item D-4): o
+// apagado real é server-side - a edge `account-delete` v2 chama a RPC
 // `private.close_restaurant_account` (migração 26), que transforma a loja
 // em TÚMULO anonimizado e retém só o financeiro (5 anos, sem dado pessoal);
 // aqui só invocamos e traduzimos o erro (409 = loja com outros membros ou
@@ -2620,7 +2772,7 @@ export async function deleteAccount(): Promise<{ error: string | null }> {
           const body = (await context.json()) as { error?: string };
           if (typeof body.error === "string" && body.error) return { error: body.error };
         } catch {
-          // corpo não é JSON legível — cai no genérico abaixo
+          // corpo não é JSON legível - cai no genérico abaixo
         }
       }
       return { error: "Não foi possível excluir a conta. Tente novamente em instantes." };
@@ -2644,7 +2796,7 @@ export async function startPlanCheckout(input: {
       body: {
         restaurantId: input.restaurantId,
         plan: input.plan,
-        // O retorno do checkout cai na landing (/planos) — é a origem do
+        // O retorno do checkout cai na landing (/planos) - é a origem do
         // painel, então window.location.origin é o domínio certo em prod.
         backUrl: `${window.location.origin}/planos?assinatura=retorno`,
       },
@@ -2667,7 +2819,7 @@ export async function startPlanCheckout(input: {
 // cartão no browser (SDK oficial) e a edge function plans-subscribe cria a
 // assinatura e religa na hora. A public key do SDK segue a MESMA regra do
 // access token: vem do servidor (plans-checkout { action: "public-key" },
-// verify-jwt) — nada de credencial do MP no .env.
+// verify-jwt) - nada de credencial do MP no .env.
 // ---------------------------------------------------------------
 
 export async function fetchPlanPublicKey(): Promise<{
@@ -2782,7 +2934,7 @@ const writeVerifyStamp = (key: string, at: number): void => {
   try {
     window.localStorage.setItem(key, String(at));
   } catch {
-    // Sem storage (modo privado/quota): segue sem janela — o servidor ainda valida.
+    // Sem storage (modo privado/quota): segue sem janela - o servidor ainda valida.
   }
 };
 
@@ -2807,7 +2959,7 @@ export async function verifySubscription(restaurantId?: string): Promise<VerifyS
     }
     const raw = (data ?? {}) as { ok?: boolean; results?: { status?: unknown }[] };
     if (raw.ok !== true) return { outcome: "erro", message: verifyMessage("erro") };
-    // O shape checked:false não traz results — cai em [] e vira sem-cobranca.
+    // O shape checked:false não traz results - cai em [] e vira sem-cobranca.
     const statuses = Array.isArray(raw.results)
       ? raw.results.map((result) => String(result?.status ?? ""))
       : [];
@@ -2848,7 +3000,7 @@ type BillRow = {
 // Histórico de contas, recortado por período (índice
 // idx_bills_restaurant_created). `range` em ISO; o fim é exclusivo.
 // S10: traz status/paid_amount/métodos; banco sem a migração 14 (coluna
-// `status` inexistente) cai na cadeia de select de antes — fail-open.
+// `status` inexistente) cai na cadeia de select de antes - fail-open.
 const BILL_FULL_FIELDS =
   "id, created_at, scope, customer_name, total, status, paid_amount, table:restaurant_tables(number), payment_transactions(method, status)";
 const BILL_LEGACY_FIELDS =
@@ -2899,7 +3051,7 @@ export async function fetchBills(
 }
 
 // ------------------------------------------------------------
-// Caixa do dia (migração 23) — página Fechamento & pagamentos.
+// Caixa do dia (migração 23) - página Fechamento & pagamentos.
 // A página inteira funciona sem a migração; só a aba Caixa avisa.
 // ------------------------------------------------------------
 export type CashSession = {
@@ -3256,7 +3408,7 @@ export async function fetchBillItems(billId: string): Promise<BillItemLine[]> {
 // Conta fechada com a composição gravada (recibo fiel).
 export type BillDetail = {
   id: string;
-  // Dono da conta — a emissão do recibo usa para buscar o emitente sem uma
+  // Dono da conta - a emissão do recibo usa para buscar o emitente sem uma
   // segunda query em `bills` (a RPC issue_receipt deriva no servidor).
   restaurantId: string;
   table: number | null;
@@ -3308,7 +3460,7 @@ export async function fetchBillDetail(billId: string): Promise<BillDetail | null
 
 // --------------------------------------------------------------- Recibos (spec 2026-12-24)
 // Um recibo por recebimento, numerado e guardado (migração 41). A emissão é
-// best-effort dentro de closeBill/registerPayment — pagamento nunca falha por
+// best-effort dentro de closeBill/registerPayment - pagamento nunca falha por
 // causa do recibo. O payload é o snapshot ReceiptData (imutável): a 2ª via
 // sobrevive à exclusão/anonimização da conta (migrações 19/26).
 
@@ -3321,7 +3473,7 @@ export type ReceiptRow = {
   receipt: ReceiptData;
 };
 
-// Defensivo: payload corrompido/incompleto vira recibo mínimo — a listagem
+// Defensivo: payload corrompido/incompleto vira recibo mínimo - a listagem
 // nunca quebra por uma linha ruim.
 const normalizeReceiptPayload = (raw: unknown): ReceiptData => {
   const source = (raw ?? {}) as Record<string, unknown>;
@@ -3406,7 +3558,7 @@ export async function updateIssuer(restaurantId: string, issuer: Issuer): Promis
 
 // Monta o recibo a partir do estado ATUAL da conta e o emite via RPC. Nunca
 // lança: devolve `null` quando falha (o chamador marca receiptFailed). O
-// amount é o valor recebido NESTE recebimento (último pagamento aprovado) —
+// amount é o valor recebido NESTE recebimento (último pagamento aprovado) -
 // quitação integral = total; parcela = o valor da parcela.
 export async function issueReceiptForBill(
   billId: string,
@@ -3534,7 +3686,7 @@ export async function syncProducts(
   return null;
 }
 
-// S5 (D15): reescreve os pares de UM produto — apaga todas as linhas de origem
+// S5 (D15): reescreve os pares de UM produto - apaga todas as linhas de origem
 // e reinsere as novas com `position` = índice. Poucas linhas por save, sem diff.
 // Roda SÓ depois do syncProducts dar certo (a FK do produto recém-criado, cujo
 // id nasce no cliente, precisa existir).
@@ -3563,7 +3715,7 @@ export async function saveProductSuggestions(input: {
 
 // Fase 1 (item 1): reescreve os vínculos adicional↔produto de UM produto
 // (molde de saveProductSuggestions). Roda SÓ depois do syncProducts dar
-// certo — o id do produto novo nasce no cliente e a FK precisa existir.
+// certo - o id do produto novo nasce no cliente e a FK precisa existir.
 export async function saveProductExtras(input: {
   restaurantId: string;
   productId: string;
@@ -3635,17 +3787,21 @@ export async function syncTables(
   ctx: { restaurantId: string; current: Table[]; plan: string },
 ): Promise<SyncTablesResult> {
   if (!supabase) return { code: "db", message: "Serviço não configurado. Fale com o suporte." };
-  const activeNow = next.filter((table) => table.active).length;
-  const activeBefore = ctx.current.filter((table) => table.active).length;
+  // A linha técnica do balcão (migração 47) nunca é criada, editada ou
+  // removida pelo editor de mesas - mesmo que chegue misturada em `current`.
+  const nextTables = next.filter((table) => !table.isCounter);
+  const currentTables = ctx.current.filter((table) => !table.isCounter);
+  const activeNow = nextTables.filter((table) => table.active).length;
+  const activeBefore = currentTables.filter((table) => table.active).length;
   // Guarda do limite em duas camadas (D8): a UI já bloqueou, aqui pegamos a
-  // segunda aba. Só barra quem está AUMENTANDO — quem já está acima do limite
+  // segunda aba. Só barra quem está AUMENTANDO - quem já está acima do limite
   // não é travado ao editar/desativar mesas. `null` (Profissional) não trava.
   const limit = tableLimit(ctx.plan);
   if (limit !== null && activeNow > limit && activeNow > activeBefore)
     return { code: "table_limit", message: tableLimitMessage(limit) };
-  const currentByNumber = new Map(ctx.current.map((table) => [table.id, table]));
-  const nextNumbers = new Set(next.map((table) => table.id));
-  const removed = ctx.current.filter((table) => !nextNumbers.has(table.id));
+  const currentByNumber = new Map(currentTables.map((table) => [table.id, table]));
+  const nextNumbers = new Set(nextTables.map((table) => table.id));
+  const removed = currentTables.filter((table) => !nextNumbers.has(table.id));
 
   if (removed.length) {
     const ids = removed.map((table) => table.uid).filter((uid): uid is string => Boolean(uid));
@@ -3663,7 +3819,7 @@ export async function syncTables(
     }
   }
 
-  for (const table of next) {
+  for (const table of nextTables) {
     const old = currentByNumber.get(table.id);
     if (!old) {
       const { error } = await supabase.from("restaurant_tables").insert({
@@ -3735,7 +3891,7 @@ export async function addTeamMember(input: {
 }): Promise<string | null> {
   if (!supabase) return "Serviço não configurado. Fale com o suporte.";
   // D-9 (auditoria 2026-10-29 / migração 21): o "diretório" de perfis virou
-  // a RPC private.find_profile_by_email — só dono/gerente consulta, match
+  // a RPC private.find_profile_by_email - só dono/gerente consulta, match
   // exato case-insensitive (sem curinga). Banco ainda sem a RPC (ou sem a
   // função habilitada), cai no select direto, que vale ANTES da migração 21
   // (fail-open, mesmo molde do fetchTableOrders / D-6).
@@ -3753,7 +3909,7 @@ export async function addTeamMember(input: {
     if (error) return error.message;
     profileId = (profile as { id: string } | null)?.id ?? null;
   } else {
-    // 0 linhas também quando o caller não é dono/gerente de loja nenhuma —
+    // 0 linhas também quando o caller não é dono/gerente de loja nenhuma -
     // a UI só chega aqui com perfil de equipe, então a mensagem abaixo
     // continua certa no fluxo real.
     profileId = ((found as { id: string }[] | null) ?? [])[0]?.id ?? null;
@@ -3804,6 +3960,7 @@ export async function removeTeamMember(input: {
 export type AdminRestaurant = {
   uid: string;
   name: string;
+  slug?: string;
   city: string;
   plan: string;
   status: "Ativo" | "Inadimplente" | "Teste";
@@ -3819,6 +3976,7 @@ export async function fetchAdminRestaurants(): Promise<AdminRestaurant[] | null>
   type Row = {
     id: string;
     name: string;
+    slug?: string | null;
     city: string | null;
     plan: string;
     status: string;
@@ -3829,6 +3987,7 @@ export async function fetchAdminRestaurants(): Promise<AdminRestaurant[] | null>
     rows.map((row) => ({
       uid: row.id,
       name: row.name,
+      slug: row.slug ?? undefined,
       city: row.city ?? "—",
       plan: row.plan === "profissional" ? "Profissional" : "Básico",
       status:
@@ -3838,9 +3997,10 @@ export async function fetchAdminRestaurants(): Promise<AdminRestaurant[] | null>
     }));
 
   const select = (fields: string) => client.from("restaurants").select(fields).order("name");
-  let { data, error } = await select("id, name, city, plan, status, monthly_price, trial_ends_at");
+  let { data, error } = await select("id, name, slug, city, plan, status, monthly_price, trial_ends_at");
   // Banco sem a migração 04_trial_assinatura.sql: repete sem a coluna, senão o
   // SuperAdmin inteiro fica numa tela de erro "Tentar novamente" infinita.
+  if (error) ({ data, error } = await select("id, name, slug, city, plan, status, monthly_price"));
   if (error) ({ data, error } = await select("id, name, city, plan, status, monthly_price"));
   if (error) return null;
   return map((data ?? []) as unknown as Row[]);

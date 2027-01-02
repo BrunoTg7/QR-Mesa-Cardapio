@@ -3,6 +3,7 @@ export type Section =
   | "customer"
   | "kitchen"
   | "cashier"
+  | "delivery"
   | "garcom"
   | "fechamento"
   | "financeiro"
@@ -14,6 +15,7 @@ export const SECTION_IDS: Section[] = [
   "customer",
   "kitchen",
   "cashier",
+  "delivery",
   "garcom",
   "fechamento",
   "financeiro",
@@ -55,7 +57,27 @@ export type QrFrame =
   | "industrial"
   | "vintage-paper"
   | "holografico"
-  | "minimal-line";
+  | "minimal-line"
+  | "sakura-floral"
+  | "jardim-rosas"
+  | "girassol-verao"
+  | "botanica-lavanda"
+  | "gamer-rgb"
+  | "arcade-retro"
+  | "pixel-quest"
+  | "cyber-esports"
+  | "burger-grill"
+  | "pizza-italiana"
+  | "sushi-zen"
+  | "cafe-artesanal"
+  | "churrasco-brasa"
+  | "acai-tropical"
+  | "padaria-francesa"
+  | "pub-cerveja"
+  | "mexicana-fiesta"
+  | "sorveteria-pastel"
+  | "wine-bar"
+  | "bistro-azul";
 export type QrDisplayFormat = "tstand" | "quadrado" | "compacto" | "a5";
 export type QrPrintSheet = "a4" | "a5";
 
@@ -63,7 +85,7 @@ export type QrPrintSheet = "a4" | "a5";
  * Listas canônicas dos modelos de QR e das molduras.
  *
  * IMPORTANTE: `normalizeQrStyle` usa estas listas como filtro. Antes elas
- * existiam só "inline" com os 7 modelos / 8 molduras antigos — o que fazia
+ * existiam só "inline" com os 7 modelos / 8 molduras antigos - o que fazia
  * o estilo salvo no banco (moldura ou modelo novo) voltar ao padrão sempre
  * que a página recarregava. Qualquer novo modelo/moldura precisa entrar
  * aqui, senão não persiste.
@@ -104,9 +126,29 @@ export const QR_FRAME_VALUES: readonly QrFrame[] = [
   "vintage-paper",
   "holografico",
   "minimal-line",
+  "sakura-floral",
+  "jardim-rosas",
+  "girassol-verao",
+  "botanica-lavanda",
+  "gamer-rgb",
+  "arcade-retro",
+  "pixel-quest",
+  "cyber-esports",
+  "burger-grill",
+  "pizza-italiana",
+  "sushi-zen",
+  "cafe-artesanal",
+  "churrasco-brasa",
+  "acai-tropical",
+  "padaria-francesa",
+  "pub-cerveja",
+  "mexicana-fiesta",
+  "sorveteria-pastel",
+  "wine-bar",
+  "bistro-azul",
 ] as const;
 
-/** Fontes do cartão — chave → pilha CSS (mesma chave vale para o canvas). */
+/** Fontes do cartão - chave → pilha CSS (mesma chave vale para o canvas). */
 export const QR_FONT_OPTIONS: readonly { value: string; label: string; stack: string }[] = [
   { value: "dm-sans", label: "DM Sans (padrão)", stack: '"DM Sans", "Segoe UI", sans-serif' },
   { value: "serif", label: "Serifada clássica", stack: 'Georgia, "Times New Roman", serif' },
@@ -145,6 +187,10 @@ export type QrStyle = {
   qrOffsetY?: number;
   /** Chave da fonte do cartão (ver QR_FONT_OPTIONS). */
   font?: string;
+  /** URL ou data URL de uma foto personalizada para fundo da moldura temática. */
+  customFrameImage?: string;
+  /** Frase exibida na capa frontal (frente do display de mesa). */
+  frontPhrase?: string;
 };
 
 export const defaultQrStyle: QrStyle = {
@@ -158,6 +204,8 @@ export const defaultQrStyle: QrStyle = {
   qrScale: 100,
   qrOffsetY: 0,
   font: DEFAULT_QR_FONT,
+  customFrameImage: "",
+  frontPhrase: "Sabores preparados na hora para você",
 };
 
 export function normalizeQrStyle(raw: unknown): QrStyle {
@@ -189,7 +237,7 @@ export function normalizeQrStyle(raw: unknown): QrStyle {
       ? (r.displayFormat as QrDisplayFormat)
       : defaults.displayFormat;
 
-  // Ajustes finos (tamanho/posição do QR e fonte) — clamp para não quebrar
+  // Ajustes finos (tamanho/posição do QR e fonte) - clamp para não quebrar
   // o layout se vier valor corrompido do banco.
   const rawScale =
     typeof r.qrScale === "number" && Number.isFinite(r.qrScale) ? r.qrScale : defaults.qrScale!;
@@ -200,8 +248,28 @@ export function normalizeQrStyle(raw: unknown): QrStyle {
       : defaults.qrOffsetY!;
   const qrOffsetY = Math.min(25, Math.max(-25, Math.round(rawOffset)));
   const font = typeof r.font === "string" && QR_FONT_STACKS[r.font] ? r.font : defaults.font;
+  const rawFrameImg = typeof r.customFrameImage === "string" ? r.customFrameImage.trim() : "";
+  const customFrameImage =
+    rawFrameImg && /^(https?:\/\/|data:image\/|\/)/i.test(rawFrameImg) ? rawFrameImg : "";
+  const frontPhrase =
+    typeof r.frontPhrase === "string" && r.frontPhrase.trim()
+      ? r.frontPhrase.trim().slice(0, 120)
+      : defaults.frontPhrase;
 
-  return { fg, bg, logo, printSheet, dots, frame, displayFormat, qrScale, qrOffsetY, font };
+  return {
+    fg,
+    bg,
+    logo,
+    printSheet,
+    dots,
+    frame,
+    displayFormat,
+    qrScale,
+    qrOffsetY,
+    font,
+    customFrameImage,
+    frontPhrase,
+  };
 }
 export type Table = {
   id: number;
@@ -209,12 +277,15 @@ export type Table = {
   seats: number;
   location: string;
   active: boolean;
+  // Migração 47: linha técnica oculta "Balcão" (number = 0) usada pela venda
+  // rápida do caixa. Só o painel autenticado a enxerga; nunca é mesa de salão.
+  isCounter?: boolean;
   // S8: sessão aberta pelo primeiro leitor do QR (migração 11, colunas em
   // `restaurant_tables`). `null`/ausente = banco sem a migração 11, e aí o
   // gate de PIN fica desligado (fail-open do spec).
   session?: TableSession | null;
   // S11: segredo por mesa embutido no QR (`?chave=`). Só quem escaneou o
-  // QR impresso consegue abrir a mesa — fecha o furo de um atacante remoto
+  // QR impresso consegue abrir a mesa - fecha o furo de um atacante remoto
   // enumerando mesas via `fetchTables`. Ausente = banco sem a migração 16
   // (aí o `open` cai no modo legado, sem chave).
   secret?: string | null;
@@ -237,11 +308,26 @@ export type Status =
 
 // Janela de venda de um produto (spec S4, D2). `days`: 0 = Dom … 6 = Sáb.
 // `from`/`to` no formato "HH:MM" e no relógio local do cliente (D10);
-// `to < from` cruza a meia-noite — 17h→02h vale (D8).
+// `to < from` cruza a meia-noite - 17h→02h vale (D8).
 export type ProductWindow = {
   days: number[];
   from: string;
   to: string;
+};
+
+export type ProductMediaItem = {
+  id: string;
+  productId: string;
+  kind: "image" | "video";
+  url: string;
+  position: number;
+};
+
+export type ProductSocialMetrics = {
+  productId: string;
+  likesCount: number;
+  viewsCount: number;
+  avgViewSeconds: number;
 };
 
 export type Product = {
@@ -259,11 +345,20 @@ export type Product = {
   stockQty: number | null;
   // `[]` = sempre à venda; fora das janelas o produto some do cardápio (D12).
   windows: ProductWindow[];
+  // Tempo estimado de preparo em minutos (opcional, migração 43).
+  prepTimeMin?: number | null;
+  // Galeria extra (fotos e vídeos, migração 43).
+  media?: ProductMediaItem[];
+  // Métricas sociais agregadas (curtidas, views, tempo médio, migração 43).
+  metrics?: ProductSocialMetrics;
   // "Desconto no prato": preço "DE" (original/referência), opcional, SÓ para
   // exibição. Quando `compareAtPrice > price`, o cardápio mostra
   // "~~compareAtPrice~~ price". O preço cobrado é sempre `price` (o servidor
-  // não muda — `compare_at_price` é display, migração 34).
+  // não muda - `compare_at_price` é display, migração 34).
   compareAtPrice?: number | null;
+  // P2 (migração 40): para onde o produto vai - "cozinha" (preparo, KDS) ou
+  // "balcao" (bebidas etc. que o caixa/bar atende). Ausente = cozinha.
+  route?: "cozinha" | "balcao";
 };
 export type OrderItem = {
   id: string;
@@ -274,6 +369,9 @@ export type OrderItem = {
   extras: string[];
   note: string;
   doneness?: string;
+  // P2 (migração 40): snapshot da rota do produto no momento do pedido -
+  // mudar a rota depois não reescreve comanda em preparo. Ausente = cozinha.
+  route?: "cozinha" | "balcao";
 };
 // S5: par de venda cruzada. Consumido como `Record<string, string[]>`
 // (origem → ids sugeridos, na ordem de `position`).
@@ -293,12 +391,12 @@ export type Order = {
   createdAt: number;
   // S8 (módulo 3): pedido flagrado pela régua anti-fraude que ainda espera o
   // garçom validar. Opcional de propósito: pode vir de um banco sem a 11 ou de
-  // um pedido criado pelo caminho legado (sem RPC) — nesse caso `undefined`
+  // um pedido criado pelo caminho legado (sem RPC) - nesse caso `undefined`
   // conta como `false` no KDS.
   requiresConfirmation?: boolean;
   confirmationReason?: string;
   gpsUnverified?: boolean;
-  // Fase 3: delivery próprio — campos extras para pedidos de delivery/retirada
+  // Fase 3: delivery próprio - campos extras para pedidos de delivery/retirada
   total?: number;
   paidAt?: number | null;
   deliveryType?: "delivery" | "takeout" | "dinein";
@@ -310,7 +408,7 @@ export type Order = {
   changeForCents?: number | null;
 };
 export type Extra = { label: string; price: number };
-// Fase 1 (item 1): adicional do catálogo — id + quais produtos o oferecem
+// Fase 1 (item 1): adicional do catálogo - id + quais produtos o oferecem
 // (product_extra_links, migração 27). `productIds` vazio = não aparece em
 // nenhum produto; o cliente/garçom sempre filtram por produto.
 export type CatalogExtra = Extra & { id: string; productIds: string[] };
@@ -319,23 +417,49 @@ export type Role = "dono" | "gerente" | "cozinha" | "caixa" | "garcom";
 // S7: preferências de impressão térmica do restaurante (migração 10, jsonb
 // `restaurants.print_settings`). `paperWidth` define quantas colunas a comanda
 // ocupa (58mm = 32, 80mm = 48) nas duas camadas de impressão.
-export type PrintSettings = { paperWidth: 58 | 80; autoPrint: boolean };
-export const DEFAULT_PRINT_SETTINGS: PrintSettings = { paperWidth: 80, autoPrint: false };
+// A ponte de rede (print-bridge.mjs, publicado em /print-bridge.mjs) usa os mesmos bytes ESC/POS via
+// HTTP → TCP 9100; `bridgeUrl` vazio = ponte desligada (diálogo/USB).
+export type PrintSettings = {
+  paperWidth: 58 | 80;
+  autoPrint: boolean;
+  bridgeUrl: string;
+  printerHost: string;
+  printerPort: number;
+  bridgeToken: string;
+};
+export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
+  paperWidth: 80,
+  autoPrint: false,
+  bridgeUrl: "",
+  printerHost: "",
+  printerPort: 9100,
+  bridgeToken: "",
+};
+
+const printText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
 // Banco antigo sem a migração 10 (ou coluna nula) → null, e o consumo faz
 // `?? DEFAULT_PRINT_SETTINGS`. Objeto parcial/estranho vira os defaults em
-// vez de quebrar o KDS — mesmo molde de normalizeQrStyle.
+// vez de quebrar o KDS - mesmo molde de normalizeQrStyle.
 export function normalizePrintSettings(value: unknown): PrintSettings | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
+  const printerPort = Number(raw.printerPort);
   return {
     paperWidth: raw.paperWidth === 58 ? 58 : 80,
     autoPrint: raw.autoPrint === true,
+    bridgeUrl: printText(raw.bridgeUrl),
+    printerHost: printText(raw.printerHost),
+    printerPort:
+      Number.isInteger(printerPort) && printerPort >= 1 && printerPort <= 65535
+        ? printerPort
+        : 9100,
+    bridgeToken: printText(raw.bridgeToken),
   };
 }
 
 // S8 (migração 11, jsonb `restaurants.security_settings`): régua anti-fraude.
-// Mesmo molde de PrintSettings — 1 coluna, 1 tier na cadeia de select (D14).
+// Mesmo molde de PrintSettings - 1 coluna, 1 tier na cadeia de select (D14).
 export type SecuritySettings = {
   requireGps: boolean;
   latitude: number | null;
@@ -381,7 +505,7 @@ export function normalizeSecuritySettings(value: unknown): SecuritySettings | nu
   };
 }
 
-// S10 — Pagamentos e Checkout (migração 14). Espelha os CHECKs de
+// S10 - Pagamentos e Checkout (migração 14). Espelha os CHECKs de
 // restaurant_payment_configs / payment_transactions / bills: se o union mudar
 // no banco, muda aqui junto (typecheck no one).
 export type PaymentMethod = "pix" | "credit_card" | "debit_card" | "cash" | "meal_voucher";
@@ -399,7 +523,14 @@ export type IntegrationType =
   | "mercadopago"
   | "itau_oauth"
   | "inter_oauth"
-  | "manual";
+  | "manual"
+  // Migração 48: maquininha (cartão) - baixa pendente até o webhook/polling
+  // confirmar no provedor (mesmo molde do Pix dinâmico).
+  | "mercadopago_point"
+  | "pagarme_connect";
+
+/** Provedor de maquininha (migração 48). null = baixa manual de cartão. */
+export type CardMachineProvider = "mercadopago_point" | "pagarme_connect";
 
 export type DiscountType = "percentage" | "fixed";
 export type BillStatus = "aberta" | "quitada" | "cancelled";
@@ -416,6 +547,11 @@ export type PaymentConfig = {
   serviceFeeEnabled: boolean;
   serviceFeePercentage: number;
   tipEnabled: boolean;
+  // Migração 48: maquininha (cartão). Segredo (SK do Pagar.me) fica em
+  // private.card_secrets e nunca chega aqui - só a PRESENÇA via config_status.
+  cardProvider: CardMachineProvider | null;
+  cardTerminalId: string | null;
+  cardDeviceSerials: string[];
 };
 
 export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
@@ -427,6 +563,9 @@ export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
   serviceFeeEnabled: true,
   serviceFeePercentage: 10,
   tipEnabled: true,
+  cardProvider: null,
+  cardTerminalId: null,
+  cardDeviceSerials: [],
 };
 
 // Linha de auditoria de cada recebimento (Fase 3/5 mostram a trilha).
@@ -459,7 +598,7 @@ export type Coupon = {
 };
 
 // Conta devolvida pela RPC (_bill_payload): a composição gravada no servidor
-// (D4) — a UI corrige o rascunho local com ela.
+// (D4) - a UI corrige o rascunho local com ela.
 export type BillSummary = {
   billId: string;
   status: BillStatus;
@@ -506,7 +645,7 @@ export const DEFAULT_DEMO_SECURITY: DemoSecurity = {
   simulate: "inside",
   highValueThreshold: 150,
 };
-// Coordenada fictícia do restaurante demo — dentro/fora dela simulam os chips.
+// Coordenada fictícia do restaurante demo - dentro/fora dela simulam os chips.
 export const DEMO_VENUE = { latitude: -23.5505, longitude: -46.6333 };
 
 export function normalizeDemoSecurity(value: unknown): DemoSecurity {
@@ -601,7 +740,7 @@ export const initialProducts: Product[] = [
   },
 ];
 
-// S5 (D13): pares demo do "Casa do Pátio" — o QR demo mostra a feature sem
+// S5 (D13): pares demo do "Casa do Pátio" - o QR demo mostra a feature sem
 // banco. Ids batem com `initialProducts` acima (p1 Burger → p4 Limonada +
 // p5 Brownie; p3 Crispy → p4 Limonada).
 export const initialSuggestions: ProductSuggestion[] = [
@@ -611,7 +750,7 @@ export const initialSuggestions: ProductSuggestion[] = [
 ];
 
 // Normalização na leitura (S5): par cujo produto de origem ou sugerido não
-// existe mais na lista é ignorado — defesa extra além do `on delete cascade`.
+// existe mais na lista é ignorado - defesa extra além do `on delete cascade`.
 export function groupSuggestions(
   rows: ProductSuggestion[],
   products: Product[],

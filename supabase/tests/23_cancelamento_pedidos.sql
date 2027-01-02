@@ -1,4 +1,4 @@
--- 23_cancelamento_pedidos.sql — cancelamento de pedidos (migração
+-- 23_cancelamento_pedidos.sql - cancelamento de pedidos (migração
 -- 39_cancelamento_pedidos.sql).
 --
 -- O que valida:
@@ -47,8 +47,8 @@ insert into public.restaurant_tables (id, restaurant_id, number, active, qr_secr
 insert into public.table_pins (table_id, pin_code) values
   ('7c000023-0000-4000-8000-000000000001', '4821');
 
--- Pedidos da mesa 1: novo (janela aberta), velho (2 min — janela fechada),
--- preparando, pronto e PAGO (histórico — nunca cancela).
+-- Pedidos da mesa 1: novo (janela aberta), velho (2 min - janela fechada),
+-- preparando, pronto e PAGO (histórico - nunca cancela).
 insert into public.orders (id, restaurant_id, table_id, customer_name, status, created_at, paid_at) values
   ('0a000023-0000-4000-8000-000000000001', 'a2300000-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
    '7c000023-0000-4000-8000-000000000001', 'Novo', 'received', now(), null),
@@ -188,7 +188,7 @@ select is(
 );
 
 -- ---------------------------------------------------------------
--- 11-15. cancel_table: dono — pedidos + conta + sessão, pago intacto
+-- 11-15. cancel_table: dono - pedidos + conta + sessão, pago intacto
 -- ---------------------------------------------------------------
 set local request.jwt.claims to
   '{"sub":"d2300000-0000-4000-8000-000000000001","role":"authenticated"}';

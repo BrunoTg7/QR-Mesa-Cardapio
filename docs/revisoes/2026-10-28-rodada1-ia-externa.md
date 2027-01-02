@@ -1,8 +1,8 @@
-# Revisão externa — rodada 1 (IA externa, 2026-10-28)
+# Revisão externa - rodada 1 (IA externa, 2026-10-28)
 
 > **Proveniência:** resposta de IA revisora externa (ChatGPT/Claude/Gemini),
 > baseada **apenas** no `RELATORIO_REVISAO_EXTERNA.md` (§1–8) atualizado em
-> 2026-10-26 — sem acesso ao código. Itens marcados "não verifiquei" foram
+> 2026-10-26 - sem acesso ao código. Itens marcados "não verifiquei" foram
 > triados contra o código real em `docs/revisoes/2026-10-28-triagem-rodada1.md`
 > quando essa triagem existir.
 
@@ -10,25 +10,25 @@
 
 ## Top 10 achados (por prioridade)
 
-**1. P0 — Webhooks com `--no-verify-jwt` sem validação de assinatura confirmada.** O doc diz que a autorização é "chave de API conferida na função". Para o Mercado Pago, o correto é validar o header `x-signature` (HMAC com o segredo do webhook) e **sempre reconsultar o recurso na API do MP** antes de alterar estado. Sem isso, qualquer pessoa que descubra a URL pode forjar "pagamento aprovado" ou "assinatura autorizada". *Não verifiquei* se isso já existe.
+**1. P0 - Webhooks com `--no-verify-jwt` sem validação de assinatura confirmada.** O doc diz que a autorização é "chave de API conferida na função". Para o Mercado Pago, o correto é validar o header `x-signature` (HMAC com o segredo do webhook) e **sempre reconsultar o recurso na API do MP** antes de alterar estado. Sem isso, qualquer pessoa que descubra a URL pode forjar "pagamento aprovado" ou "assinatura autorizada". *Não verifiquei* se isso já existe.
 
-**2. P0 — RLS é a única cerca e não há teste automatizado de policies.** Um vazamento entre restaurantes é o pior incidente possível para um SaaS multi-tenant. Antes do 1º cliente: suíte (pgTAP ou script SQL) que, para cada tabela, roda como `anon`, dono A, dono B, cozinha e caixa, e prova leitura/escrita cruzada negada.
+**2. P0 - RLS é a única cerca e não há teste automatizado de policies.** Um vazamento entre restaurantes é o pior incidente possível para um SaaS multi-tenant. Antes do 1º cliente: suíte (pgTAP ou script SQL) que, para cada tabela, roda como `anon`, dono A, dono B, cozinha e caixa, e prova leitura/escrita cruzada negada.
 
-**3. P0 — Pix estático no front + conciliação manual.** O valor e a chave vêm de dados que o cliente (dispositivo) manipula; não há confirmação de pagamento. Aceitável como "ajuda de cobrança" para o caixa, mas **não pode** ser tratado como prova de pagamento. Defina o texto da UI como "QR para pagar" e o caixa confirma manualmente; migre para Pix dinâmico (MP) como padrão quando validado. Também: a chave Pix do restaurante é editável por quem? Se um gerente comprometido troca a chave, o dinheiro desvia. Exigir dono + log de auditoria na alteração.
+**3. P0 - Pix estático no front + conciliação manual.** O valor e a chave vêm de dados que o cliente (dispositivo) manipula; não há confirmação de pagamento. Aceitável como "ajuda de cobrança" para o caixa, mas **não pode** ser tratado como prova de pagamento. Defina o texto da UI como "QR para pagar" e o caixa confirma manualmente; migre para Pix dinâmico (MP) como padrão quando validado. Também: a chave Pix do restaurante é editável por quem? Se um gerente comprometido troca a chave, o dinheiro desvia. Exigir dono + log de auditoria na alteração.
 
-**4. P0 — Checkout transparente nunca rodou contra TEST do MP e envolve dinheiro.** Há 3 caminhos de ativação (RPC, webhook, `plans-verify`) e loop com retry/fallback. Risco real de cobrança duplicada ou assinatura órfã. Teste end-to-end em sandbox com cartões de teste (aprovado, recusado, pendente, timeout) antes de ligar em produção.
+**4. P0 - Checkout transparente nunca rodou contra TEST do MP e envolve dinheiro.** Há 3 caminhos de ativação (RPC, webhook, `plans-verify`) e loop com retry/fallback. Risco real de cobrança duplicada ou assinatura órfã. Teste end-to-end em sandbox com cartões de teste (aprovado, recusado, pendente, timeout) antes de ligar em produção.
 
-**5. P1 — Idempotência da ativação: `mp_preapproval_id` só basta se for `UNIQUE` e a ativação for um upsert atômico.** Também trate: webhook chegando antes de a linha existir (guardar o evento bruto e reprocessar), eventos fora de ordem (comparar timestamp/status, nunca regredir `authorized`→`pending`), e cancelamento depois de ativação. Recomendo tabela `webhook_events` com `UNIQUE(provider, event_id)` e processamento transacional. *Não verifiquei* o schema.
+**5. P1 - Idempotência da ativação: `mp_preapproval_id` só basta se for `UNIQUE` e a ativação for um upsert atômico.** Também trate: webhook chegando antes de a linha existir (guardar o evento bruto e reprocessar), eventos fora de ordem (comparar timestamp/status, nunca regredir `authorized`→`pending`), e cancelamento depois de ativação. Recomendo tabela `webhook_events` com `UNIQUE(provider, event_id)` e processamento transacional. *Não verifiquei* o schema.
 
-**6. P1 — Fail-open no gate de assinatura é rombo de receita e ainda escondido num estado "ambíguo".** A intenção (não travar cliente legítimo) é boa, mas "coluna ausente" é erro de deploy, não estado de negócio. Sugestão: fail-open **somente por janela curta** (ex.: grace de 3–5 dias após `past_due`/ambíguo) e alerta ao Sentry/log sempre que o ramo ambíguo disparar. Assim você vê o problema em vez de dar acesso eterno sem perceber.
+**6. P1 - Fail-open no gate de assinatura é rombo de receita e ainda escondido num estado "ambíguo".** A intenção (não travar cliente legítimo) é boa, mas "coluna ausente" é erro de deploy, não estado de negócio. Sugestão: fail-open **somente por janela curta** (ex.: grace de 3–5 dias após `past_due`/ambíguo) e alerta ao Sentry/log sempre que o ramo ambíguo disparar. Assim você vê o problema em vez de dar acesso eterno sem perceber.
 
-**7. P1 — Antifraude do pedido é fraco contra o ataque mais provável.** PIN de 4 dígitos = 10 mil combinações: sem rate limit por IP/mesa/dispositivo, é força-bruta trivial. GPS é spoofável (e falha em ambiente fechado/prédio). Mitigações baratas: rate limit na RPC `create_order` (por mesa e IP), PIN rotativo/curto-prazo ou token embutido no QR por mesa (impresso), limite de pedidos pendentes por mesa, e botão de "cancelar/estornar" para a cozinha. O risco principal é **trote** (pedido falso consumindo cozinha), não fraude financeira.
+**7. P1 - Antifraude do pedido é fraco contra o ataque mais provável.** PIN de 4 dígitos = 10 mil combinações: sem rate limit por IP/mesa/dispositivo, é força-bruta trivial. GPS é spoofável (e falha em ambiente fechado/prédio). Mitigações baratas: rate limit na RPC `create_order` (por mesa e IP), PIN rotativo/curto-prazo ou token embutido no QR por mesa (impresso), limite de pedidos pendentes por mesa, e botão de "cancelar/estornar" para a cozinha. O risco principal é **trote** (pedido falso consumindo cozinha), não fraude financeira.
 
-**8. P1 — Trial de 7 dias sem cartão: abuso e custo.** Barato de reduzir: exigir e-mail verificado, 1 trial por CNPJ/telefone/e-mail normalizado (sem `+alias`), e limitar capacidades no trial (ex.: sem Pix dinâmico, marca d'água "feito com…" no cardápio). Alternativa: trial de 14 dias **com** cartão (menor volume, conversão maior por lead). Teste A/B depois, mas comece com verificação de telefone/WhatsApp, que também melhora o onboarding.
+**8. P1 - Trial de 7 dias sem cartão: abuso e custo.** Barato de reduzir: exigir e-mail verificado, 1 trial por CNPJ/telefone/e-mail normalizado (sem `+alias`), e limitar capacidades no trial (ex.: sem Pix dinâmico, marca d'água "feito com…" no cardápio). Alternativa: trial de 14 dias **com** cartão (menor volume, conversão maior por lead). Teste A/B depois, mas comece com verificação de telefone/WhatsApp, que também melhora o onboarding.
 
-**9. P2 — Operação e confiabilidade (pg_cron, backups, observabilidade).** Mesa que fecha por cron é best-effort; adicione verificação de saúde (query que alerta se existe mesa aberta >N horas) e monitoramento do job. Sem equipe, defina: backups/PITR do Supabase ativados, alertas de erro nas edge functions, página de status simples e um runbook de 1 página ("webhook parou", "banco fora"). Também: limites de plano Supabase (conexões Realtime) para restaurantes simultâneos.
+**9. P2 - Operação e confiabilidade (pg_cron, backups, observabilidade).** Mesa que fecha por cron é best-effort; adicione verificação de saúde (query que alerta se existe mesa aberta >N horas) e monitoramento do job. Sem equipe, defina: backups/PITR do Supabase ativados, alertas de erro nas edge functions, página de status simples e um runbook de 1 página ("webhook parou", "banco fora"). Também: limites de plano Supabase (conexões Realtime) para restaurantes simultâneos.
 
-**10. P2 — Falta de teste E2E do fluxo central e de aceite de pagamento real.** Um Playwright cobrindo cadastro → pedido pelo QR → KDS → caixa → fechar conta, rodando no CI contra um Supabase local/branch. É o fluxo que paga as contas; validar manual a cada mudança não escala para uma pessoa só.
+**10. P2 - Falta de teste E2E do fluxo central e de aceite de pagamento real.** Um Playwright cobrindo cadastro → pedido pelo QR → KDS → caixa → fechar conta, rodando no CI contra um Supabase local/branch. É o fluxo que paga as contas; validar manual a cada mudança não escala para uma pessoa só.
 
 ## Tabela completa
 

@@ -1,14 +1,14 @@
--- S11 — Segredo por mesa no QR (fechar o furo do PIN)
+-- S11 - Segredo por mesa no QR (fechar o furo do PIN)
 --
 -- Problema (revisão externa): `open_table_session` é executável por `anon` e
 -- devolvia o PIN para qualquer chamador. Somado a `grant select` de tabela
 -- inteira em `restaurant_tables` para `anon` (01, l.587) + a policy
 -- `tables_select` que deixa anon ler mesa ativa, um atacante remoto abria
--- todas as mesas pelo slug e roubava todos os PINs — bloqueando os clientes
+-- todas as mesas pelo slug e roubava todos os PINs - bloqueando os clientes
 -- reais (already_open) e injetando pedidos falsos.
 --
 -- Correção em 3 partes:
---   1. `restaurant_tables.qr_secret` — segredo por mesa (não é o PIN).
+--   1. `restaurant_tables.qr_secret` - segredo por mesa (não é o PIN).
 --   2. `open_table_session` passa a EXIGIR esse segredo para quem não é
 --      membro. Só quem escaneou o QR impresso (que carrega ?chave=) abre a
 --      mesa. Quem sabe apenas o número não abre mais.
@@ -16,10 +16,10 @@
 --      `authenticated` (equipe). O anon lê mesa sem a coluna.
 --
 -- ATENÇÃO (o ponto que senão anula tudo): a migração 11 cria
--- `open_table_session(text, integer, text)` — SEM a chave. Adicionar um 4º
+-- `open_table_session(text, integer, text)` - SEM a chave. Adicionar um 4º
 -- parâmetro gera uma assinatura NOVA; a 3-arg antiga continuaria existindo e
 -- chamável por `anon`, roubando o PIN do mesmo jeito. Por isso esta migração
--- DROPA a 3-arg antes. `create or replace` não muda assinatura — só `drop`.
+-- DROPA a 3-arg antes. `create or replace` não muda assinatura - só `drop`.
 --
 -- Idempotente: rodar no SQL Editor do Supabase. Ordem de publicação:
 --   1. ESTA migração;
@@ -30,7 +30,7 @@
 -- Equipe logada (membro) segue abrindo sem chave (mesa de teste/apoio).
 --
 -- Os QRs impressos ANTES desta mudança não têm `?chave=` e passam a ser
--- recusados para cliente — regenere o QR no QrStudio e reimprima o salão.
+-- recusados para cliente - regenere o QR no QrStudio e reimprima o salão.
 
 -- ------------------------------------------------------------
 -- 1. COLUNA DO SEGREDO
@@ -52,7 +52,7 @@ alter table public.restaurant_tables
 --     Revoga o SELECT de tabela inteira para anon e reconcede POR COLUNA,
 --     sem `qr_secret`. A policy `tables_select` continua valendo por linha
 --     (anon só enxerga mesa ativa); a grant por coluna impede `?select=qr_secret`.
---     `authenticated` (equipe) mantém select de tabela — lê o segredo para
+--     `authenticated` (equipe) mantém select de tabela - lê o segredo para
 --     gerar o QR no QrStudio.
 -- ------------------------------------------------------------
 revoke select on public.restaurant_tables from anon;
@@ -62,10 +62,10 @@ grant select (id, number, seats, location, active,
   on public.restaurant_tables to anon;
 
 -- ------------------------------------------------------------
--- 3. RPC — abrir mesa (requisita o segredo para não-membro)
+-- 3. RPC - abrir mesa (requisita o segredo para não-membro)
 --     `create or replace` NÃO muda assinatura: adicionar o 4º argumento cria
 --     uma função nova e deixaria a 3-arg (sem chave, da migração 11/12) viva
---     e chamável por `anon` — anulando o fix. Então DROPamos a 3-arg primeiro.
+--     e chamável por `anon` - anulando o fix. Então DROPamos a 3-arg primeiro.
 -- ------------------------------------------------------------
 drop function if exists private.open_table_session(text, integer, text);
 

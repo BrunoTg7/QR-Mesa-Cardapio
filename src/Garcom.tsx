@@ -22,7 +22,7 @@ type GarcomProps = {
   restaurantName: string;
   accent: string;
   planBlocked: boolean;
-  /** Plano contratado — o pedido pelo garçom é exclusivo do Profissional. */
+  /** Plano contratado - o pedido pelo garçom é exclusivo do Profissional. */
   plan?: string;
   go: (path: string) => void;
   onStaffOrder: (table: number, order: Order) => Promise<string | null>;
@@ -46,7 +46,7 @@ export default function Garcom({
   const [submitting, setSubmitting] = useState(false);
 
   // Gate de plano (Fase 2 / D5): pedido de equipe só no Profissional.
-  // A mesma matriz que a landing mostra — o servidor valida de novo na RPC.
+  // A mesma matriz que a landing mostra - o servidor valida de novo na RPC.
   const staffOrderAllowed = planFeatureEnabled(plan, "staff_order");
   const blocked = planBlocked || !staffOrderAllowed;
 
@@ -118,14 +118,14 @@ export default function Garcom({
           <Heading
             eyebrow="GARÇOM"
             title="Pedidos do Garçom"
-            description={`${restaurantName} — ${activeTables.length} mesa${activeTables.length !== 1 ? "s" : ""} ativa${activeTables.length !== 1 ? "s" : ""}`}
+            description={`${restaurantName} - ${activeTables.length} mesa${activeTables.length !== 1 ? "s" : ""} ativa${activeTables.length !== 1 ? "s" : ""}`}
           />
         </div>
         {blocked && (
           <div className="rounded-lg bg-[#fff5e6] border border-[#f5e0b8] px-3 py-2 text-[11px] text-[#8b6b1e]">
             <AlertCircle size={14} className="inline mr-1" />
             {planBlocked
-              ? "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+              ? "Assinatura bloqueada - assine para religar o cardápio e voltar a editar."
               : "Plano Básico não permite pedidos da equipe."}{" "}
             <a
               href="#"
@@ -192,7 +192,7 @@ export default function Garcom({
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-[#1e3d2c] truncate">{order.name}</p>
                         <p className="text-[#7f8f82]">
-                          {order.items.length} item{order.items.length !== 1 ? "s" : ""} —{" "}
+                          {order.items.length} item{order.items.length !== 1 ? "s" : ""} -{" "}
                           {money(
                             order.items.reduce((s, item) => s + item.price * item.quantity, 0),
                           )}

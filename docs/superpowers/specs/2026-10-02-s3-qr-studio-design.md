@@ -1,7 +1,7 @@
-# S3 — Estúdio de QR: Formatos Profissionais de Mesa, Geometria, Molduras e Export em Alta
+# S3 - Estúdio de QR: Formatos Profissionais de Mesa, Geometria, Molduras e Export em Alta
 
 Data: 2026-10-02  
-Status: **aprovado pelo usuário (2026-10-02)** — pronto para implementação  
+Status: **aprovado pelo usuário (2026-10-02)** - pronto para implementação  
 Roadmap: `anotação`, item 2. Fundação: `2026-10-02-roadmap-s1-s7.md` (T1, T6, T7)
 
 ## Objetivo
@@ -10,7 +10,7 @@ Transformar a aba "QR Codes das mesas" em um estúdio visual profissional para r
 suporte aos 4 formatos físicos de exibição em mesa (com destaque para o padrão 10 × 15 cm A6 T-Stand),
 geometria dos módulos do QR (quadrados, pontos, fluido), 5 molduras temáticas de mesa,
 QR genérico do restaurante para entrada/vitrine/balcão, e um painel **Full Prévia e Exportação**
-com downloads individuais em alta resolução (PNG 300 DPI + PDF milimétrico para corte) — corrigindo
+com downloads individuais em alta resolução (PNG 300 DPI + PDF milimétrico para corte) - corrigindo
 o bug de captura de mesas e mantendo o fluxo de impressão em grade 1/4/8 via `window.print()`.
 
 ---

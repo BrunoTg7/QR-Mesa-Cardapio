@@ -1,10 +1,10 @@
--- 25_recibos.sql — recibos funcionais (migração 41).
+-- 25_recibos.sql - recibos funcionais (migração 41).
 --
 -- O que valida:
 --   1. membro emite recibo de uma conta → ok e number = 1;
 --   2. segunda emissão na mesma loja → number = 2 (sequencial);
 --   3. quem não é da equipe recebe `forbidden`;
---   4. insert direto de membro falha (RLS — escrita só pela RPC);
+--   4. insert direto de membro falha (RLS - escrita só pela RPC);
 --   5. membro lê os recibos; usuário forreta lê 0;
 --   6. apagar a conta deixa o recibo de pé com bill_id null (2ª via pelo
 --      snapshot);
@@ -85,7 +85,7 @@ select is(
 );
 
 -- ---------------------------------------------------------------
--- 3. insert direto falha (RLS — escrita só pela RPC security definer)
+-- 3. insert direto falha (RLS - escrita só pela RPC security definer)
 -- ---------------------------------------------------------------
 set local request.jwt.claims to
   '{"sub":"d1900000-0000-4000-8000-000000000001","role":"authenticated"}';

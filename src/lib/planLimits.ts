@@ -1,18 +1,19 @@
 // Limites e recursos por plano de assinatura.
 //
 // MODELO REAL DO SISTEMA (2026-12): dois planos pagos (`basico`, `profissional`)
-// + trial de 7 dias (status 'teste'). NÃO existe plano "gratuito" no banco —
+// + trial de 7 dias (status 'teste'). NÃO existe plano "gratuito" no banco -
 // o "grátis" é o trial, e ele usa os MESMOS limites do Básico (decisão do dono,
 // Fase 0 §1.1: TV, chamar garçom, delivery, adicionais e equipe nos DOIS planos;
 // só pedido-pelo-garçom é Profissional, já implementado no gate da Fase 2).
 //
 // Padrão do projeto: FAIL-OPEN. Plano desconhecido/vazio se comporta como
-// Básico — nunca travamos um pagante por um dado que faltou (mesma filosofia
+// Básico - nunca travamos um pagante por um dado que faltou (mesma filosofia
 // do subscriptionState "desconhecido").
 //
 // O limite de MESAS continua na fonte única `tableLimit()` de
-// lib/subscription.ts (15 no Básico, null = ilimitado no Profissional) —
-// este arquivo não duplica esse número.
+// lib/subscription.ts - desde 26/12/2026 devolve `null` (ilimitado em todos
+// os planos; a migração 42 removeu o trigger do banco) - este arquivo não
+// duplica esse número.
 
 export type Plan = "basico" | "profissional";
 
@@ -20,7 +21,7 @@ export const PLAN_LIMITS = {
   basico: {
     deliveryZones: 5,
     exportFormats: ["png", "pdf"],
-    // Fase 0 §1.1: estes recursos estão NOS DOIS planos — nunca bloquear aqui.
+    // Fase 0 §1.1: estes recursos estão NOS DOIS planos - nunca bloquear aqui.
     features: {
       tvOrders: true,
       extras: true,
@@ -28,7 +29,7 @@ export const PLAN_LIMITS = {
       customColors: true,
       advancedAnalytics: true,
       deliveryHours: true,
-      marketplaces: false, // Fase 4 (iFood/Rappi) — futura separação
+      marketplaces: false, // Fase 4 (iFood/Rappi) - futura separação
     },
   },
   profissional: {
@@ -63,7 +64,7 @@ export const canExportFormat = (plan: string, format: string): boolean => {
 
 // Molduras e estilos de QR: TODOS liberados nos dois planos hoje.
 // As funções existem para a futura separação (se o dono aprovar a matriz
-// premium da análise) — até lá, fail-open total. NUNCA tirar recurso de
+// premium da análise) - até lá, fail-open total. NUNCA tirar recurso de
 // pagante sem decisão explícita dele.
 export const canUseFrame = (_plan: string, _frame: string): boolean => true;
 export const canUseQrStyle = (_plan: string, _style: string): boolean => true;

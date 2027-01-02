@@ -1,5 +1,5 @@
 // Comparação de assinatura dos webhooks do MP (auditoria 2026-10-29, item 20).
-// O `===` de JavaScript para na primeira byte divergente — num HMAC isso vaza
+// O `===` de JavaScript para na primeira byte divergente - num HMAC isso vaza
 // o prefixo correto por medição de tempo. timingSafeEqualHex percorre os dois
 // valores por inteiro sempre. O módulo mora em _shared/ porque as edge
 // functions importam de lá; o teste fica em src/ (ver backurl.test.ts).

@@ -1,14 +1,14 @@
 -- ============================================================
--- QR Mesa Cardápio — 07_produto_estoque_horario.sql
+-- QR Mesa Cardápio - 07_produto_estoque_horario.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
--- Migração IDEMPOTENTE: S4 — estoque dinâmico + cardápio programado.
+-- Migração IDEMPOTENTE: S4 - estoque dinâmico + cardápio programado.
 --   1. Coluna stock_qty (null = sem controle, 0 = esgotado)
 --   2. Coluna schedule (array de janelas jsonb, []/null = sempre à venda)
 --   3. Trigger AFTER INSERT em order_items que baixa o estoque por quantidade
 --
 -- Pode rodar mais de uma vez sem erro.
 --
--- Sem ALTER de RLS: o modelo do estoque é o mesmo do `available` (D6 do spec) —
+-- Sem ALTER de RLS: o modelo do estoque é o mesmo do `available` (D6 do spec) -
 -- anon continua vendo as linhas e o front filtra. Nenhuma policy nova.
 -- ============================================================
 
@@ -27,14 +27,14 @@ alter table public.products
 --    jsonb com array de janelas { days: int[], from: "HH:MM", to: "HH:MM" }.
 --    `to < from` = janela cruza a meia-noite (D8 do spec S4).
 --    Sem default e sem check: o normalizador do front (`normalizeWindows`)
---    é quem descarta lixo — o banco guarda o que o form mandar (D2).
+--    é quem descarta lixo - o banco guarda o que o form mandar (D2).
 -- ------------------------------------------------------------
 alter table public.products
   add column if not exists schedule jsonb;
 
 -- ------------------------------------------------------------
 -- 3. TRIGGER DE BAIXA
---    D4 do spec S4: baixa atômica, por quantidade, com lock de linha —
+--    D4 do spec S4: baixa atômica, por quantidade, com lock de linha -
 --    cobre o pedido do QR e o pedido lançado no painel, com zero mudança no
 --    front do caminho de pedido. `SECURITY DEFINER` porque o anon não tem
 --    UPDATE em `products` e o trigger roda dentro do insert de `order_items`.
@@ -77,7 +77,7 @@ end;
 $$;
 
 -- Sem restore de estoque: hoje nada deleta/edita `order_items` (D5 do spec
--- S4). Se isso mudar, o trigger par é a próxima peça — este arquivo é a
+-- S4). Se isso mudar, o trigger par é a próxima peça - este arquivo é a
 -- referência.
 drop trigger if exists trg_decrement_stock on public.order_items;
 create trigger trg_decrement_stock

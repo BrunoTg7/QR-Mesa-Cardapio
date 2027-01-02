@@ -10,7 +10,7 @@ const { rpc, schema, from, maybeSingle, setQueryResults } = vi.hoisted(() => {
   // bill_orders / payment_transactions / restaurants / receipts com shapes
   // diferentes na mesma chamada). maybeSingle consulta este mapa primeiro; sem
   // a tabela, cai no mock compartilhado controlável (preserva os testes
-  // antigos — ex.: validateTableQr em restaurant_tables).
+  // antigos - ex.: validateTableQr em restaurant_tables).
   let queryResults: Record<string, { data?: unknown; error?: unknown }> = {};
   const setQueryResults = (map: Record<string, { data?: unknown; error?: unknown }>) => {
     queryResults = map ?? {};

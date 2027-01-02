@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  ArrowRightLeft,
   ArrowUpRight,
   Banknote,
   Check,
@@ -14,7 +15,6 @@ import {
   ShoppingBag,
   ToggleLeft,
   ToggleRight,
-  Truck,
   UtensilsCrossed,
   Wallet,
   X,
@@ -30,7 +30,7 @@ import {
   PRINT_GAP_MM,
 } from "./lib/qrExport";
 import { createPortal } from "react-dom";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { tableQrSecretPath } from "./lib/routes";
 import {
   DEFAULT_PAYMENT_CONFIG,
@@ -51,6 +51,7 @@ import { buildPixPayload, isValidPixKey } from "./lib/pix";
 import {
   fetchOpenBill,
   validateCoupon,
+  type CounterSaleRequest,
   type CouponPreview,
   type PaymentInput,
   type PaymentResult,
@@ -58,6 +59,17 @@ import {
 import { usePanelPayments } from "./lib/hooks";
 import { tableLimit } from "./lib/subscription";
 import { Heading, Stat } from "./PanelUi";
+import TableOpsModal from "./TableOpsModal";
+import CounterSaleModal from "./CounterSaleModal";
+import {
+  cancelMachineCharge,
+  chargeTableOnMachine,
+  isCardMachineMethod,
+  machineFailureText,
+  machineStateText,
+  pollMachineCharge,
+  type CardChargeState,
+} from "./lib/cardMachine";
 
 type StaffCartLine = {
   id: string;
@@ -68,7 +80,7 @@ type StaffCartLine = {
 };
 
 // Pedido manual do garçom/caixa (v1): nome + busca/categoria + quantidade e
-// observação por item. Extras ficam de fora — "sem cebola" e afins vão no
+// observação por item. Extras ficam de fora - "sem cebola" e afins vão no
 // campo de nota. Janelas de horário não valem aqui: quem vende é a equipe.
 function StaffOrderModal({
   table,
@@ -169,7 +181,7 @@ function StaffOrderModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`Novo pedido — Mesa ${table}`}
+        aria-label={`Novo pedido - Mesa ${table}`}
         className="flex max-h-[86vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
       >
         <div className="flex items-start justify-between border-b border-[#edf0ea] p-5">
@@ -396,7 +408,6 @@ function StaffOrderModal({
 
 export default function Cashier({
   orders,
-  deliveryOrders = [],
   onPay,
   onRegisterPayment,
   restaurantId,
@@ -414,17 +425,19 @@ export default function Cashier({
   pins = {},
   onRegeneratePin,
   onRelease,
+  onCancelOrder,
+  onCancelTable,
   products = [],
   categories = [],
   extras = [],
   onStaffOrder,
-  onUpdate,
-  onPrint,
+  onCounterSale,
+  onReloadOrders,
+  machineEnabled,
 }: {
   orders: Order[];
-  deliveryOrders?: Order[];
   // S10 (Fase 2): o drawer manda a composição (taxa/desconto/gorjeta/cupom/
-  // método/troco) e recebe a conta gravada de volta — sem `total`, que agora
+  // método/troco) e recebe a conta gravada de volta - sem `total`, que agora
   // é recalculado no servidor (D4).
   onPay: (table: number, name?: string, payment?: PaymentInput) => Promise<PaymentResult>;
   // Rateio (D13): parcelas 2..N entram na mesma bill via register_payment.
@@ -436,9 +449,9 @@ export default function Cashier({
   }) => Promise<PaymentResult>;
   restaurantId?: string;
   paymentConfig?: PaymentConfig;
-  // D7: desconto manual e cupom são de dono/gerente — o caixa não negocia.
+  // D7: desconto manual e cupom são de dono/gerente - o caixa não negocia.
   canDiscount?: boolean;
-  // Modo consulta (spec 2026-10-18): assinatura bloqueada — o cadastro de
+  // Modo consulta (spec 2026-10-18): assinatura bloqueada - o cadastro de
   // mesas trava, mas o caixa continua vivo (fechar conta/pedido do salão).
   planBlocked?: boolean;
   tables: Table[];
@@ -454,19 +467,32 @@ export default function Cashier({
   pins?: Record<string, string>;
   onRegeneratePin?: (tableUid: string) => Promise<{ pin?: string; error?: string }>;
   onRelease?: (tableUid: string) => Promise<string | null>;
+  // P1: cancelar um pedido do salão (drawer) e a mesa inteira (bloco de
+  // sessão). Sem a prop o botão simplesmente não aparece.
+  onCancelOrder?: (orderId: string) => Promise<string | null>;
+  onCancelTable?: (tableUid: string) => Promise<{
+    ok: boolean;
+    error?: string;
+    cancelledOrders?: number;
+    cancelledBills?: number;
+  }>;
   // Novo pedido manual (garçom/caixa): catálogo da mesa + envio. Sem as props
   // o botão "+ Novo pedido" simplesmente não aparece no drawer.
   products?: Product[];
   categories?: string[];
   extras?: CatalogExtra[];
   onStaffOrder?: (table: number, order: Order) => Promise<string | null>;
-  onUpdate?: (orderId: string, newStatus: string) => Promise<void>;
-  onPrint?: (order: Order) => void;
+  // Migração 47: venda rápida sem mesa (fechamento atômico no servidor).
+  onCounterSale?: (input: CounterSaleRequest) => Promise<PaymentResult>;
+  onReloadOrders?: () => void;
+  // Migração 48: maquininha conectada - cartão de crédito/débito/vale do
+  // drawer vai para o terminal em vez de baixa manual.
+  machineEnabled?: boolean;
 }) {
   const navigate = go ?? ((destination: string) => window.location.assign(destination));
   const style = normalizeQrStyle(qrStyle ?? defaultQrStyle);
   const [selectedTable, setSelectedTable] = useState<number | null>(null);
-  const [deliveryTab, setDeliveryTab] = useState<"salao" | "delivery">("salao");
+  const [salaoTab, setSalaoTab] = useState<"salao" | "balcao">("salao");
   const [mode, setMode] = useState<"full" | "person" | "split" | "fixed">("full");
   const [person, setPerson] = useState("");
   const [message, setMessage] = useState("");
@@ -475,7 +501,34 @@ export default function Cashier({
   const [printTable, setPrintTable] = useState<number | null>(null);
   // Novo pedido manual (garçom/caixa): modal de catálogo aberto por mesa.
   const [staffOrderOpen, setStaffOrderOpen] = useState(false);
-  // S10 Fase 2 (D16): drawer em 2 passos — resumo/composição → recebimento.
+  const [tableOpsOpen, setTableOpsOpen] = useState(false);
+  // Migração 47: venda de balcão atrás de um botão + modal (o card não fica
+  // mais fixo na tela do caixa).
+  const [counterSaleOpen, setCounterSaleOpen] = useState(false);
+  // Migração 48: cartão na maquininha (drawer) - assíncrono: a conta nasce
+  // pendente e só quita quando o provedor confirma (polling aqui na UI).
+  const [machineCharge, setMachineCharge] = useState<{
+    chargeId: string;
+    total: number;
+  } | null>(null);
+  const [machineWaiting, setMachineWaiting] = useState(false);
+  const [machineState, setMachineState] = useState<CardChargeState | null>(null);
+  const machineRunRef = useRef(0);
+  useEffect(() => {
+    // Trocar/fechar a mesa abandona a espera (a cobrança segue no provedor
+    // até expirar lá; o botão Cancelar da espera encerra de vez).
+    machineRunRef.current += 1;
+    setMachineWaiting(false);
+    setMachineCharge(null);
+    setMachineState(null);
+  }, [selectedTable]);
+  useEffect(
+    () => () => {
+      machineRunRef.current += 1;
+    },
+    [],
+  );
+  // S10 Fase 2 (D16): drawer em 2 passos - resumo/composição → recebimento.
   const [step, setStep] = useState<"summary" | "receive">("summary");
   const [feeOn, setFeeOn] = useState(true);
   const [discountMode, setDiscountMode] = useState<"value" | "percent">("value");
@@ -498,24 +551,48 @@ export default function Cashier({
   const [liveRemaining, setLiveRemaining] = useState<number | null>(null);
   const [payBusy, setPayBusy] = useState(false);
   const [pixCopied, setPixCopied] = useState(false);
-  // S10: baixa manual de Pix só depois de o caixa conferir o comprovante —
+  // S10: baixa manual de Pix só depois de o caixa conferir o comprovante -
   // evita "valor pago a menor" virar perda. Zera ao trocar de método ou passo.
   const [pixProofChecked, setPixProofChecked] = useState(false);
   useEffect(() => {
     setPixProofChecked(false);
   }, [method, step]);
+  // Migração 47: a linha técnica "Balcão" (isCounter, number 0) nunca é uma
+  // mesa de salão - mapa, estatísticas, cadastro, QR e drawer usam só as
+  // mesas físicas. O card de venda rápida usa a presença dela para saber se a
+  // migração já está aplicada.
+  const salaoTables = tables.filter((table) => !table.isCounter);
+  const counterTable = tables.find((table) => table.isCounter) ?? null;
+  const counterAvailable = Boolean(restaurantId && counterTable && onCounterSale);
+  const counterUnavailableMessage = !restaurantId
+    ? "Venda no balcão indisponível: serviço não configurado."
+    : !onCounterSale
+      ? "Venda no balcão indisponível neste painel."
+      : !counterTable
+        ? "Venda no balcão indisponível: aplique a migração 47 no Supabase e recarregue o painel."
+        : undefined;
   const tableOrders = orders.filter((order) => order.table === selectedTable);
-  const drawerTable = tables.find((item) => item.id === selectedTable) ?? null;
+  // P2 (migração 40): pedidos abertos com item de rota balcão - a aba
+  // "Balcão" (bebidas etc. que o caixa atende; a cozinha não vê esses itens).
+  // Migração 47: pedidos da mesa técnica (table 0) também caem aqui e são
+  // identificados como "Balcão", nunca "Mesa 00".
+  const balcaoOrders = orders.filter(
+    (order) =>
+      order.table === 0 || order.items.some((item) => item.route === "balcao"),
+  );
+  const orderTableLabel = (order: Order) =>
+    order.table === 0 ? "Balcão" : `Mesa ${String(order.table).padStart(2, "0")}`;
+  const drawerTable = salaoTables.find((item) => item.id === selectedTable) ?? null;
   // S11: URL do QR de uma mesa, com o segredo embutido (`?chave=`) quando a
   // tabela tem `secret` (banco com a migração 16). O slug sai do `qrPrefix`.
   const qrSlug = qrPrefix.match(/^\/([^/]+)\/mesa\//)?.[1] ?? "";
   const tableQrValue = (tableId: number) => {
-    const row = tables.find((item) => item.id === tableId) ?? null;
+    const row = salaoTables.find((item) => item.id === tableId) ?? null;
     return `${window.location.origin}${tableQrSecretPath(qrSlug, tableId, row?.secret)}`;
   };
   const people = [...new Set(tableOrders.map((order) => order.name))];
   // Abre/reusa a mesa: zera todo o estado do fluxo (fechar o drawer também
-  // passa por aqui — selectedTable vira null).
+  // passa por aqui - selectedTable vira null).
   useEffect(() => {
     const cfg = paymentConfig ?? DEFAULT_PAYMENT_CONFIG;
     setStep("summary");
@@ -539,14 +616,14 @@ export default function Cashier({
     setPayBusy(false);
     setPixCopied(false);
   }, [selectedTable, paymentConfig]);
-  const activeTables = tables.filter((table) => table.active).length;
+  const activeTables = salaoTables.filter((table) => table.active).length;
   // Guarda do limite em duas camadas (D8): aqui é a camada de UI. A segunda
   // é o guard dentro de `syncTables`, para a outra aba não passar por baixo.
   const limit = tableLimit(plan);
   const atLimit = limit !== null && activeTables >= limit;
   const deleteTable = (item: Table) => {
     if (planBlocked) {
-      window.alert("Assinatura bloqueada — assine para religar o cadastro de mesas.");
+      window.alert("Assinatura bloqueada - assine para religar o cadastro de mesas.");
       return;
     }
     if (orders.some((order) => order.table === item.id)) {
@@ -555,7 +632,7 @@ export default function Cashier({
     }
     const label = `Excluir a Mesa ${String(item.id).padStart(2, "0")}? Ela sai do cadastro e os QR Codes dela param de abrir.`;
     if (!window.confirm(label)) return;
-    onTables(tables.filter((table) => table.id !== item.id));
+    onTables(salaoTables.filter((table) => table.id !== item.id));
   };
   // ---- S8: sessão da comanda no caixa (D5/D10) ----------------------------
   const [sessionBusy, setSessionBusy] = useState<string | null>(null);
@@ -585,8 +662,43 @@ export default function Cashier({
       window.alert(`Não foi possível liberar a mesa: ${error}`);
       return;
     }
-    setMessage(`${sessionLabel(item)} liberada — comanda fechada.`);
+    setMessage(`${sessionLabel(item)} liberada - comanda fechada.`);
     window.setTimeout(() => setMessage(""), 5000);
+  };
+  // ---- P1: cancelamentos (pedido individual + mesa inteira) ----------------
+  const [cancelBusy, setCancelBusy] = useState<string | null>(null);
+  const cancelDineInOrder = async (order: Order) => {
+    if (!onCancelOrder || cancelBusy) return;
+    const label = `Cancelar o pedido de ${order.name}? Ele sai do preparo e some da conta.`;
+    if (!window.confirm(label)) return;
+    setCancelBusy(order.id);
+    const error = await onCancelOrder(order.id);
+    setCancelBusy(null);
+    if (error) {
+      window.alert(`Não foi possível cancelar: ${error}`);
+      return;
+    }
+    setMessage(`Pedido de ${order.name} cancelado.`);
+    window.setTimeout(() => setMessage(""), 5000);
+  };
+  const cancelTableSession = async (item: Table) => {
+    if (!item.uid || !onCancelTable || sessionBusy) return;
+    const label =
+      `CANCELAR a ${sessionLabel(item)}? Os pedidos abertos serão cancelados, ` +
+      `as contas abertas viram canceladas e a sessão é liberada. ` +
+      `Pedidos já pagos NÃO são desfeitos.`;
+    if (!window.confirm(label)) return;
+    setSessionBusy(item.uid);
+    const result = await onCancelTable(item.uid);
+    setSessionBusy(null);
+    if (!result.ok) {
+      window.alert(`Não foi possível cancelar a mesa: ${result.error ?? "tente de novo."}`);
+      return;
+    }
+    setMessage(
+      `${sessionLabel(item)} cancelada - ${result.cancelledOrders ?? 0} pedido(s) e ${result.cancelledBills ?? 0} conta(s).`,
+    );
+    window.setTimeout(() => setMessage(""), 6000);
   };
   const subtotal = tableOrders
     .filter((order) => mode !== "person" || order.name === person)
@@ -615,7 +727,7 @@ export default function Cashier({
         )
       : Math.min(couponApplied.preview.discountValue, subtotal)
     : 0;
-  // Acima do subtotal é recusa do servidor (discount_above_total) — a UI
+  // Acima do subtotal é recusa do servidor (discount_above_total) - a UI
   // avisa e trava o Continuar em vez de deixar o RPC derrubar depois.
   const discountAbove = manualDiscount + couponDiscount > subtotal;
   const discountPreview = Math.min(manualDiscount + couponDiscount, subtotal);
@@ -630,7 +742,7 @@ export default function Cashier({
     splitMode && partsDone < parts.length ? parts[partsDone] : (liveRemaining ?? totalPreview);
   // QR Pix estático (Fase 3A): payload EMV gerado aqui mesmo, sem gateway.
   // Sem chave configurada (ou chave inválida) volta null e o drawer mostra o
-  // aviso de configuração — a baixa continua sendo pelo comprovante.
+  // aviso de configuração - a baixa continua sendo pelo comprovante.
   const pixPayload = useMemo(() => {
     if (method !== "pix" || currentAmount <= 0) return null;
     const key = cfg.staticPixKey?.trim() ?? "";
@@ -666,17 +778,17 @@ export default function Cashier({
   ];
   // Ocupada = comanda aberta no sistema (sessão ativa) OU pedido em aberto.
   // Com só `hasOrders` a mesa aparecia verde no mapa enquanto a equipe já
-  // estava usando (QR escaneado, PIN na mão) — o caixa não enxergava.
+  // estava usando (QR escaneado, PIN na mão) - o caixa não enxergava.
   const occupiedTable = (table: Table) =>
     table.active &&
     (Boolean(table.session?.active) || orders.some((order) => order.table === table.id));
-  const busy = tables.filter(occupiedTable).length;
+  const busy = salaoTables.filter(occupiedTable).length;
   const printFicha = (id: number) => {
     setPrintTable(id);
     setPrintPageRule("a4");
     // O portal só monta no próximo render e o QR só desenha quando o
     // QRCodeStyling terminar (logo incluso). Sem essa espera a ficha sai
-    // impressa sem o código — o print era disparado 50ms depois do clique.
+    // impressa sem o código - o print era disparado 50ms depois do clique.
     void (async () => {
       await waitForQrReady(".table-print .qr-placemat-qr svg");
       document.body.classList.add("printing-table");
@@ -699,7 +811,7 @@ export default function Cashier({
   // S10 Fase 5: o webhook aprova a transação → o canal panel-payments entrega
   // o evento aqui e vira o mesmo toast transitório do caixa.
   usePanelPayments(restaurantId || null, (amount) => {
-    flash(`Pagamento aprovado — ${money(amount)}`);
+    flash(`Pagamento aprovado - ${money(amount)}`);
   });
   const applyCoupon = async () => {
     const code = couponInput.trim();
@@ -715,7 +827,7 @@ export default function Cashier({
     setCouponInput("");
   };
   // Passo 1 → 2: congela as parcelas do rateio (D13). Valor fixo com soma
-  // acima da conta é recusa antes de cobrar — o servidor recusaria depois.
+  // acima da conta é recusa antes de cobrar - o servidor recusaria depois.
   // Bill de mesa já aberta (rateio retomado) → as parcelas repartem o
   // SALDO, senão a 1ª parte seria cobrada duas vezes.
   const startReceive = async () => {
@@ -765,7 +877,7 @@ export default function Cashier({
     );
     setSelectedTable(null);
   };
-  const pay = async () => {
+  const pay = async (forceManual = false) => {
     if (selectedTable === null || payBusy) return;
     if (!tableOrders.length && !activeBillId) return;
     if (mode === "person" && !person) return;
@@ -773,7 +885,19 @@ export default function Cashier({
       flash("Escolha a forma de pagamento.");
       return;
     }
-    // Guarda extra (S10): Pix manual exige comprovante conferido — o mesmo
+    // Migração 48: com a maquininha conectada, crédito/débito/vale vão para
+    // o terminal — a menos que o funcionário escolha o registro manual.
+    if (
+      !forceManual &&
+      machineEnabled &&
+      restaurantId &&
+      isCardMachineMethod(method) &&
+      drawerTable?.uid
+    ) {
+      await payOnMachine();
+      return;
+    }
+    // Guarda extra (S10): Pix manual exige comprovante conferido - o mesmo
     // check que desabilita o botão, aqui por via das duas.
     if (method === "pix" && !pixProofChecked) {
       flash("Confira o comprovante Pix antes de concluir.");
@@ -826,7 +950,7 @@ export default function Cashier({
       setReceivedInput("");
       flash(
         done < parts.length
-          ? `Parcela recebida — ${parts.length - done} de ${parts.length} restantes. Restante: ${money(remaining)}.`
+          ? `Parcela recebida - ${parts.length - done} de ${parts.length} restantes. Restante: ${money(remaining)}.`
           : `Parcela recebida. Restante: ${money(remaining)}.`,
         7000,
       );
@@ -834,6 +958,68 @@ export default function Cashier({
     }
     finishPayment({ change: result.change, remaining });
   };
+
+  // Migração 48: cartão na maquininha - fecha a conta pendente (close_bill
+  // p_status=pending dentro da edge function) e envia o valor ao terminal;
+  // o polling confirma e o settle_bill quita tudo.
+  const payOnMachine = async () => {
+    if (!method || !drawerTable?.uid || !restaurantId || selectedTable === null) return;
+    const collectingRestante = splitMode && partsDone >= parts.length;
+    const amount = splitMode && !collectingRestante ? parts[partsDone] : undefined;
+    setPayBusy(true);
+    const result = await chargeTableOnMachine({
+      restaurantId,
+      tableUid: drawerTable.uid,
+      method,
+      scope: mode === "person" ? "pessoa" : "mesa",
+      person: mode === "person" ? person : null,
+      serviceFeeEnabled: feeOn,
+      discount: manualDiscount,
+      tip: tipPreview,
+      couponCode: couponApplied?.code,
+      amount,
+    });
+    setPayBusy(false);
+    if (!result.ok) {
+      flash(result.error, 7000);
+      return;
+    }
+    setMachineCharge({ chargeId: result.chargeId, total: result.total });
+    setMachineWaiting(true);
+    setMachineState("created");
+    const run = ++machineRunRef.current;
+    const outcome = await pollMachineCharge(
+      { restaurantId, chargeId: result.chargeId },
+      { shouldStop: () => machineRunRef.current !== run },
+    );
+    // Drawer trocado/fechado no meio da espera: ninguém mais decide aqui.
+    if (machineRunRef.current !== run) return;
+    setMachineWaiting(false);
+    setMachineCharge(null);
+    if (outcome.state === "processed") {
+      flash(
+        mode === "person"
+          ? `Pagamento de ${person} confirmado na maquininha.`
+          : `Pagamento confirmado na maquininha. Mesa ${String(selectedTable).padStart(2, "0")} liberada!`,
+        6000,
+      );
+      setSelectedTable(null);
+      onReloadOrders?.();
+    } else {
+      flash(machineFailureText(outcome), 7000);
+    }
+  };
+
+  const cancelMachineWait = async () => {
+    if (!machineCharge || !restaurantId) return;
+    machineRunRef.current += 1;
+    setMachineWaiting(false);
+    const chargeId = machineCharge.chargeId;
+    setMachineCharge(null);
+    const result = await cancelMachineCharge({ restaurantId, chargeId });
+    flash(result.ok ? "Cobrança cancelada na maquininha." : result.error, 6000);
+  };
+
   return (
     <div>
       <Heading
@@ -841,28 +1027,63 @@ export default function Cashier({
         title="Caixa & mesas"
         description="Uma visão clara do salão, do primeiro pedido ao fechamento."
         action={
-          // D7: no limite o botão não fica desabilitado — vira a porta de
+          // D7: no limite o botão não fica desabilitado - vira a porta de
           // entrada do modal de upgrade. Um botão apagado com tooltip não
           // explica nada e não gera conversão.
-          <button
-            onClick={() =>
-              atLimit
-                ? setPlanLimitOpen(true)
-                : setEditingTable({
-                    id: Math.max(0, ...tables.map((item) => item.id)) + 1,
-                    seats: 4,
-                    location: "Salão principal",
-                    active: true,
-                  })
-            }
-            disabled={planBlocked}
-            title={planBlocked ? "Assinatura bloqueada" : undefined}
-            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <Plus size={16} /> Nova mesa
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCounterSaleOpen(true)}
+              className="btn-primary"
+            >
+              <ShoppingBag size={16} /> Venda no balcão
+            </button>
+            {restaurantId && (
+              <button
+                type="button"
+                onClick={() => setTableOpsOpen(true)}
+                disabled={planBlocked}
+                title={planBlocked ? "Assinatura bloqueada" : undefined}
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#dce4da] bg-white px-3.5 text-[12px] font-bold text-[#1f3b2a] transition hover:bg-[#f4f8f2] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <ArrowRightLeft size={15} /> Transferir / taxas
+              </button>
+            )}
+            <button
+              onClick={() =>
+                atLimit
+                  ? setPlanLimitOpen(true)
+                  : setEditingTable({
+                      id: Math.max(0, ...salaoTables.map((item) => item.id)) + 1,
+                      seats: 4,
+                      location: "Salão principal",
+                      active: true,
+                    })
+              }
+              disabled={planBlocked}
+              title={planBlocked ? "Assinatura bloqueada" : undefined}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Plus size={16} /> Nova mesa
+            </button>
+          </div>
         }
       />
+      {counterSaleOpen && (
+        <CounterSaleModal
+          products={products}
+          categories={categories}
+          extras={extras}
+          paymentConfig={paymentConfig}
+          restaurantName={restaurantName}
+          restaurantId={restaurantId}
+          available={counterAvailable}
+          unavailableMessage={counterUnavailableMessage}
+          machineEnabled={machineEnabled}
+          onSubmit={onCounterSale ?? (async () => ({ error: "Venda no balcão indisponível." }))}
+          onClose={() => setCounterSaleOpen(false)}
+        />
+      )}
       <div className="mb-8 grid gap-4 sm:grid-cols-2">
         <Stat
           label="Mesas ocupadas"
@@ -873,7 +1094,7 @@ export default function Cashier({
         />
         <Stat
           label="Mesas disponíveis"
-          value={String(tables.filter((table) => table.active).length - busy).padStart(2, "0")}
+          value={String(salaoTables.filter((table) => table.active).length - busy).padStart(2, "0")}
           detail="Prontas para novos clientes"
           icon={LayoutGrid}
         />
@@ -899,7 +1120,7 @@ export default function Cashier({
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {tables.map((item) => {
+          {salaoTables.map((item) => {
             const table = item.id;
             const occupied = occupiedTable(item);
             return (
@@ -964,7 +1185,7 @@ export default function Cashier({
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {tables.map((item) => (
+          {salaoTables.map((item) => (
             <div
               key={item.id}
               className="flex items-center gap-3 rounded-xl border border-[#e7ece4] p-3"
@@ -1024,7 +1245,7 @@ export default function Cashier({
               if (editingTable.seats < 1 || !editingTable.location.trim()) return;
               onTables(
                 [
-                  ...tables.filter((item) => item.id !== editingTable.id),
+                  ...salaoTables.filter((item) => item.id !== editingTable.id),
                   { ...editingTable, location: editingTable.location.trim() },
                 ].sort((a, b) => a.id - b.id),
               );
@@ -1034,7 +1255,7 @@ export default function Cashier({
           >
             <div className="flex items-center justify-between">
               <h2 className="section-title">
-                {tables.some((item) => item.id === editingTable.id)
+                {salaoTables.some((item) => item.id === editingTable.id)
                   ? "Editar mesa"
                   : "Cadastrar mesa"}{" "}
                 {String(editingTable.id).padStart(2, "0")}
@@ -1213,16 +1434,27 @@ export default function Cashier({
                     >
                       Liberar mesa
                     </button>
+                    {onCancelTable && (
+                      <button
+                        onClick={() => void cancelTableSession(drawerTable)}
+                        disabled={Boolean(sessionBusy)}
+                        title="Cancela os pedidos abertos, as contas abertas e libera a sessão"
+                        className="text-[11px] font-bold text-[#a5462f] hover:underline disabled:opacity-50"
+                      >
+                        Cancelar mesa
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
-              {/* Tabs: Salão / Delivery */}
+              {/* Tabs: Salão / Balcão - delivery saiu do caixa (P3): a gestão
+                  de pedidos de delivery mora na seção "Delivery" do painel. */}
               <div className="mb-4 flex gap-1">
                 <button
                   type="button"
-                  onClick={() => setDeliveryTab("salao")}
+                  onClick={() => setSalaoTab("salao")}
                   className={`flex-1 rounded-lg px-3 py-2 text-[11px] font-bold transition ${
-                    deliveryTab === "salao"
+                    salaoTab === "salao"
                       ? "bg-[#e8f5e9] text-[#2d6040]"
                       : "text-[#7b887e] hover:bg-[#f3f8f0]"
                   }`}
@@ -1231,17 +1463,22 @@ export default function Cashier({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDeliveryTab("delivery")}
+                  onClick={() => setSalaoTab("balcao")}
                   className={`flex-1 rounded-lg px-3 py-2 text-[11px] font-bold transition ${
-                    deliveryTab === "delivery"
+                    salaoTab === "balcao"
                       ? "bg-[#e8f5e9] text-[#2d6040]"
                       : "text-[#7b887e] hover:bg-[#f3f8f0]"
                   }`}
                 >
-                  <Truck size={12} className="inline" /> Delivery
+                  🥤 Balcão
+                  {balcaoOrders.length > 0 && (
+                    <span className="ml-1.5 rounded-full bg-[#2d6040] px-1.5 py-0.5 text-[9px] font-extrabold text-white">
+                      {balcaoOrders.length}
+                    </span>
+                  )}
                 </button>
               </div>
-              {deliveryTab === "salao" ? (
+              {salaoTab === "salao" ? (
                 tableOrders.length ? (
                   step === "summary" ? (
                     <>
@@ -1259,27 +1496,45 @@ export default function Cashier({
                               </strong>
                             </div>
                             <div className="mt-3 space-y-2 border-t border-[#f0f2ec] pt-3">
+                              {/* P1: bloco POR PEDIDO (antes era flatMap de
+                                  itens) - é onde vive o "Cancelar pedido" do
+                                  caixa, com as mesmas guardas da cozinha. */}
                               {tableOrders
                                 .filter((order) => order.name === name)
-                                .flatMap((order) =>
-                                  order.items.map((item) => (
-                                    <div
-                                      key={item.id}
-                                      className="flex justify-between gap-3 text-[11px] text-[#7b887e]"
-                                    >
-                                      <span>
-                                        {item.quantity}x {item.name}
-                                      </span>
-                                      <span>{money(item.price * item.quantity)}</span>
-                                    </div>
-                                  )),
-                                )}
+                                .map((order) => (
+                                  <div key={order.id} className="rounded-lg bg-[#fafbf8] p-3">
+                                    {order.items.map((item) => (
+                                      <div
+                                        key={item.id}
+                                        className="flex justify-between gap-3 text-[11px] text-[#7b887e]"
+                                      >
+                                        <span>
+                                          {item.quantity}x {item.name}
+                                        </span>
+                                        <span>{money(item.price * item.quantity)}</span>
+                                      </div>
+                                    ))}
+                                    {onCancelOrder &&
+                                      (order.status === "received" ||
+                                        order.status === "preparing" ||
+                                        order.status === "ready") && (
+                                        <button
+                                          type="button"
+                                          onClick={() => void cancelDineInOrder(order)}
+                                          disabled={Boolean(cancelBusy)}
+                                          className="mt-2 text-[10px] font-bold text-[#bd6a4d] hover:underline disabled:opacity-50"
+                                        >
+                                          Cancelar pedido
+                                        </button>
+                                      )}
+                                  </div>
+                                ))}
                             </div>
                           </div>
                         ))}
                       </div>
                       {/* Composição financeira (D12): taxa, desconto, cupom,
-                        gorjeta — tudo validado de novo no servidor. */}
+                        gorjeta - tudo validado de novo no servidor. */}
                       <div className="mt-7 space-y-3">
                         {cfg.serviceFeeEnabled && (
                           <div className="flex items-center justify-between gap-3 rounded-xl border border-[#e9ece5] p-4">
@@ -1384,7 +1639,7 @@ export default function Cashier({
                             <div>
                               <p className="text-[12px] font-bold">Gorjeta</p>
                               <p className="mt-0.5 text-[11px] text-[#89958a]">
-                                Opcional — vai integral para a equipe.
+                                Opcional - vai integral para a equipe.
                               </p>
                             </div>
                             <input
@@ -1593,7 +1848,7 @@ export default function Cashier({
                           <p className="mt-1 text-[13px] font-bold">
                             {partsDone < parts.length
                               ? `Parcela ${partsDone + 1} de ${parts.length}`
-                              : "Parcelas registradas — cobrar restante"}
+                              : "Parcelas registradas - cobrar restante"}
                           </p>
                           {liveRemaining !== null && (
                             <p className="mt-1 text-[11px] text-[#7b887e]">
@@ -1667,7 +1922,7 @@ export default function Cashier({
                                 </p>
                                 <p className="mt-1 text-[11px] leading-5 text-[#7b887e]">
                                   Aponte a câmera para pagar. Após transferir, apresente o
-                                  comprovante ao caixa — a baixa é manual.
+                                  comprovante ao caixa - a baixa é manual.
                                 </p>
                               </div>
                               <button
@@ -1691,147 +1946,76 @@ export default function Cashier({
                 ) : (
                   <div className="empty-state">Esta mesa não tem pedidos no momento.</div>
                 )
-              ) : deliveryTab === "delivery" ? (
-                <div className="space-y-6">
-                  {deliveryOrders.length ? (
-                    <>
-                      {/* Delivery Orders List */}
-                      <div className="space-y-4">
-                        {deliveryOrders.map((order) => (
-                          <article
-                            key={order.id}
-                            className="rounded-xl border border-[#e6ebe4] bg-white p-4 shadow-sm"
-                          >
-                            <div className="flex items-start justify-between mb-3">
-                              <div className="flex items-center gap-2">
-                                <Truck size={16} className="text-[#1e4433]" />
-                                <span className="font-bold text-[#1e4433]">
-                                  {order.deliveryType === "takeout" ? "Retirada" : "Delivery"}
-                                </span>
-                                {order.zoneName && (
-                                  <span className="text-[10px] font-bold text-white px-2 py-0.5 rounded bg-[#1e4433]">
-                                    {order.zoneName}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={`rounded-md px-2 py-1 text-[10px] font-bold ${
-                                    order.status === "received"
-                                      ? "bg-blue-100 text-blue-800"
-                                      : order.status === "preparing"
-                                        ? "bg-yellow-100 text-yellow-800"
-                                        : order.status === "ready"
-                                          ? "bg-green-100 text-green-800"
-                                          : order.status === "dispatched"
-                                            ? "bg-purple-100 text-purple-800"
-                                            : "bg-gray-100 text-gray-800"
-                                  }`}
-                                >
-                                  {order.status === "received" && "Recebido"}
-                                  {order.status === "preparing" && "Preparando"}
-                                  {order.status === "ready" && "Pronto"}
-                                  {order.status === "dispatched" && "Saiu para entrega"}
-                                  {order.status === "delivered" && "Entregue"}
-                                  {order.status === "cancelled" && "Cancelado"}
-                                </span>
-                                <span className="text-[11px] text-[#9ba59c]">
-                                  {Math.max(1, Math.floor((now - order.createdAt) / 60000))} min
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex items-start justify-between">
-                              <div>
-                                <p className="font-bold text-[#25382c] flex items-center gap-2">
-                                  <Truck size={14} className="text-[#1e4433]" />
-                                  <span className="font-bold text-[#1e4433]">
-                                    {order.deliveryType === "takeout" ? "Retirada" : "Delivery"}
-                                  </span>
-                                </p>
-                                <p className="mt-1 text-[10px] text-[#9ba59c]">
-                                  Pedido #{order.id}
-                                </p>
-                              </div>
-                              {order.address && (
-                                <p className="text-[11px] text-[#9ba59c] mt-1">{order.address}</p>
-                              )}
-                            </div>
-                            <div className="mt-3 border-t border-[#e4e9e0] pt-3 space-y-2">
-                              {order.items.map((item) => (
-                                <div
-                                  key={item.id}
-                                  className="flex justify-between gap-3 text-[11px] text-[#7b887e]"
-                                >
-                                  <span>
-                                    {item.quantity}x {item.name}
-                                  </span>
-                                  <span>{money(item.price * item.quantity)}</span>
-                                </div>
-                              ))}
-                            </div>
-                            <div className="mt-4 flex items-center justify-between pt-3 border-t border-[#e4e9e0]">
-                              <span className="text-[12px] font-bold text-[#1f3b2a]">
-                                {order.paymentType === "online" ? "Online (MP)" : "Dinheiro"}
-                                {order.paymentType === "cash" && order.changeForCents && (
-                                  <span className="ml-2 text-[11px] text-[#89958a]">
-                                    Troco: {money(order.changeForCents / 100)}
-                                  </span>
-                                )}
-                              </span>
-                              <strong className="text-[15px] font-extrabold text-[#1f3b2a]">
-                                {money(order.total ?? 0)}
-                              </strong>
-                            </div>
-                            <div className="mt-3 flex gap-2">
-                              {order.status !== "delivered" && order.status !== "cancelled" && (
-                                <button
-                                  onClick={() =>
-                                    onUpdate?.(
-                                      order.id,
-                                      order.status === "received"
-                                        ? "preparing"
-                                        : order.status === "preparing"
-                                          ? "ready"
-                                          : order.status === "ready"
-                                            ? "dispatched"
-                                            : "delivered",
-                                    )
-                                  }
-                                  className="flex-1 rounded-lg bg-[#1e4433] px-3 py-2 text-[12px] font-bold text-white hover:bg-[#265540]"
-                                >
-                                  {order.status === "received"
-                                    ? "Iniciar preparo"
-                                    : order.status === "preparing"
-                                      ? "Marcar pronto"
-                                      : order.status === "ready"
-                                        ? "Saiu para entrega"
-                                        : "Marcar entregue"}
-                                  <ArrowRight size={14} className="ml-1" />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => onPrint?.(order)}
-                                className="flex items-center justify-center gap-2 rounded-lg border border-[#e2e8de] bg-white px-3 py-2 text-[12px] font-bold text-[#55715a] hover:bg-[#f4f8f2]"
+              ) : (
+                /* P2 (migração 40): aba "Balcão" - pedidos abertos com item de
+                   rota balcão (bebidas etc. que o caixa atende; a cozinha não
+                   vê). Fila pura: o pedido segue o status pelo preparo/conta. */
+                <div className="space-y-4">
+                  {balcaoOrders.length ? (
+                    balcaoOrders.map((order) => (
+                      <article
+                        key={order.id}
+                        className="rounded-xl border border-[#e6ebe4] bg-white p-4 shadow-sm"
+                      >
+                        <div className="mb-3 flex items-start justify-between">
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#1e4433]">
+                              {orderTableLabel(order)} - {order.name}
+                            </p>
+                            <p className="mt-1 text-[10px] text-[#9ba59c]">Pedido #{order.id}</p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`rounded-md px-2 py-1 text-[10px] font-bold ${
+                                order.status === "received"
+                                  ? "bg-blue-100 text-blue-800"
+                                  : order.status === "preparing"
+                                    ? "bg-yellow-100 text-yellow-800"
+                                    : "bg-green-100 text-green-800"
+                              }`}
+                            >
+                              {order.status === "received" && "Recebido"}
+                              {order.status === "preparing" && "Preparando"}
+                              {order.status === "ready" && "Pronto"}
+                            </span>
+                            <span className="text-[11px] text-[#9ba59c]">
+                              {Math.max(1, Math.floor((now - order.createdAt) / 60000))} min
+                            </span>
+                          </div>
+                        </div>
+                        {order.requiresConfirmation && (
+                          <p className="mb-3 rounded-md bg-[#fff5d6] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#9a6c11]">
+                            Sinalizado pela régua anti-fraude - a cozinha confirma antes de
+                            preparar.
+                          </p>
+                        )}
+                        <div className="space-y-2 border-t border-[#e4e9e0] pt-3">
+                          {order.items
+                            .filter((item) => order.table === 0 || item.route === "balcao")
+                            .map((item) => (
+                              <div
+                                key={item.id}
+                                className="flex justify-between gap-3 text-[11px] text-[#7b887e]"
                               >
-                                <Printer size={14} /> Imprimir
-                              </button>
-                            </div>
-                          </article>
-                        ))}
-                      </div>
-                    </>
+                                <span>
+                                  {item.quantity}x {item.name}
+                                  {item.extras.length > 0 && ` · ${item.extras.join(", ")}`}
+                                </span>
+                                <span>{money(item.price * item.quantity)}</span>
+                              </div>
+                            ))}
+                        </div>
+                      </article>
+                    ))
                   ) : (
                     <div className="empty-state flex flex-col items-center justify-center gap-3 py-12">
-                      <Truck size={22} className="text-[#a9b5a8]" />
-                      <p className="text-[13px] text-[#849287]">
-                        Nenhum pedido de delivery no momento.
+                      <p className="text-[13px] text-[#849287]">Nenhum item de balcão pendente.</p>
+                      <p className="text-[11px] text-[#a9b5a8]">
+                        Bebidas e itens marcados como "Balcão (caixa)" no produto aparecem aqui.
                       </p>
                     </div>
                   )}
                 </div>
-              ) : (
-                <div className="empty-state">Selecione uma aba acima.</div>
               )}
             </div>
             <div className="border-t border-[#edf0ea] p-6">
@@ -1872,42 +2056,92 @@ export default function Cashier({
                     </span>
                     <strong className="text-[24px] text-[#244d36]">{money(currentAmount)}</strong>
                   </div>
-                  {method === "pix" && (
-                    <label className="mb-3 flex cursor-pointer items-start gap-2 text-[11px] leading-5 text-[#7b887e]">
-                      <input
-                        type="checkbox"
-                        checked={pixProofChecked}
-                        onChange={(event) => setPixProofChecked(event.target.checked)}
-                        className="mt-0.5 accent-[#315e40]"
-                      />
-                      Conferi o comprovante Pix de {money(currentAmount)} — o valor caiu na conta.
-                    </label>
-                  )}
-                  <button
-                    disabled={
-                      payBusy ||
-                      (!tableOrders.length && !activeBillId) ||
-                      (method === "pix" && !pixProofChecked)
-                    }
-                    onClick={() => void pay()}
-                    className="btn-primary w-full justify-center disabled:opacity-50"
-                  >
-                    <Check size={17} /> {payBusy ? "Processando..." : "Confirmar pagamento"}
-                  </button>
-                  {splitMode && partsDone >= parts.length && (liveRemaining ?? 0) > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        flash(
-                          `Recebimentos registrados. Restante em aberto: ${money(liveRemaining ?? 0)}.`,
-                          7000,
-                        );
-                        setSelectedTable(null);
-                      }}
-                      className="btn-secondary mt-2 w-full justify-center"
-                    >
-                      Concluir deixando {money(liveRemaining ?? 0)} em aberto
-                    </button>
+                  {machineWaiting && machineCharge ? (
+                    <div className="rounded-xl border border-[#cfe4c9] bg-[#f2faef] p-4 text-center">
+                      <p className="text-[12px] font-extrabold text-[#244d36]">
+                        Aguardando pagamento na maquininha
+                      </p>
+                      <p className="mt-1 text-[11px] leading-5 text-[#55745d]">
+                        {machineStateText(machineState)}
+                      </p>
+                      <p className="mt-2 text-[14px] font-extrabold text-[#244d36]">
+                        {money(machineCharge.total)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void cancelMachineWait()}
+                        className="btn-secondary mt-3"
+                      >
+                        Cancelar cobrança
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {method === "pix" && (
+                        <label className="mb-3 flex cursor-pointer items-start gap-2 text-[11px] leading-5 text-[#7b887e]">
+                          <input
+                            type="checkbox"
+                            checked={pixProofChecked}
+                            onChange={(event) => setPixProofChecked(event.target.checked)}
+                            className="mt-0.5 accent-[#315e40]"
+                          />
+                          Conferi o comprovante Pix de {money(currentAmount)} - o valor caiu na
+                          conta.
+                        </label>
+                      )}
+                      {machineEnabled &&
+                      method &&
+                      isCardMachineMethod(method) &&
+                      drawerTable?.uid ? (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            disabled={payBusy || (!tableOrders.length && !activeBillId)}
+                            onClick={() => void pay(false)}
+                            className="btn-primary w-full justify-center disabled:opacity-50"
+                          >
+                            <CreditCard size={17} />{" "}
+                            {payBusy ? "Enviando..." : "Gerar cobrança na maquininha"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={payBusy || (!tableOrders.length && !activeBillId)}
+                            onClick={() => void pay(true)}
+                            className="btn-secondary w-full justify-center disabled:opacity-50"
+                          >
+                            <Check size={16} />{" "}
+                            {payBusy ? "Processando..." : "Confirmar manual (sem integração)"}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          disabled={
+                            payBusy ||
+                            (!tableOrders.length && !activeBillId) ||
+                            (method === "pix" && !pixProofChecked)
+                          }
+                          onClick={() => void pay(true)}
+                          className="btn-primary w-full justify-center disabled:opacity-50"
+                        >
+                          <Check size={17} /> {payBusy ? "Processando..." : "Confirmar pagamento"}
+                        </button>
+                      )}
+                      {splitMode && partsDone >= parts.length && (liveRemaining ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            flash(
+                              `Recebimentos registrados. Restante em aberto: ${money(liveRemaining ?? 0)}.`,
+                              7000,
+                            );
+                            setSelectedTable(null);
+                          }}
+                          className="btn-secondary mt-2 w-full justify-center"
+                        >
+                          Concluir deixando {money(liveRemaining ?? 0)} em aberto
+                        </button>
+                      )}
+                    </>
                   )}
                 </>
               )}
@@ -1934,6 +2168,18 @@ export default function Cashier({
             });
             if (!error) flash("Pedido enviado para a cozinha!");
             return error;
+          }}
+        />
+      )}
+      {tableOpsOpen && restaurantId && (
+        <TableOpsModal
+          restaurantId={restaurantId}
+          tables={salaoTables}
+          initialSourceUid={drawerTable?.uid}
+          onClose={() => setTableOpsOpen(false)}
+          onDone={() => {
+            onReloadOrders?.();
+            flash("Operação de salão concluída!");
           }}
         />
       )}

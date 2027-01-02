@@ -50,13 +50,13 @@ antiga que sugeria bloqueá-los no "gratuito" foi descartada.
 | Régua de pedidos por mesa | Todos | Migração 22 (servidor) |
 
 **Regra inegociável do projeto**: validação de permissão/limite de plano
-**SEMPRE no servidor** — o front é só espelho.
+**SEMPRE no servidor** - o front é só espelho.
 
 ---
 
 ## 4. Gaps reais encontrados (o que FALTA validar no servidor)
 
-### 🔴 GAP 1 — Zonas de delivery sem limite no servidor
+### 🔴 GAP 1 - Zonas de delivery sem limite no servidor
 O `DeliveryTab` permite criar zonas ilimitadas em qualquer plano.
 Se você quiser limitar (ex.: 5 zonas no Básico), precisa de:
 - RPC `delivery_save_zone` validando o count no servidor (como faz o guard de mesas)
@@ -64,11 +64,11 @@ Se você quiser limitar (ex.: 5 zonas no Básico), precisa de:
 
 **Status**: front já tem `canAddDeliveryZone()` pronto em `planLimits.ts`, falta o servidor.
 
-### 🔴 GAP 2 — Gate de pedido-garçom: conferir cobertura
+### 🔴 GAP 2 - Gate de pedido-garçom: conferir cobertura
 O gate existe na migração 30, mas vale conferir se TODOS os caminhos de
 criação de pedido pelo garçom passam por ela (não há caminho legado).
 
-### 🟡 GAP 3 — SuperAdmin pode criar restaurante com planos fora da lista
+### 🟡 GAP 3 - SuperAdmin pode criar restaurante com planos fora da lista
 O check constraint cobre, mas a UI do SuperAdmin deve refletir só os 2 planos.
 
 ---
@@ -77,13 +77,13 @@ O check constraint cobre, mas a UI do SuperAdmin deve refletir só os 2 planos.
 
 Como não existe plano gratuito, as opções de negócio são:
 
-### Opção A — Manter como está (recomendada para lançar)
+### Opção A - Manter como está (recomendada para lançar)
 - Trial 7 dias com tudo do Básico
 - Básico: 15 mesas, tudo liberado (decisão §1.1)
 - Profissional: ilimitado + pedido-garçom (+ futuro marketplaces)
-- **Nada mais a implementar** — o que existe já é justo e coerente
+- **Nada mais a implementar** - o que existe já é justo e coerente
 
-### Opção B — Criar diferencial premium REAL (mudança de produto)
+### Opção B - Criar diferencial premium REAL (mudança de produto)
 Se você quiser mais separação entre Básico e Profissional, os candidatos
 com maior valor percebido (que hoje não são promessa de §1.1):
 
@@ -94,33 +94,33 @@ com maior valor percebido (que hoje não são promessa de §1.1):
 | Exportação SVG / PNG transparente | ❌ | ✅ |
 | Mesas | 15 | Ilimitado |
 | Zonas de delivery | 5 | Ilimitado |
-| Marketplaces (iFood — Fase 4) | ❌ | ✅ |
+| Marketplaces (iFood - Fase 4) | ❌ | ✅ |
 | Relatório por canal exportável | ❌ | ✅ |
 
 **Esforço**: migração para registrar a matriz + RPCs de validação + front.
 **Risco**: clientes Básicos atuais perdem recursos → comunicar antes.
 
-### Opção C — Plano gratuito permanente (freemium de verdade)
+### Opção C - Plano gratuito permanente (freemium de verdade)
 Criar um 3º plano no banco (`gratuito`) com limites duros (5 mesas, 1 zona,
 QR básico, sem exportar PDF). **Esforço alto**: migração + RPCs + checkout +
 landing + testes. Só vale se a estratégia for capturar volume de auto-serviço.
 
 ---
 
-## 6. Recomendação — **DECIDIDO: Opção A (2026-12)**
+## 6. Recomendação - **DECIDIDO: Opção A (2026-12)**
 
-> ✅ **Dono escolheu a Opção A** — manter como está.
+> ✅ **Dono escolheu a Opção A** - manter como está.
 > Consequência: **nada mais de bloqueio por plano** é implementado agora.
 > O bloqueio real do sistema é o de **assinatura vencida/suspensa** (modo
 > consulta), que já está completo e testado. TV, chamar garçom, delivery,
 > adicionais, equipe/painéis, molduras, estilos de QR e cores continuam
-> liberados nos dois planos — **nenhum pagante perde recurso**.
+> liberados nos dois planos - **nenhum pagante perde recurso**.
 
 1. **Agora**: manter Opção A. O bloqueio real do sistema é o de assinatura
-   (vencida/suspensa) — e ele está completo e testado.
+   (vencida/suspensa) - e ele está completo e testado.
 2. **Fechado no servidor**: adicionar o guard de zonas de delivery (GAP 1)
    **somente se** você decidir limitar zonas no Básico no futuro.
-3. **Qualquer nova separação (B ou C)**: só com sua aprovação explícita —
+3. **Qualquer nova separação (B ou C)**: só com sua aprovação explícita -
    **nunca tiro recurso de pagante sem você aprovar**.
 
 ### Matriz efetiva hoje (Opção A)
@@ -135,15 +135,15 @@ landing + testes. Só vale se a estratégia for capturar volume de auto-serviço
 | Equipe / painéis | ✅ | ✅ | ✅ |
 | Pedido pelo garçom | ❌ | ❌ | ✅ |
 | Molduras / estilos QR / cores | ✅ | ✅ | ✅ |
-| Marketplaces (Fase 4) | — | — | ✅ (previsto) |
+| Marketplaces (Fase 4) | - | - | ✅ (previsto) |
 
 ---
 
 ## 7. O que foi implementado nesta rodada (seguro)
 
-- `src/lib/planLimits.ts` — helper de limites **fail-open** alinhado ao modelo real (2 planos + trial), com funções prontas para a matriz futura (sem consumidor no momento — Opção A)
-- `src/QrStudio.tsx` — bloqueio por **assinatura** (não por plano) em exportações/impressão/salvar + banner "Assinatura bloqueada"; **toda a lógica de plano foi removida** (código morto da matriz descartada)
-- `src/Operations.tsx` — `planBlocked` propagado ao QrStudio (prop `restaurantPlan` removida)
+- `src/lib/planLimits.ts` - helper de limites **fail-open** alinhado ao modelo real (2 planos + trial), com funções prontas para a matriz futura (sem consumidor no momento - Opção A)
+- `src/QrStudio.tsx` - bloqueio por **assinatura** (não por plano) em exportações/impressão/salvar + banner "Assinatura bloqueada"; **toda a lógica de plano foi removida** (código morto da matriz descartada)
+- `src/Operations.tsx` - `planBlocked` propagado ao QrStudio (prop `restaurantPlan` removida)
 - Análise corrigida (este documento) com a decisão A registrada
 
 **Pipeline**: format ✓ typecheck ✓ test (292) ✓ build ✓ test:db (366) ✓

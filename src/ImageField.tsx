@@ -26,6 +26,7 @@ export default function ImageField({
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [showUrl, setShowUrl] = useState(false);
   const [urlDraft, setUrlDraft] = useState(value);
 
@@ -34,6 +35,7 @@ export default function ImageField({
   const onFile = async (file: File | undefined) => {
     if (!file) return;
     setError("");
+    setNotice("");
     setBusy(true);
     const result = await uploadRestaurantAsset({ restaurantId, file, kind });
     setBusy(false);
@@ -43,6 +45,7 @@ export default function ImageField({
     }
     onChange(result.url);
     setUrlDraft(result.url);
+    setNotice(result.notice ?? "Imagem convertida para WebP.");
   };
 
   return (
@@ -67,7 +70,7 @@ export default function ImageField({
           className="btn-secondary min-h-[38px] text-[11px]"
         >
           {busy ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />}
-          {busy ? "Enviando..." : value ? "Trocar imagem" : "Enviar imagem"}
+          {busy ? "Otimizando..." : value ? "Trocar imagem" : "Enviar imagem"}
         </button>
         {value && (
           <button
@@ -76,6 +79,7 @@ export default function ImageField({
               onChange("");
               setUrlDraft("");
               setError("");
+              setNotice("");
             }}
             className="flex items-center gap-1 rounded-lg px-2 py-2 text-[11px] font-semibold text-[#a2ab9f] hover:text-[#c56b59]"
           >
@@ -111,6 +115,14 @@ export default function ImageField({
         />
       )}
       {hint && !error && <p className="mt-2 text-[11px] leading-5 text-[#a0aaa0]">{hint}</p>}
+      {notice && !error && (
+        <p
+          role="status"
+          className="mt-2 rounded-lg bg-[#f1f8ef] px-3 py-2 text-[11px] font-semibold text-[#3d7549]"
+        >
+          {notice}
+        </p>
+      )}
       {error && (
         <p
           role="alert"

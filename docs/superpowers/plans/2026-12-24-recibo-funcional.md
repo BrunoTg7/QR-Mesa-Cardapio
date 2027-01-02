@@ -1,4 +1,4 @@
-# Recibo Funcional — Implementation Plan
+# Recibo Funcional - Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -13,15 +13,15 @@
 ## Global Constraints
 
 - UI e copy em **pt-BR**; toasts via `friendlyError/toast` (`src/lib/toast.ts`) já existentes.
-- Strings com apóstrofo em **aspas duplas** (regra AGENTS.md — quebra o build em simples).
+- Strings com apóstrofo em **aspas duplas** (regra AGENTS.md - quebra o build em simples).
 - RPCs `private.*`: `security definer` + `set search_path = public, pg_temp` + retorno `jsonb {ok, error, …}` (convenção da migração 14 §7).
-- RLS de leitura: `private.is_member(restaurant_id)` (padrão `bills_select`, migração 01:549). Sem policy de escrita para o cliente — insert só pela RPC.
-- Migração sequencial: **41** (39_cancelamento e 40_rota já ocupados por WIP untracked da árvore); teste pgTAP **25** (`supabase/tests/25_recibos.sql` — 19_waiter_calls já existe). `pnpm test:db` exige Docker; sem ele o job `db-tests` do CI valida.
+- RLS de leitura: `private.is_member(restaurant_id)` (padrão `bills_select`, migração 01:549). Sem policy de escrita para o cliente - insert só pela RPC.
+- Migração sequencial: **41** (39_cancelamento e 40_rota já ocupados por WIP untracked da árvore); teste pgTAP **25** (`supabase/tests/25_recibos.sql` - 19_waiter_calls já existe). `pnpm test:db` exige Docker; sem ele o job `db-tests` do CI valida.
 - Documentos **não dependem de canvas** (A4 = jsPDF vetorial); térmico segue `printReceipt` (janela popup).
-- Largura do papel térmico reusa `restaurants.print_settings.paperWidth` (migração 10, via `fetchPrintSettings(restaurantId)`) — nada de estado local nem preferência nova.
+- Largura do papel térmico reusa `restaurants.print_settings.paperWidth` (migração 10, via `fetchPrintSettings(restaurantId)`) - nada de estado local nem preferência nova.
 - Recibo **imutável**: sem UPDATE/DELETE para o cliente; correção é novo recibo.
 - Antes de cada commit: `pnpm typecheck` + `pnpm test` verdes (suíte atual: **412 testes**) e `pnpm format` sem diffs.
-- Payload do recibo (jsonb) é o `ReceiptData` **sem** `number` e **sem** `issuedAt` — a coluna `number` e `created_at` são a fonte; leitura junta payload + coluna.
+- Payload do recibo (jsonb) é o `ReceiptData` **sem** `number` e **sem** `issuedAt` - a coluna `number` e `created_at` são a fonte; leitura junta payload + coluna.
 
 ## Review Focus
 
@@ -33,7 +33,7 @@
 
 ---
 
-### Task 1: Migração 41 — tabela `receipts`, `issuer` e RPC `issue_receipt` (pgTAP)
+### Task 1: Migração 41 - tabela `receipts`, `issuer` e RPC `issue_receipt` (pgTAP)
 
 **Files:**
 - Create: `supabase/41_recibos_emitente.sql`
@@ -41,7 +41,7 @@
 
 **Interfaces:**
 - Produces (consumido pelas Tasks 5+):
-  - Tabela `public.receipts` — colunas: `id uuid pk`, `restaurant_id uuid not null references restaurants on delete cascade`, `bill_id uuid references bills on delete set null`, `number int not null`, `amount numeric(12,2) not null`, `issued_by uuid references profiles on delete set null`, `payload jsonb not null`, `created_at timestamptz not null default now()`, `unique (restaurant_id, number)`.
+  - Tabela `public.receipts` - colunas: `id uuid pk`, `restaurant_id uuid not null references restaurants on delete cascade`, `bill_id uuid references bills on delete set null`, `number int not null`, `amount numeric(12,2) not null`, `issued_by uuid references profiles on delete set null`, `payload jsonb not null`, `created_at timestamptz not null default now()`, `unique (restaurant_id, number)`.
   - `restaurants.issuer jsonb not null default '{}'::jsonb` e `restaurants.receipt_seq integer not null default 0`.
   - RPC `private.issue_receipt(p_bill_id uuid, p_amount numeric, p_payload jsonb)` → `jsonb {ok: true, id, number}` ou `{ok: false, error}`.
 
@@ -57,7 +57,7 @@ Molde do `supabase/tests/13_caixa.sql` (seed com `auth.users` + trigger, `set lo
 7. `restaurants.issuer` default `'{}'` e `receipt_seq` default 0 após a migração (colunas novas com defaults).
 
 UUIDs no padrão da casa (`d1900000-…`, `a1900000-…`). Rodar: `pnpm test:db`.
-Esperado: FALHA (tabela/função não existem). Sem Docker locally, o job `db-tests` do CI valida — seguir para o próximo step mesmo assim.
+Esperado: FALHA (tabela/função não existem). Sem Docker locally, o job `db-tests` do CI valida - seguir para o próximo step mesmo assim.
 
 - [x] **Step 2: Escrever `supabase/41_recibos_emitente.sql`**
 
@@ -79,22 +79,22 @@ as $$
 -- {ok:true, id, number}; grant execute to authenticated;
 $$;
 ```
-`restaurant_id` é derivado da conta (`select restaurant_id from bills where id = p_bill_id` — conta inexistente → `{ok:false, error:'bill_not_found'}`). Comentários header no estilo das migrations anteriores (o que cria, por quê, como testar).
+`restaurant_id` é derivado da conta (`select restaurant_id from bills where id = p_bill_id` - conta inexistente → `{ok:false, error:'bill_not_found'}`). Comentários header no estilo das migrations anteriores (o que cria, por quê, como testar).
 
 - [x] **Step 3: Rodar `pnpm test:db` (ou confirmar que o CI valida)**
 
-Esperado: pgTAP verde. **Execução: `pnpm test:db` local verde — 26 arquivos / 421 testes** (9 asserções em 25_recibos — o plano original contava 7 itens, mas os itens 5 e 7 têm dois testes cada). Ajustes descobertos no run: (a) faltava `grant select on public.receipts to authenticated` (molde da migração 23); (b) `throws_ok` de 3 args no pgTAP trata o 3º como expected_msg — usar 4 args com `NULL`; (c) numeração: 39/40 já ocupados por WIP untracked (cancelamento/rota) e 19_waiter_calls existia — recibo ficou com **41/25**; (d) o teste WIP `23_cancelamento_pedidos.sql` tinha UUID inválido (`q23…` em coluna uuid) e leitura de pedido como anon barrada pela RLS — corrigido em commit separado.
+Esperado: pgTAP verde. **Execução: `pnpm test:db` local verde - 26 arquivos / 421 testes** (9 asserções em 25_recibos - o plano original contava 7 itens, mas os itens 5 e 7 têm dois testes cada). Ajustes descobertos no run: (a) faltava `grant select on public.receipts to authenticated` (molde da migração 23); (b) `throws_ok` de 3 args no pgTAP trata o 3º como expected_msg - usar 4 args com `NULL`; (c) numeração: 39/40 já ocupados por WIP untracked (cancelamento/rota) e 19_waiter_calls existia - recibo ficou com **41/25**; (d) o teste WIP `23_cancelamento_pedidos.sql` tinha UUID inválido (`q23…` em coluna uuid) e leitura de pedido como anon barrada pela RLS - corrigido em commit separado.
 
 - [x] **Step 4: Commit**
 
 ```bash
 git add supabase/41_recibos_emitente.sql supabase/tests/25_recibos.sql
-git commit -m "feat(db): migração 41 — tabela receipts, issuer e RPC issue_receipt (pgTAP)"
+git commit -m "feat(db): migração 41 - tabela receipts, issuer e RPC issue_receipt (pgTAP)"
 ```
 
 ---
 
-### Task 2: `src/lib/issuer.ts` — tipo, normalização e validação de documento
+### Task 2: `src/lib/issuer.ts` - tipo, normalização e validação de documento
 
 **Files:**
 - Create: `src/lib/issuer.ts`
@@ -123,7 +123,7 @@ export function issuerHeaderLines(issuer: Issuer, restaurantName: string, width:
 Casos exatos:
 - `normalizeIssuer(null)` / `normalizeIssuer({})` → `DEFAULT_ISSUER`;
 - `normalizeIssuer({ razaoSocial: 42, docType: "xyz", documento: " 11.222.333/0001-81 " })` → `{ ...DEFAULT_ISSUER, docType: "cnpj", documento: "11.222.333/0001-81" }` (número vira string com trim; número/objeto viram "");
-- `isValidDocumento("cnpj", "11.222.333/0001-81")` → `true`; `isValidDocumento("cnpj", "11.222.333/0001-80")` → `false`; `isValidDocumento("cpf", "111.444.777-35")` → `true`; `isValidDocumento("cpf", "123.456.789-09")` → `true`; `isValidDocumento("cpf", "111.111.111-11")` → `false`; `isValidDocumento("cpf", "123.456.789-00")` → `false`; `isValidDocumento("cnpj", "00.000.000/0000-00")` → `false` (sequências repetidas são inválidas); (obs.: o CPF `529.993.467.25` pinado no rascunho do plano NÃO passa nos dígitos verificadores — substituído por valores conferidos);
+- `isValidDocumento("cnpj", "11.222.333/0001-81")` → `true`; `isValidDocumento("cnpj", "11.222.333/0001-80")` → `false`; `isValidDocumento("cpf", "111.444.777-35")` → `true`; `isValidDocumento("cpf", "123.456.789-09")` → `true`; `isValidDocumento("cpf", "111.111.111-11")` → `false`; `isValidDocumento("cpf", "123.456.789-00")` → `false`; `isValidDocumento("cnpj", "00.000.000/0000-00")` → `false` (sequências repetidas são inválidas); (obs.: o CPF `529.993.467.25` pinado no rascunho do plano NÃO passa nos dígitos verificadores - substituído por valores conferidos);
 - `formatDocumento("cnpj", "11222333000181")` → `"11.222.333/0001-81"`; `formatDocumento("cpf", "11144477735")` → `"111.444.777-35"`;
 - `formatCep("01310100")` → `"01310-100"`;
 - `isIssuerConfigured({ ...DEFAULT_ISSUER, documento: "11.222.333/0001-81" })` → `true`; `DEFAULT_ISSUER` → `false`;
@@ -141,12 +141,12 @@ Validação com dígitos verificadores padrão (CNPJ: 12/14 dígitos, dois módu
 
 ```bash
 git add src/lib/issuer.ts src/lib/issuer.test.ts
-git commit -m "feat(recibo): issuer — tipo, normalização e validação CNPJ/CPF"
+git commit -m "feat(recibo): issuer - tipo, normalização e validação CNPJ/CPF"
 ```
 
 ---
 
-### Task 3: `receipt.ts` — emitente, número, saldo pendente e aviso no térmico
+### Task 3: `receipt.ts` - emitente, número, saldo pendente e aviso no térmico
 
 **Files:**
 - Modify: `src/lib/receipt.ts`
@@ -173,11 +173,11 @@ Rodar: `pnpm vitest run src/lib/receipt.test.ts` → FAIL.
 - [x] **Step 2: Implementar em `src/lib/receipt.ts`**
 
 - Importar `isIssuerConfigured`, `issuerHeaderLines` (e o tipo `Issuer`) de `./issuer`;
-- `buildReceipt`: primeira linha do header vem de `issuerHeaderLines(normalizeIssuer(data.issuer), data.restaurantName, width)` (normalize segura snapshot incompleto); depois a linha central `` `RECIBO nº ${String(data.number).padStart(6, "0")}` `` (quando `number` ausente/0, omitir a linha do nº — recibo antigo/sem coluna); após o bloco de pagamentos, se `remaining > 0`, linha `leftRight("Saldo pendente", money(remaining))`; antes do "Obrigado!", linha central `"Documento sem valor fiscal"`. Se emitente não configurado, `issuerHeaderLines` já emite o aviso de configuração (Task 2). **Detalhe de fonte:** usar `nº` (ordinal U+00BA, presente em WinAnsi — fonte padrão do jsPDF — e no Courier), nunca `№` (U+2116, fora de WinAnsi — viraria quadrado no PDF); alínea do estilo da casa ("Lei nº", `PublicSite.tsx`).
+- `buildReceipt`: primeira linha do header vem de `issuerHeaderLines(normalizeIssuer(data.issuer), data.restaurantName, width)` (normalize segura snapshot incompleto); depois a linha central `` `RECIBO nº ${String(data.number).padStart(6, "0")}` `` (quando `number` ausente/0, omitir a linha do nº - recibo antigo/sem coluna); após o bloco de pagamentos, se `remaining > 0`, linha `leftRight("Saldo pendente", money(remaining))`; antes do "Obrigado!", linha central `"Documento sem valor fiscal"`. Se emitente não configurado, `issuerHeaderLines` já emite o aviso de configuração (Task 2). **Detalhe de fonte:** usar `nº` (ordinal U+00BA, presente em WinAnsi - fonte padrão do jsPDF - e no Courier), nunca `№` (U+2116, fora de WinAnsi - viraria quadrado no PDF); alínea do estilo da casa ("Lei nº", `PublicSite.tsx`).
 
 - [x] **Step 3: Rodar testes → PASS (os 6 existentes continuam verdes); `pnpm typecheck`; `pnpm format`**
 
-  Obs. da execução: `receipt.test.ts` 12/12 verde e suíte cheia 437/437. `pnpm typecheck` vermelho por **WIP externo em edição** (não desta task): `App.tsx:2539` passa `deliveryOrders` para `<Cashier>` que a refatoração em curso ("P3: delivery saiu do Caixa") está removendo dos props — único erro do tsc; nenhum arquivo deste plano tem erro. Commit feito só com os arquivos do recibo.
+  Obs. da execução: `receipt.test.ts` 12/12 verde e suíte cheia 437/437. `pnpm typecheck` vermelho por **WIP externo em edição** (não desta task): `App.tsx:2539` passa `deliveryOrders` para `<Cashier>` que a refatoração em curso ("P3: delivery saiu do Caixa") está removendo dos props - único erro do tsc; nenhum arquivo deste plano tem erro. Commit feito só com os arquivos do recibo.
 
 - [x] **Step 4: Commit**
 
@@ -188,14 +188,14 @@ git commit -m "feat(recibo): térmico com emitente, número, saldo pendente e av
 
 ---
 
-### Task 4: `receiptA4.ts` — PDF A4, download e Web Share
+### Task 4: `receiptA4.ts` - PDF A4, download e Web Share
 
 **Files:**
 - Create: `src/lib/receiptA4.ts`
 - Test: `src/lib/receiptA4.test.ts`
 
 **Interfaces:**
-- Consumes: `ReceiptData` (Task 3), `jsPDF` (já é dependência — `menuPdf.ts`).
+- Consumes: `ReceiptData` (Task 3), `jsPDF` (já é dependência - `menuPdf.ts`).
 - Produces (consumido pelas Tasks 6/7/8):
 ```ts
 export function buildReceiptA4(data: ReceiptData): jsPDF;              // nunca lança
@@ -205,22 +205,22 @@ export function shareReceiptPdf(pdf: jsPDF, filename: string): Promise<boolean>;
 
 - [x] **Step 1: Escrever os testes falhos (`src/lib/receiptA4.test.ts`)**
 
-- `expect(() => buildReceiptA4(base)).not.toThrow()` e `pdf.output("arraybuffer").byteLength > 0` (jsPDF headless funciona em jsdom — padrão `menuPdf.test.ts`);
+- `expect(() => buildReceiptA4(base)).not.toThrow()` e `pdf.output("arraybuffer").byteLength > 0` (jsPDF headless funciona em jsdom - padrão `menuPdf.test.ts`);
 - idem `{ ...base, issuer: …, number: 12, remaining: 30 }` → não lança;
-- `shareReceiptPdf`: sem `navigator.share` no ambiente → resolve `false` e chama download (mockar `downloadReceiptPdf` via `vi.spyOn` não dá no mesmo módulo — extrair download para spy de `URL.createObjectURL`/`a.click`, OU simplesmente asserir que resolve `false` sem lançar); com `navigator.share` + `canShare` mockados (`vi.stubGlobal`) → resolve `true` e `share` foi chamado com `files`;
+- `shareReceiptPdf`: sem `navigator.share` no ambiente → resolve `false` e chama download (mockar `downloadReceiptPdf` via `vi.spyOn` não dá no mesmo módulo - extrair download para spy de `URL.createObjectURL`/`a.click`, OU simplesmente asserir que resolve `false` sem lançar); com `navigator.share` + `canShare` mockados (`vi.stubGlobal`) → resolve `true` e `share` foi chamado com `files`;
 - `downloadReceiptPdf` não lança em jsdom (mock de `URL.createObjectURL`/`revokeObjectURL` se necessário).
 
 Rodar: `pnpm vitest run src/lib/receiptA4.test.ts` → FAIL.
 
 - [x] **Step 2: Implementar `src/lib/receiptA4.ts`**
 
-- `buildReceiptA4`: A4 (`new jsPDF({ unit: "mm", format: "a4" })`). Layout de cima a baixo: bloco do emitente (razão social bold 12pt; doc formatado; endereço `rua, numero - complemento, bairro - cep cidade/uf`; telefone) ou nome do restaurante quando não configurado; filete; `"RECIBO nº 000012"` bold 14pt alinhado à direita; bloco "Recebi de: {person ?? 'Consumidor final'} — Mesa {table}" (ou "Conta {billId.slice(0,8)}"); tabela de itens (Qtd / Descrição / Valor unit / Total — `splitTextToSize` para descrições longas); resumo (subtotal, taxa, desconto, gorjeta, TOTAL bold, pago, saldo pendente quando `remaining > 0`); pagamentos (método via `methodLabel` de `./closing` + valor; troco); frase "Por ser verdade, firmo o presente."; `{cidade do emitente ?? ''}, {data formatada pt-BR}` + linha de assinatura (filete de 60mm centrado com legenda); rodapé 8pt cinza: nome+doc do emitente e "Documento sem valor fiscal." Dinheiro com o `money()` de `../data`. Envolver o corpo inteiro em `try/catch` que devolve o pdf mesmo em caso de falha parcial (nunca lança).
+- `buildReceiptA4`: A4 (`new jsPDF({ unit: "mm", format: "a4" })`). Layout de cima a baixo: bloco do emitente (razão social bold 12pt; doc formatado; endereço `rua, numero - complemento, bairro - cep cidade/uf`; telefone) ou nome do restaurante quando não configurado; filete; `"RECIBO nº 000012"` bold 14pt alinhado à direita; bloco "Recebi de: {person ?? 'Consumidor final'} - Mesa {table}" (ou "Conta {billId.slice(0,8)}"); tabela de itens (Qtd / Descrição / Valor unit / Total - `splitTextToSize` para descrições longas); resumo (subtotal, taxa, desconto, gorjeta, TOTAL bold, pago, saldo pendente quando `remaining > 0`); pagamentos (método via `methodLabel` de `./closing` + valor; troco); frase "Por ser verdade, firmo o presente."; `{cidade do emitente ?? ''}, {data formatada pt-BR}` + linha de assinatura (filete de 60mm centrado com legenda); rodapé 8pt cinza: nome+doc do emitente e "Documento sem valor fiscal." Dinheiro com o `money()` de `../data`. Envolver o corpo inteiro em `try/catch` que devolve o pdf mesmo em caso de falha parcial (nunca lança).
 - `downloadReceiptPdf`: `pdf.output("blob")` → `URL.createObjectURL` → `a.click()` → `revokeObjectURL` (mesmo molde de `downloadMenuPdf` em `menuPdf.ts`).
-- `shareReceiptPdf`: `pdf.output("blob")` → `new File([blob], filename, { type: "application/pdf" })` → se `navigator.share` e `navigator.canShare?.({ files: [file] })` → `await navigator.share({ files: [file], title: filename })` → `true`; senão `downloadReceiptPdf` → `false`. `try/catch` em tudo (share cancelado pelo usuário não é erro — capturar e seguir com `false`… exceto `AbortError`, que devolve `false` sem download).
+- `shareReceiptPdf`: `pdf.output("blob")` → `new File([blob], filename, { type: "application/pdf" })` → se `navigator.share` e `navigator.canShare?.({ files: [file] })` → `await navigator.share({ files: [file], title: filename })` → `true`; senão `downloadReceiptPdf` → `false`. `try/catch` em tudo (share cancelado pelo usuário não é erro - capturar e seguir com `false`… exceto `AbortError`, que devolve `false` sem download).
 
 - [x] **Step 3: Rodar testes → PASS; `pnpm typecheck`; `pnpm format`**
 
-  Obs. da execução: `receiptA4.test.ts` 7/7 (incl. AbortError sem download de volta e share com `File`); suíte cheia 451/451; typecheck limpo (o erro externo de `App.tsx`/`Cashier.tsx` da Task 3 sumiu — a refatoração paralela foi concluída).
+  Obs. da execução: `receiptA4.test.ts` 7/7 (incl. AbortError sem download de volta e share com `File`); suíte cheia 451/451; typecheck limpo (o erro externo de `App.tsx`/`Cashier.tsx` da Task 3 sumiu - a refatoração paralela foi concluída).
 
 - [x] **Step 4: Commit**
 
@@ -231,7 +231,7 @@ git commit -m "feat(recibo): PDF A4 com timbrado, download e Web Share"
 
 ---
 
-### Task 5: `realdata.ts` — emissão automática, leitura e gravação do emitente
+### Task 5: `realdata.ts` - emissão automática, leitura e gravação do emitente
 
 **Files:**
 - Modify: `src/lib/realdata.ts`
@@ -256,7 +256,7 @@ export async function updateIssuer(restaurantId: string, issuer: Issuer): Promis
 
 - [x] **Step 1: Escrever os testes falhos (`src/lib/realdata.test.ts`)**
 
-Seguir o molde de mock do arquivo existente (ele já mocka o cliente supabase — confirmar com `read` antes). Casos (nomes):
+Seguir o molde de mock do arquivo existente (ele já mocka o cliente supabase - confirmar com `read` antes). Casos (nomes):
 - `"closeBill emite recibo e devolve número"`: RPC `close_bill` ok + `issue_receipt` ok → `result.error` null e `result.receipt?.number` é o número da RPC;
 - `"falha em issue_receipt marca receiptFailed sem derrubar o pagamento"`: `issue_receipt` devolve `{ok:false}` → `error` null, `receiptFailed === true`;
 - `"banco sem a migração 41 marca receiptFailed"`: RPC devolve erro "does not exist" (mesmo detector de `isMissingRpc` usado nas RPCs) → `receiptFailed === true`, `error` null;
@@ -269,15 +269,15 @@ Rodar: `pnpm vitest run src/lib/realdata.test.ts` → FAIL (funções não exist
 
 - [x] **Step 2: Implementar em `src/lib/realdata.ts`**
 
-- `issueReceiptForBill(billId)`: `fetchBillDetail` + `fetchBillItems` + `fetchBillPayments` em paralelo; se `detail` null → `null`; montar `ReceiptData` (mesma composição de `Closing.loadReceipt`: `closedAt` = último `paidAt` aprovado, `change` = soma dos trocos aprovados, `remaining = max(total - paidAmount, 0)`); buscar `fetchIssuer` do restaurante da conta — o `restaurant_id` vem de um select leve em `bills` (`select restaurant_id from bills where id = …`) — e preencher `issuer`; então `privateRpc("issue_receipt", { p_bill_id, p_amount: <amount do payload>, p_payload: receiptData })`; `data.ok === true` → `{ id, number }`, senão `null`. **Sem** `number`/`issuedAt` dentro do payload (colunas são a fonte).
+- `issueReceiptForBill(billId)`: `fetchBillDetail` + `fetchBillItems` + `fetchBillPayments` em paralelo; se `detail` null → `null`; montar `ReceiptData` (mesma composição de `Closing.loadReceipt`: `closedAt` = último `paidAt` aprovado, `change` = soma dos trocos aprovados, `remaining = max(total - paidAmount, 0)`); buscar `fetchIssuer` do restaurante da conta - o `restaurant_id` vem de um select leve em `bills` (`select restaurant_id from bills where id = …`) - e preencher `issuer`; então `privateRpc("issue_receipt", { p_bill_id, p_amount: <amount do payload>, p_payload: receiptData })`; `data.ok === true` → `{ id, number }`, senão `null`. **Sem** `number`/`issuedAt` dentro do payload (colunas são a fonte).
 - Hook: em `closeBill`, após `readPaymentResponse` com sucesso E bill presente (`result.bill.billId`) → `const receipt = await issueReceiptForBill(result.bill.billId).catch(() => null)`; anexar `receipt` ou `receiptFailed: true` ao resultado. Idem `registerPayment` (billId do input). `legacyCloseBill`: trocar o insert por `.insert({...}).select("id").single()` e emitir com o id criado. Falha de emissão **nunca** altera `error`.
-- `fetchReceipts(restaurantId)`: `from("receipts").select("id, bill_id, number, amount, created_at, payload").eq("restaurant_id", …).order("created_at", {ascending:false}).limit(200)`; mapear payload via `normalizeReceiptPayload` (defensivo: payload quebrado vira `ReceiptData` mínimo com `restaurantName: ""` — recibo nunca quebra a listagem).
+- `fetchReceipts(restaurantId)`: `from("receipts").select("id, bill_id, number, amount, created_at, payload").eq("restaurant_id", …).order("created_at", {ascending:false}).limit(200)`; mapear payload via `normalizeReceiptPayload` (defensivo: payload quebrado vira `ReceiptData` mínimo com `restaurantName: ""` - recibo nunca quebra a listagem).
 - `fetchReceiptByBill(billId)`: mesmo select `.eq("id", …)` via `.eq("bill_id", billId).maybeSingle()`.
-- `fetchIssuer(restaurantId)` / `updateIssuer(restaurantId, issuer)`: select/update em `restaurants` (`issuer` é jsonb — gravar o objeto `Issuer` camelCase normalizado).
+- `fetchIssuer(restaurantId)` / `updateIssuer(restaurantId, issuer)`: select/update em `restaurants` (`issuer` é jsonb - gravar o objeto `Issuer` camelCase normalizado).
 
 - [x] **Step 3: Rodar testes → PASS; suíte cheia `pnpm test` verde; `pnpm typecheck`; `pnpm format`**
 
-  Obs. da execução: `realdata.test.ts` 24/24 (15 existentes intactos + 9 novos); suíte cheia **460/460**; typecheck limpo. **Desvios do rascunho (melhores):** (a) o mock do arquivo foi redesenhado para resultados **por tabela** (`setQueryResults`) com fallback do `maybeSingle` compartilhado — o fluxo de recibos consulta bills/bill_orders/payment_transactions/restaurants/receipts com shapes diferentes na mesma chamada, e o mock antigo (`select().eq().maybeSingle()`) não suportava `.order()/.limit()/.update()/await`; (b) `restaurant_id` foi para o `fetchBillDetail` (já chamado pela emissão) em vez de um segundo select leve em `bills` — uma query a menos; (c) `issueReceiptForBill` busca `name`+`issuer` do restaurante numa query só (inline), mantendo `fetchIssuer` exportado para a Task 9.
+  Obs. da execução: `realdata.test.ts` 24/24 (15 existentes intactos + 9 novos); suíte cheia **460/460**; typecheck limpo. **Desvios do rascunho (melhores):** (a) o mock do arquivo foi redesenhado para resultados **por tabela** (`setQueryResults`) com fallback do `maybeSingle` compartilhado - o fluxo de recibos consulta bills/bill_orders/payment_transactions/restaurants/receipts com shapes diferentes na mesma chamada, e o mock antigo (`select().eq().maybeSingle()`) não suportava `.order()/.limit()/.update()/await`; (b) `restaurant_id` foi para o `fetchBillDetail` (já chamado pela emissão) em vez de um segundo select leve em `bills` - uma query a menos; (c) `issueReceiptForBill` busca `name`+`issuer` do restaurante numa query só (inline), mantendo `fetchIssuer` exportado para a Task 9.
 
 - [x] **Step 4: Commit**
 
@@ -288,7 +288,7 @@ git commit -m "feat(recibo): emissão automática em closeBill/registerPayment +
 
 ---
 
-### Task 6: `src/ReceiptActions.tsx` — botões e modal compartilhados
+### Task 6: `src/ReceiptActions.tsx` - botões e modal compartilhados
 
 **Files:**
 - Create: `src/ReceiptActions.tsx`
@@ -317,14 +317,14 @@ Rodar: `pnpm vitest run src/ReceiptActions.test.tsx` → FAIL.
 
 - [x] **Step 2: Implementar `src/ReceiptActions.tsx`**
 
-- Largura do papel: `const [paperWidth] = useState<58 | 80>(80)` + `useEffect` buscando `fetchPrintSettings(restaurantId)`… **atenção**: o componente não tem `restaurantId` — receber via prop opcional `paperWidth?: 58 | 80` (chamada passa o valor) OU buscar por conta do recibo (`receipt.billId`). Decisão pinada: **prop opcional `paperWidth`** (default 80) — quem chama (Closing/Finance) já sabe a largura (vem de `fetchPrintSettings`);
+- Largura do papel: `const [paperWidth] = useState<58 | 80>(80)` + `useEffect` buscando `fetchPrintSettings(restaurantId)`… **atenção**: o componente não tem `restaurantId` - receber via prop opcional `paperWidth?: 58 | 80` (chamada passa o valor) OU buscar por conta do recibo (`receipt.billId`). Decisão pinada: **prop opcional `paperWidth`** (default 80) - quem chama (Closing/Finance) já sabe a largura (vem de `fetchPrintSettings`);
 - nome do arquivo: `recibo-${String(receipt.number ?? 0).padStart(6, "0")}.pdf`;
-- share: `shareReceiptPdf` → `false` → toast "Compartilhamento indisponível — PDF baixado.";
-- modal: copiar o esqueleto de overlay/painel do `BillDrawer` (`Closing.tsx:646-655`) — `fixed inset-0 z-[60]`, `role="dialog"`, `aria-modal`, fecha no backdrop e no botão.
+- share: `shareReceiptPdf` → `false` → toast "Compartilhamento indisponível - PDF baixado.";
+- modal: copiar o esqueleto de overlay/painel do `BillDrawer` (`Closing.tsx:646-655`) - `fixed inset-0 z-[60]`, `role="dialog"`, `aria-modal`, fecha no backdrop e no botão.
 
 - [x] **Step 3: Rodar testes → PASS; `pnpm typecheck`; `pnpm format`**
 
-  Obs.: `ReceiptActions.test.tsx` 5/5; typecheck limpo. Desvio do rascunho: o `paperWidth` é prop opcional (default 80) — quem chama busca via `fetchPrintSettings`; o share não faz toast no fallback (o download já é o feedback, e evita toast incorreto no AbortError).
+  Obs.: `ReceiptActions.test.tsx` 5/5; typecheck limpo. Desvio do rascunho: o `paperWidth` é prop opcional (default 80) - quem chama busca via `fetchPrintSettings`; o share não faz toast no fallback (o download já é o feedback, e evita toast incorreto no AbortError).
 
 - [x] **Step 4: Commit**
 
@@ -335,7 +335,7 @@ git commit -m "feat(recibo): ReceiptButtons + ReceiptModal compartilhados"
 
 ---
 
-### Task 7: `Closing.tsx` — aba "Recibos" + tela pós-pagamento com número
+### Task 7: `Closing.tsx` - aba "Recibos" + tela pós-pagamento com número
 
 **Files:**
 - Modify: `src/Closing.tsx`
@@ -355,9 +355,9 @@ Rodar: `pnpm vitest run src/Closing.test.tsx` → FAIL.
 - [x] **Step 2: Implementar `ReceiptsTab` + integração no `Closing`**
 
 - `type Tab` e `TAB_LABELS` com a nova aba; comportamento padrão de caixa (entra no caixa) inalterado;
-- `ReceiptsTab`: `fetchReceipts(restaurantId)` no mount; filtro de período (hoje/7/30 dias — select no molde do Financeiro) e busca client-side (nº, `receipt.bill.customerName`, mesa); linhas com nº formatado, data/hora (`when`-like local), cliente/mesa, `money(amount)`, emitido por… (não guardar — omitir); clique → `ReceiptModal`; empty state "Nenhum recibo ainda — todo pagamento emite um.";
+- `ReceiptsTab`: `fetchReceipts(restaurantId)` no mount; filtro de período (hoje/7/30 dias - select no molde do Financeiro) e busca client-side (nº, `receipt.bill.customerName`, mesa); linhas com nº formatado, data/hora (`when`-like local), cliente/mesa, `money(amount)`, emitido por… (não guardar - omitir); clique → `ReceiptModal`; empty state "Nenhum recibo ainda - todo pagamento emite um.";
 - **tela pós-pagamento** (`handlePay` + bloco `receipt` em ~`:682-722`): guardar `result.receipt`/`result.receiptFailed` em estado; quando houver `receipt.number` → linha "RECIBO nº {pad6} emitido"; quando `receiptFailed` → botão **"Emitir recibo"** (`issueReceiptForBill(billId)` → sucesso atualiza o estado com o número; falha → toast);
-- `loadReceipt(billId)`: primeiro tentar `fetchReceiptByBill(billId)` — se existir, usar `receiptRow.receipt` **completado com o número da linha** (é o snapshot guardado, já com emitente); senão cair no fluxo atual (`fetchBillDetail/Items/Payments` + montar `ReceiptData`) — manter compatibilidade com contas antigas;
+- `loadReceipt(billId)`: primeiro tentar `fetchReceiptByBill(billId)` - se existir, usar `receiptRow.receipt` **completado com o número da linha** (é o snapshot guardado, já com emitente); senão cair no fluxo atual (`fetchBillDetail/Items/Payments` + montar `ReceiptData`) - manter compatibilidade com contas antigas;
 - substituir o `<select>` de largura solto: ler `fetchPrintSettings(restaurantId).paperWidth` uma vez (estado local) e passar para `ReceiptButtons`/`printReceipt`; o seletor some (largura é do app, não do recibo).
 
 - [x] **Step 3: Rodar testes → PASS; suíte cheia verde; `pnpm typecheck`; `pnpm format`**
@@ -373,29 +373,29 @@ git commit -m "feat(recibo): aba Recibos no Fechamento + número na tela pós-pa
 
 ---
 
-### Task 8: `Finance.tsx` — "Recibo" abre o guardado; emissão sob demanda
+### Task 8: `Finance.tsx` - "Recibo" abre o guardado; emissão sob demanda
 
 **Files:**
 - Modify: `src/Finance.tsx`
-- Test: `src/Finance.test.tsx` (existente — acrescentar)
+- Test: `src/Finance.test.tsx` (existente - acrescentar)
 
 **Interfaces:**
 - Consumes: Tasks 5/6 (`fetchReceiptByBill`, `issueReceiptForBill`, `ReceiptModal`).
 
 - [x] **Step 1: Escrever o teste falho (`src/Finance.test.tsx`)**
 
-Mockar `./lib/realdata` acrescentando `fetchReceiptByBill` (vi.fn(async () => null)) e `issueReceiptForBill`. Na lista "Contas do período": conta sem recibo mostra botão **"Emitir recibo"**; clicar → `issueReceiptForBill` chamado com o id da conta; com recibo disponível (mock retornando linha) → abre modal (testar pelo menos que `printReceipt` NÃO é mais chamado diretamente — o modal assume).
+Mockar `./lib/realdata` acrescentando `fetchReceiptByBill` (vi.fn(async () => null)) e `issueReceiptForBill`. Na lista "Contas do período": conta sem recibo mostra botão **"Emitir recibo"**; clicar → `issueReceiptForBill` chamado com o id da conta; com recibo disponível (mock retornando linha) → abre modal (testar pelo menos que `printReceipt` NÃO é mais chamado diretamente - o modal assume).
 Rodar: `pnpm vitest run src/Finance.test.tsx` → FAIL.
 
 - [x] **Step 2: Implementar em `Finance.tsx`**
 
 - `reprint(bill)` vira `openReceipt(bill)`: `fetchReceiptByBill(bill.id)` → payload → estado `receiptModal: ReceiptData` → `ReceiptModal`; sem recibo → botão "Emitir recibo" → `issueReceiptForBill(bill.id)` → buscar de novo → abrir modal; falha → toast;
-- remover o fluxo local de `printReceipt`/`fetchBill*` da lista (o modal/impressão mora em `ReceiptActions`); manter o select de largura **fora** — `fetchPrintSettings(restaurantId).paperWidth` passa para o modal/botões;
+- remover o fluxo local de `printReceipt`/`fetchBill*` da lista (o modal/impressão mora em `ReceiptActions`); manter o select de largura **fora** - `fetchPrintSettings(restaurantId).paperWidth` passa para o modal/botões;
 - contas canceladas seguem sem recibo (comportamento atual preservado).
 
 - [x] **Step 3: Rodar testes → PASS; suíte cheia verde; `pnpm typecheck`; `pnpm format`**
 
-  Obs.: `Finance.test.tsx` **criado do zero** (o plano assumia que existia — não existia): 2/2; suíte cheia **469/469**; typecheck limpo. Desvio do rascunho: a lista usa `fetchReceipts` (um map conta→recibo) para rotular o botão ("Recibo" vs "Emitir recibo") em vez de `fetchReceiptByBill` por clique; `fetchReceiptByBill` é usado após emitir. Contas canceladas não renderizam botão (seguem sem recibo).
+  Obs.: `Finance.test.tsx` **criado do zero** (o plano assumia que existia - não existia): 2/2; suíte cheia **469/469**; typecheck limpo. Desvio do rascunho: a lista usa `fetchReceipts` (um map conta→recibo) para rotular o botão ("Recibo" vs "Emitir recibo") em vez de `fetchReceiptByBill` por clique; `fetchReceiptByBill` é usado após emitir. Contas canceladas não renderizam botão (seguem sem recibo).
 
 - [x] **Step 4: Commit**
 
@@ -406,7 +406,7 @@ git commit -m "feat(recibo): Financeiro reimprime pelo recibo guardado com emiss
 
 ---
 
-### Task 9: Config de emitente — card na aba Pagamentos + cadeia de select + App
+### Task 9: Config de emitente - card na aba Pagamentos + cadeia de select + App
 
 **Files:**
 - Modify: `src/Operations.tsx` (props do Manager + card na aba "payments")
@@ -424,13 +424,13 @@ Renderizar `<Manager … issuer={{...DEFAULT_ISSUER, razaoSocial: "X LTDA"}} onI
 
 - [x] **Step 2: Implementar**
 
-- `src/lib/auth.ts`: `Restaurant` += `issuer: Issuer`; `normalizeRestaurant` += `issuer: normalizeIssuer(row.issuer)`; cadeia de select: novo degrau `MEMBER_BRAND_ISSUER = ${MEMBER_BRAND_SOCIAL}, issuer` no topo de `fetchMembership` (banco sem a 41 perde só o emitente — default vazio, fail-open idêntico ao padrão `print_settings`/`cep`);
+- `src/lib/auth.ts`: `Restaurant` += `issuer: Issuer`; `normalizeRestaurant` += `issuer: normalizeIssuer(row.issuer)`; cadeia de select: novo degrau `MEMBER_BRAND_ISSUER = ${MEMBER_BRAND_SOCIAL}, issuer` no topo de `fetchMembership` (banco sem a 41 perde só o emitente - default vazio, fail-open idêntico ao padrão `print_settings`/`cep`);
 - `src/Operations.tsx`: props novas; draft `issuerDraft` (molde de `payDraft`: estado local + `useEffect` de sync + botão salvar com notice "Dados do emitente salvos."); card **"Dados do emitente (recibo)"** na aba `"payments"` (depois das seções de taxa/gorjeta): razão social, tipo doc (select CNPJ/CPF), documento (input + máscara ao blur via `formatDocumento` + aviso vermelho quando `!isValidDocumento` e não vazio), IE, rua/número/complemento/bairro, CEP (máscara `formatCep`), cidade, UF (select 2 letras), telefone; **preview ao vivo** do cabeçalho (`issuerHeaderLines(issuerDraft, restaurantName, 48).join("\n")` num `<pre>`);
-- `src/App.tsx`: `onIssuer` handler no molde de `onPaymentConfig` — `updateIssuer(restaurant.id, next)` → erro → toast; ok → recarregar membership (o valor volta do banco); passar `issuer={restaurant.issuer}` + `onIssuer` ao `<Manager>`.
+- `src/App.tsx`: `onIssuer` handler no molde de `onPaymentConfig` - `updateIssuer(restaurant.id, next)` → erro → toast; ok → recarregar membership (o valor volta do banco); passar `issuer={restaurant.issuer}` + `onIssuer` ao `<Manager>`.
 
 - [x] **Step 3: Rodar testes → PASS; suíte cheia verde; `pnpm typecheck`; `pnpm format`**
 
-  Obs.: `Operations.test.tsx` 10/10 (9 existentes + 1 do emitente); suíte cheia **470/470**; typecheck limpo. `MenuStudio.test.tsx` é **flake intermitente pré-existente** (teste pesado do WIP de tema, ~12s isolado, estoura o timeout default de 5s sob carga paralela; passa na maioria dos runs) — não relacionado ao recibo.
+  Obs.: `Operations.test.tsx` 10/10 (9 existentes + 1 do emitente); suíte cheia **470/470**; typecheck limpo. `MenuStudio.test.tsx` é **flake intermitente pré-existente** (teste pesado do WIP de tema, ~12s isolado, estoura o timeout default de 5s sob carga paralela; passa na maioria dos runs) - não relacionado ao recibo.
 
 - [x] **Step 4: Commit**
 
@@ -444,17 +444,17 @@ git commit -m "feat(recibo): config do emitente com preview + cadeia de select (
 ### Task 10: Varredura final e verificação manual
 
 **Files:**
-- Modify: (nenhum esperado — a menos que o format toque algo)
+- Modify: (nenhum esperado - a menos que o format toque algo)
 
 - [x] **Step 1: Qualidade**
 
-Run: `pnpm typecheck` → **limpo**. Run: `pnpm test` → **46 arquivos / 470 testes verdes**. Run: `pnpm format` → rodado. `git status`: nenhum arquivo do recibo pendente (Tasks 1-9 commitadas); o que aparece é WIP de outras sessões (theme/TV/profile/menuPdf/etc.), intocado. Obs.: `MenuStudio.test.tsx` é flake intermitente pré-existente (pesado sob carga paralela; passa na maioria dos runs — neste varreu 470/470).
+Run: `pnpm typecheck` → **limpo**. Run: `pnpm test` → **46 arquivos / 470 testes verdes**. Run: `pnpm format` → rodado. `git status`: nenhum arquivo do recibo pendente (Tasks 1-9 commitadas); o que aparece é WIP de outras sessões (theme/TV/profile/menuPdf/etc.), intocado. Obs.: `MenuStudio.test.tsx` é flake intermitente pré-existente (pesado sob carga paralela; passa na maioria dos runs - neste varreu 470/470).
 
 - [ ] **Step 2: Migração aplicada (ação do dono)**
 
-Aplicar `supabase/41_recibos_emitente.sql` no Supabase Dashboard (mesmo pendente das migrations 37-40 — todas untracked/sem aplicar). Sem a 41: a emissão cai em `receiptFailed` (degradação documentada — pagamento ok, botão "Emitir recibo") e a aba Recibos mostra empty state. Não há como aplicar de fora (sem acesso ao projeto de produção).
+Aplicar `supabase/41_recibos_emitente.sql` no Supabase Dashboard (mesmo pendente das migrations 37-40 - todas untracked/sem aplicar). Sem a 41: a emissão cai em `receiptFailed` (degradação documentada - pagamento ok, botão "Emitir recibo") e a aba Recibos mostra empty state. Não há como aplicar de fora (sem acesso ao projeto de produção).
 
-- [ ] **Step 3: Verificação manual no dev server (porta 8443 — ação do dono)**
+- [ ] **Step 3: Verificação manual no dev server (porta 8443 - ação do dono)**
 
 Checklist (reportar ao dono):
 1. Fechar uma conta (dinheiro com troco) → tela pós-pagamento mostra "RECIBO nº 000001 emitido";
@@ -468,4 +468,4 @@ Checklist (reportar ao dono):
 
 - [x] **Step 4: Commit final**
 
-Nada a commitar: os arquivos do recibo já estão commitados (Tasks 1-9) e o `format` não os alterou. **Não** usar `git add -A` — varreria o WIP de outras sessões (theme/TV/profile/menuPdf/etc.) junto.
+Nada a commitar: os arquivos do recibo já estão commitados (Tasks 1-9) e o `format` não os alterou. **Não** usar `git add -A` - varreria o WIP de outras sessões (theme/TV/profile/menuPdf/etc.) junto.

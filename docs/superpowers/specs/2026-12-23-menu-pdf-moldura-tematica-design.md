@@ -1,4 +1,4 @@
-# PDF do Cardápio com Moldura Temática — Design
+# PDF do Cardápio com Moldura Temática - Design
 
 Data: 2026-12-23
 Status: aprovado pelo dono do produto (design validado em conversa)
@@ -10,8 +10,8 @@ PDF A4 simples (`src/lib/menuPdf.ts`): Helvetica, cor de destaque, sem identidad
 Ao mesmo tempo, o **designer de QR** (`src/QrStudio.tsx`) permite escolher uma **Moldura
 Temática** (20 estilos: Bistrô Floral, Rústico Madeira, Ouro Elegance, Cyber Neon…) junto
 com cor da casa e fonte do cartão; tudo é salvo em `restaurants.qr_style` e já existe
-pintura em canvas (`paintFrameCanvas`) usada na exportação 300 DPI dos cartões de mesa —
-"a MESMA linguagem visual da prévia (DOM) — o dono precisa ver no preview exatamente o
+pintura em canvas (`paintFrameCanvas`) usada na exportação 300 DPI dos cartões de mesa -
+"a MESMA linguagem visual da prévia (DOM) - o dono precisa ver no preview exatamente o
 que sai impresso".
 
 O dono quer que o PDF do cardápio (impresso e colocado na mesa) **use a moldura salva no
@@ -38,19 +38,19 @@ Sem novas telas: o botão continua onde está (Manager → Produtos → "PDF do 
   cartão via canvas, que já está carregada na página).
 - Cartão de mesa com QR em moldura (já existe: folhas de impressão/ficha do QrStudio e do Caixa).
 - O redesign do caixa (abertura automática, relatórios, recibo no caixa) é um trabalho
-  separado — spec própria, a fazer depois deste.
+  separado - spec própria, a fazer depois deste.
 
 ## Decisões de produto (validadas)
 
 1. **Formato:** cardápio completo com moldura (não um cartão de mesa único).
 2. **Fonte da identidade:** o estilo salvo no QR (`qr_style.frame`, `qr_style.fg`,
-   `qr_style.font`) — o que foi escolhido no designer é o que sai no PDF.
-3. **Fallback:** sem estilo salvo (ou canvas indisponível), o PDF continua gerado —
+   `qr_style.font`) - o que foi escolhido no designer é o que sai no PDF.
+3. **Fallback:** sem estilo salvo (ou canvas indisponível), o PDF continua gerado -
    capa vetorial simples na cor de destaque + internas neutras. Exportar nunca pode falhar.
 
 ## Arquitetura
 
-### 1. `src/lib/qrFrames.ts` — novo helper `frameAccent`
+### 1. `src/lib/qrFrames.ts` - novo helper `frameAccent`
 
 ```ts
 export function frameAccent(frame: QrFrame, fg: string): string;
@@ -67,7 +67,7 @@ Cor de acento **legível em papel branco** para as páginas internas:
 
 Tabela exata de hex fica na implementação, com teste por moldura.
 
-### 2. `src/lib/menuPdfCover.ts` (novo) — capa em canvas
+### 2. `src/lib/menuPdfCover.ts` (novo) - capa em canvas
 
 ```ts
 export async function renderMenuCover(input: {
@@ -78,7 +78,7 @@ export async function renderMenuCover(input: {
 ```
 
 - Canvas A4 a 300 DPI (2480 × 3508 px).
-- Fundo: `paintFrameCanvas(ctx, style.frame, style.fg, W, H)` — reuso integral da moldura.
+- Fundo: `paintFrameCanvas(ctx, style.frame, style.fg, W, H)` - reuso integral da moldura.
 - Aguarda `document.fonts.ready` (com timeout de segurança ~2 s) antes de desenhar texto.
 - Logo: `Image` com `crossOrigin="anonymous"`; desenho centralizado no terço superior
   (máx. 40% da largura / 18% da altura, proporção preservada). Falha ao carregar → sem logo.
@@ -90,7 +90,7 @@ export async function renderMenuCover(input: {
 - **Guarda de ambiente:** `getContext("2d")` nulo (jsdom/SSR) → retorna `null` imediatamente.
   É isso que mantém os testes do Operations verdes sem mock de canvas.
 
-### 3. `src/lib/menuPdf.ts` — montagem do PDF
+### 3. `src/lib/menuPdf.ts` - montagem do PDF
 
 Nova assinatura (limpa: nenhum chamador atual usa os params posicionais de logo/banner):
 
@@ -115,8 +115,8 @@ export function generateMenuPdf(
   fallback vetorial: retângulo full-bleed na cor de acento + nome e "CARDÁPIO" em branco
   centralizados (+ logo se vier `logoDataUrl`).
 - **Internas:** mantendo `buildMenuLines` como está (produtos disponíveis, ordem de
-  categoria, adicionais "+ item — R$ x"):
-  - Borda arredondada fina (~0,5 mm) na cor `frameAccent(frame, fg)`, inset ~8 mm —
+  categoria, adicionais "+ item - R$ x"):
+  - Borda arredondada fina (~0,5 mm) na cor `frameAccent(frame, fg)`, inset ~8 mm -
     a margem de conteúdo (15 mm) fica dentro da borda, sem colisão.
   - Cabeçalho de categoria: caixa alta, bold, ~14 pt, cor de acento + filete fino.
   - Produto: nome bold ~11,5 pt; preço à direita, bold, cor de acento; descrição itálico
@@ -127,7 +127,7 @@ export function generateMenuPdf(
     "Nome · Página X de Y" (~8 pt, cinza, centralizado na margem inferior, fora da borda).
 - Sem `frame`/`fg` (fallback total): comportamento atual (accent simples), sem borda.
 
-### 4. `src/Operations.tsx` — fluxo do botão
+### 4. `src/Operations.tsx` - fluxo do botão
 
 ```ts
 const handleExportMenuPdf = async () => {
@@ -145,7 +145,7 @@ const handleExportMenuPdf = async () => {
 };
 ```
 
-- O Manager já recebe `qrStyle` e `logoUrl` — sem novos prop-drilling.
+- O Manager já recebe `qrStyle` e `logoUrl` - sem novos prop-drilling.
 - Nome do arquivo e toast inalterados. Sem estado de "exportando" (render é rápido);
   double-click é inofensivo (gera dois downloads).
 
@@ -174,7 +174,7 @@ Nenhuma mudança. O estilo já vem de `restaurants.qr_style` (jsonb) via prop `q
   - muitas categorias → múltiplas páginas, sem exceção;
   - `buildMenuLines` continua filtrando indisponíveis e ordenando (regressão).
   - Obs.: jsPDF em jsdom funciona (não depende de canvas); a capa com `coverImage` fake
-    usa `try/catch` do próprio `generateMenuPdf` — o teste cobre o caminho "não lança".
+    usa `try/catch` do próprio `generateMenuPdf` - o teste cobre o caminho "não lança".
 - **`src/Operations.test.tsx`:** o mock de `./lib/menuPdf` continua valendo; adicionar
   mock de `./lib/menuPdfCover` retornando `null` (exercita o fallback) e afirmar que
   `generateMenuPdf` foi chamado com `options.frame`.
@@ -185,7 +185,7 @@ Nenhuma mudança. O estilo já vem de `restaurants.qr_style` (jsonb) via prop `q
 ## Critérios de aceite
 
 1. Com moldura salva no QR, o PDF sai com a moldura na capa (fundo inteiro) e acentos da
-   moldura nas internas — cores coerentes com a prévia do designer.
+   moldura nas internas - cores coerentes com a prévia do designer.
 2. Sem moldura/estilo salvo, o PDF continua sendo gerado (fallback bonito, sem quebrar).
 3. Logo aparece na capa quando cadastrado e carrega; ausente/falho, a capa segue válida.
 4. Cardápio completo: todas as categorias disponíveis, produtos com preço/descrição/
@@ -197,5 +197,5 @@ Nenhuma mudança. O estilo já vem de `restaurants.qr_style` (jsonb) via prop `q
 - Banner na capa (passar `bannerUrl` ao Manager).
 - Atalho "Exportar PDF do cardápio" no QrStudio.
 - Spec do caixa (abertura automática no pagamento, relatórios de abertura/fechamento,
-  recibo de sangria/suprimento, recibo no /app/cashier, nome do cliente na nota) — design
+  recibo de sangria/suprimento, recibo no /app/cashier, nome do cliente na nota) - design
   já discutido à parte, a validar/implementar em momento próprio.

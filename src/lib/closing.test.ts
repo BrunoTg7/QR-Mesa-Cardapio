@@ -12,7 +12,7 @@ import {
   sumParts,
 } from "./closing";
 
-describe("closing — composição da conta", () => {
+describe("closing - composição da conta", () => {
   it("lê valores em pt-BR (vírgula e milhar)", () => {
     expect(parseAmount("1.234,50")).toBe(1234.5);
     expect(parseAmount("12,9")).toBe(12.9);
@@ -43,7 +43,7 @@ describe("closing — composição da conta", () => {
   });
 });
 
-describe("closing — rateio", () => {
+describe("closing - rateio", () => {
   it("divide em partes iguais com a última absorvendo o arredondamento", () => {
     const parts = splitEqual(100, 3);
     expect(parts).toEqual([33.33, 33.33, 33.34]);
@@ -69,7 +69,7 @@ describe("closing — rateio", () => {
   });
 });
 
-describe("closing — dinheiro e caixa", () => {
+describe("closing - dinheiro e caixa", () => {
   it("troco só existe quando o recebido cobre o valor", () => {
     expect(changeFor(40, 50)).toBe(10);
     expect(changeFor(40, 40)).toBe(0);

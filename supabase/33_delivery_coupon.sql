@@ -1,5 +1,5 @@
 -- ============================================================
--- QR Mesa Cardápio — 33_delivery_coupon.sql
+-- QR Mesa Cardápio - 33_delivery_coupon.sql
 -- Opção A (A1 + A2) do plano docs/analise-melhorias-cardapio.md
 --
 -- A1. Tempo estimado de preparo na tela de acompanhamento:
@@ -9,10 +9,10 @@
 -- A2. Cupom de desconto no delivery próprio:
 --     - delivery_orders ganha discount_cents / coupon_id / coupon_code
 --     - helper `private.coupon_resolve` valida o cupom (anon, sem gate de
---       membro) e calcula o desconto em centavos — fonte única de verdade
+--       membro) e calcula o desconto em centavos - fonte única de verdade
 --     - `private.delivery_create_order` aceita p_coupon_code e aplica o
 --       desconto ANTES de gravar o total (preço SEMPRE recalculado no
---       servidor — regra inegociável)
+--       servidor - regra inegociável)
 --     - `private.delivery_coupon_preview` devolve a prévia do desconto pro
 --       cliente ver "Cupom X: -R$ Y" antes de finalizar
 --
@@ -34,7 +34,7 @@ alter table public.delivery_orders
 
 -- ------------------------------------------------------------
 -- 2. HELPER: private.coupon_resolve (fonte única da validação)
---    Roda como SECURITY DEFINER (postgres) — lê public.coupons ignorando
+--    Roda como SECURITY DEFINER (postgres) - lê public.coupons ignorando
 --    RLS, então funciona para o anon que cria o pedido.
 --    NÃO incrementa times_used: quem incrementa é o chamador (create_order),
 --    assim a prévia (preview) não consume o limite do cupom.
@@ -114,7 +114,7 @@ revoke all on function private.coupon_resolve(uuid, text, int) from public, anon
 -- Só as RPCs de delivery (create/preview) usam; ninguém chama direto.
 
 -- ------------------------------------------------------------
--- 3. PRÉVIA DO CUPOM (anon) — o cliente vê o desconto antes de pedir.
+-- 3. PRÉVIA DO CUPOM (anon) - o cliente vê o desconto antes de pedir.
 --    Não grava nada e não consome o limite do cupom.
 -- ------------------------------------------------------------
 create or replace function private.delivery_coupon_preview(

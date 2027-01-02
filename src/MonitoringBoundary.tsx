@@ -9,7 +9,7 @@ type State = { failed: boolean };
  * botão de recarregar e registra o erro na monitoria (se ligada).
  *
  * Isso NÃO substitui o tratamento de erro dos dados (o app já tem fallbacks
- * de dados e mensagens traduzidas) — é só a última linha de defesa pra um
+ * de dados e mensagens traduzidas) - é só a última linha de defesa pra um
  * crash de render não passar em silêncio.
  */
 export default class MonitoringBoundary extends Component<Props, State> {
@@ -32,7 +32,7 @@ export default class MonitoringBoundary extends Component<Props, State> {
         </span>
         <h1 className="text-[22px] font-extrabold text-[#1e3d2c]">Algo saiu do trilho</h1>
         <p className="max-w-[420px] text-[13px] leading-6 text-[#7f8f82]">
-          Ocorreu um erro inesperado. Recarregue a página — se persistir, o problema já foi
+          Ocorreu um erro inesperado. Recarregue a página - se persistir, o problema já foi
           registrado automaticamente.
         </p>
         <button onClick={() => window.location.reload()} className="btn-primary">

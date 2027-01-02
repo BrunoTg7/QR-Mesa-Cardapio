@@ -123,7 +123,7 @@ export function usePublicMenu(slug: string | null): PublicMenuState {
         fetchProducts(found.id),
         fetchExtras(found.id),
         fetchTables(found.id),
-        // S5 (D10): mesmo efeito versionado do cardápio — sem canal de realtime.
+        // S5 (D10): mesmo efeito versionado do cardápio - sem canal de realtime.
         fetchSuggestions(found.id),
       ]);
       if (cancelled) return;
@@ -218,7 +218,7 @@ export function useTableOrders(tableUid: string | null, qrKey: string | null = n
   }, [tableUid]);
 
   // D-6 (migração 20): com a leitura amarrada ao segredo, o anon não recebe
-  // mais eventos de postgres_changes (RLS corta o canal) — o polling de 10 s
+  // mais eventos de postgres_changes (RLS corta o canal) - o polling de 10 s
   // mantém o status do aparelho do cliente vivo sem depender do Realtime.
   useEffect(() => {
     if (!tableUid) return;
@@ -231,7 +231,7 @@ export function useTableOrders(tableUid: string | null, qrKey: string | null = n
   return { orders, loading, reload };
 }
 
-// Fase 4 (S10): confirmação de pagamento vinda do gateway — o webhook só
+// Fase 4 (S10): confirmação de pagamento vinda do gateway - o webhook só
 // publica em payment_transactions depois de aprovar (e o canal restringe o
 // evento à própria mesa), então aqui vale qualquer mudança na tabela.
 export function useTablePayments(tableUid: string | null, onApproved: () => void) {
@@ -250,7 +250,7 @@ export function useTablePayments(tableUid: string | null, onApproved: () => void
   // D-6 (migração 20): o canal Realtime não entrega eventos de
   // payment_transactions para anon (sem policy de leitura), então o PWA
   // confere a conta em polling de 8 s enquanto a tela de pagamento está
-  // aberta — é o mesmo refetch do callback, idempotente.
+  // aberta - é o mesmo refetch do callback, idempotente.
   const callbackRef = useRef(onApproved);
   callbackRef.current = onApproved;
   useEffect(() => {
@@ -263,7 +263,7 @@ export function useTablePayments(tableUid: string | null, onApproved: () => void
 // Fase 1 (item 3): status das chamadas de garçom/conta da própria mesa no
 // cardápio, em polling de 10 s (mesmo desenho do useTableOrders: o anon não
 // recebe Realtime da tabela, sem grant de select). `available = false` enquanto
-// o banco não responder a RPC (migração 29 ausente ou mesa recusada) — aí o
+// o banco não responder a RPC (migração 29 ausente ou mesa recusada) - aí o
 // cardápio esconde os botões em vez de mostrar algo que sempre falharia.
 export function useTableWaiterCalls(tableUid: string | null, qrKey: string | null = null) {
   const [calls, setCalls] = useState<TableWaiterCall[]>([]);
@@ -272,7 +272,7 @@ export function useTableWaiterCalls(tableUid: string | null, qrKey: string | nul
 
   // Sem o gate `!supabase`: o próprio fetchTableWaiterCalls já devolve
   // { kind: "unavailable" } quando o client é null (backend sem env), então
-  // o available cai pra false do mesmo jeito — e o hook fica testável sem
+  // o available cai pra false do mesmo jeito - e o hook fica testável sem
   // precisar de VITE_SUPABASE_URL no ambiente (o CI sobe sem envs).
   useEffect(() => {
     if (!tableUid) {
@@ -308,7 +308,7 @@ export function useTableWaiterCalls(tableUid: string | null, qrKey: string | nul
   return { calls, available, reload };
 }
 
-// S10 Fase 5: toast do caixa quando o webhook aprova. Só UPDATE — o INSERT de
+// S10 Fase 5: toast do caixa quando o webhook aprova. Só UPDATE - o INSERT de
 // uma recepção manual já tem o aviso do próprio drawer, e a confirmação
 // pendente→approved do gateway sempre chega como UPDATE. O callback vai num
 // ref para o canal não se inscrever de novo a cada render do caixa.
@@ -414,7 +414,7 @@ export function usePanelData(restaurantId: string | null): PanelState {
       const [categoryRows, productRows, tableRows, extraRows, suggestionRows] = await Promise.all([
         fetchCategories(restaurantId),
         fetchProducts(restaurantId),
-        fetchTables(restaurantId),
+        fetchTables(restaurantId, { includeCounter: true }),
         fetchExtras(restaurantId),
         fetchSuggestions(restaurantId),
       ]);
@@ -564,7 +564,7 @@ export function usePanelData(restaurantId: string | null): PanelState {
       ([rows, suggestionRows]) => {
         if (cancelled) return;
         setProducts(rows);
-        // S5 (D10): os pares vêm junto do reload de produtos de sempre —
+        // S5 (D10): os pares vêm junto do reload de produtos de sempre -
         // depois do save, `reloadProducts()` já traz a configuração nova.
         setSuggestions(groupSuggestions(suggestionRows, rows));
       },
@@ -577,10 +577,10 @@ export function usePanelData(restaurantId: string | null): PanelState {
   useEffect(() => {
     if (!restaurantId || !supabase) return;
     let cancelled = false;
-    void fetchTables(restaurantId).then(async (rows) => {
+    void fetchTables(restaurantId, { includeCounter: true }).then(async (rows) => {
       if (cancelled) return;
       setTables(rows);
-      // S8: PIN de cada mesa vem junto do reload de mesas — "Liberar Mesa" e
+      // S8: PIN de cada mesa vem junto do reload de mesas - "Liberar Mesa" e
       // "Gerar novo PIN" chamam reloadTables() e o painel já mostra o código.
       const pinRows = await fetchTablePins(uidsOf(rows));
       if (!cancelled) setPins(pinRows);
@@ -653,7 +653,7 @@ export function usePanelData(restaurantId: string | null): PanelState {
   };
 }
 
-// Uids úteis das mesas com sessão/sem sessão — as 3 chamadas de PIN usam o
+// Uids úteis das mesas com sessão/sem sessão - as 3 chamadas de PIN usam o
 // mesmo filtro (toda mesa tem uid).
 function uidsOf(tables: Table[]): string[] {
   return tables.map((table) => table.uid).filter((uid): uid is string => Boolean(uid));

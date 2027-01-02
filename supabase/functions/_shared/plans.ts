@@ -1,9 +1,9 @@
-// Plano de assinatura POR RESTAURANTE no Mercado Pago (2026-10-18) —
+// Plano de assinatura POR RESTAURANTE no Mercado Pago (2026-10-18) -
 // compartilhado por duas funções:
 //
 //   - plans-checkout: checkout HOSPEDADO (init_point do plano, redirect);
-//   - plans-subscribe: checkout TRANSPARENTE (modal da landing — spec
-//     2026-10-23) — cria a preapproval com plano + card_token_id direto.
+//   - plans-subscribe: checkout TRANSPARENTE (modal da landing - spec
+//     2026-10-23) - cria a preapproval com plano + card_token_id direto.
 //
 // Integrações NOVAS do MP recusam preapproval sem plano (401 "This app
 // can't create preapprovals without a plan") e preapproval COM plano exige
@@ -14,7 +14,7 @@
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 
-// Fonte única de preço do plano — espelha PublicSite (`plans`) e a coluna
+// Fonte única de preço do plano - espelha PublicSite (`plans`) e a coluna
 // restaurants.monthly_price. Se o preço mudar, muda aqui e no rodapé da 15.
 export const PLANS: Record<string, { label: string; amount: number }> = {
   basico: { label: "Plano Básico", amount: 49.9 },
@@ -29,7 +29,7 @@ export async function ensureMpPlan(
   amount: number,
   restaurantId: string,
 ): Promise<MpPlanResult> {
-  const reason = `QR Mesa Cardápio — ${label}`;
+  const reason = `QR Mesa Cardápio - ${label}`;
   const headers = {
     Authorization: `Bearer ${accessToken}`,
     "Content-Type": "application/json",
@@ -54,7 +54,7 @@ export async function ensureMpPlan(
   }
 
   // 2) Plano novo da loja. `back_url` do plano NÃO aceita localhost (o MP
-  //    valida URL pública): o retorno de dev é manual — volta no painel e
+  //    valida URL pública): o retorno de dev é manual - volta no painel e
   //    clica "Já fiz o pagamento". Em produção, trocar pelo domínio real do
   //    site quando existir (PUT /preapproval_plan/{id} atualiza os planos
   //    já criados).

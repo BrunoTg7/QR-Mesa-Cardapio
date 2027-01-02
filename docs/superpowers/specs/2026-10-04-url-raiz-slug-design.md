@@ -1,7 +1,7 @@
-# URL pública na raiz — `qrmesacardapio.com.br/<slug>` (sem o prefixo `/cardapio/`)
+# URL pública na raiz - `qrmesacardapio.com.br/<slug>` (sem o prefixo `/cardapio/`)
 
 Data: 2026-10-04
-Status: **aprovado pelo usuário (2026-10-04)** — pronto para implementação
+Status: **aprovado pelo usuário (2026-10-04)** - pronto para implementação
 Specs relacionados: `2026-10-02-s3-qr-studio-design.md` (geração de QR), `2026-10-02-cardapio-publico-identidade-design.md`
 
 ## Objetivo
@@ -19,7 +19,7 @@ Restrições aprovadas pelo usuário:
 
 1. **Compatibilidade**: os links legados com `/cardapio/...` (QR impresso, compartilhamentos)
    continuam funcionando e são **redirecionados para o formato novo** (URL canônica única).
-2. **Slugs reservados**: nome de rota da plataforma não pode virar endereço de restaurante —
+2. **Slugs reservados**: nome de rota da plataforma não pode virar endereço de restaurante -
    o Settings **bloqueia** o save.
 
 ---
@@ -38,8 +38,8 @@ Restrições aprovadas pelo usuário:
   - `src/Settings.tsx:93` `shareUrl` + texto em `:577`
   - `src/PublicSite.tsx:51` `menuPath` (demo), `:730-731` links `mesaPath`
 - `src/App.tsx:93` `DEMO_SLUG = "casa-do-patio"`; `src/lib/realdata.ts:1133` `slugify`
-  produz apenas `[a-z0-9-]` (máx. 48) — define o charset do parser.
-- `vercel.json` já reescreve tudo para `/index.html` (SPA fallback) — nenhuma config de
+  produz apenas `[a-z0-9-]` (máx. 48) - define o charset do parser.
+- `vercel.json` já reescreve tudo para `/index.html` (SPA fallback) - nenhuma config de
   servidor é necessária; o redirect será **no cliente** para valer também no dev server.
 
 ---
@@ -48,13 +48,13 @@ Restrições aprovadas pelo usuário:
 
 ### 2.1 Formato novo
 
-`/<slug>`, `/<slug>/mesa`, `/<slug>/mesa/<n>` — slug lowercased antes de qualquer uso
+`/<slug>`, `/<slug>/mesa`, `/<slug>/mesa/<n>` - slug lowercased antes de qualquer uso
 (`/Restaurante-X/...` funciona e vira `/restaurante-x/...`).
 
 ### 2.2 Redirect do legado (no cliente)
 
 Ao montar o `App`, o `pathname` é canonicalizado antes de virar estado e o `history.replaceState`
-sincroniza a barra de endereço (idempotente — seguro com o duplo invoke do StrictMode):
+sincroniza a barra de endereço (idempotente - seguro com o duplo invoke do StrictMode):
 
 | Entrada | Saída |
 |---|---|
@@ -66,7 +66,7 @@ sincroniza a barra de endereço (idempotente — seguro com o duplo invoke do St
 | qualquer outra | mantida (após `normalizePath`, que já remove `/` final) |
 
 `query string` é preservada no redirect (`?table=...` do QR legado continua chegando).
-Navegação interna nunca gera caminho legado depois que os geradores forem trocados —
+Navegação interna nunca gera caminho legado depois que os geradores forem trocados -
 o redirect existe só para URL digitada/antiga.
 
 ### 2.3 Slugs reservados
@@ -85,7 +85,7 @@ Regras:
 - `canonicalPath()` ainda converte o legado ( `/cardapio/planos` → `/planos` ).
 - `casa-do-patio` é reservado porque o fluxo demo é hardcoded com esse slug.
 - `Settings` bloqueia o save quando `slugify(placeSlug)` cai na lista (mensagem: endereço
-  reservado, escolha outro). Lista declarada ao lado do parser — adicionar rota nova é uma
+  reservado, escolha outro). Lista declarada ao lado do parser - adicionar rota nova é uma
   edição só.
 
 ---
@@ -119,7 +119,7 @@ export function canonicalPath(path: string): string;          // legado -> novo 
 
 | Arquivo | Mudança |
 |---|---|
-| `src/lib/routes.ts` | **novo** — API da seção 3 |
+| `src/lib/routes.ts` | **novo** - API da seção 3 |
 | `src/App.tsx:93` | importa `DEMO_SLUG` (remove a constante local) |
 | `src/App.tsx:627` | `useState` inicial: `canonicalPath(normalizePath(pathname))` + `replaceState` (preserva `search`) |
 | `src/App.tsx:644-652` | 2 regex + `routeSlug`/`realSlug` viram `parsePublicRoute(path)`; demo = `slug === DEMO_SLUG && mode !== "menu"` |
@@ -136,10 +136,10 @@ export function canonicalPath(path: string): string;          // legado -> novo 
 
 ## 5. Casos de borda
 
-- `/` com `?table=` (QR legado) — inalterado (`legacyQr` continua tratado antes).
-- `/mesa` e `/mesa/...` (fluxo demo sem slug) — inalterados; `mesa` é reservado, então
+- `/` com `?table=` (QR legado) - inalterado (`legacyQr` continua tratado antes).
+- `/mesa` e `/mesa/...` (fluxo demo sem slug) - inalterados; `mesa` é reservado, então
   `parsePublicRoute("/mesa")` retorna `null` e não briga com o fluxo demo.
-- `/app`, `/super-admin` e subrotas — reservados; comportamento privado inalterado.
+- `/app`, `/super-admin` e subrotas - reservados; comportamento privado inalterado.
 - Slug inexistente → `RestaurantPage` já responde com o 404 de cardápio (D11 do S1), agora
   via `/<slug>`; a mensagem única (slug inexistente = cardápio suspenso) é mantida.
 - URL com maiúsculas ou barra final → normalizada antes do parse.
@@ -148,7 +148,7 @@ export function canonicalPath(path: string): string;          // legado -> novo 
 ## 6. Verificação / critérios de aceitação
 
 1. `npx tsc --noEmit`, `pnpm format`, `pnpm build` verdes.
-2. Dev server (Edge headless, rotas públicas — sem login):
+2. Dev server (Edge headless, rotas públicas - sem login):
    - `/cardapio/casa-do-patio` → barra vira `/casa-do-patio` e o demo renderiza;
    - `/cardapio/casa-do-patio/mesa/2?table=2` → fluxo demo com a query preservada;
    - `/casa-do-patio/mesa/2` → mesmo fluxo direto;
@@ -158,11 +158,11 @@ export function canonicalPath(path: string): string;          // legado -> novo 
 3. `rg '/cardapio' src` → só `routes.ts` (canonicalização/parse do legado).
 4. Settings com slug reservado (ex.: `planos`) → save bloqueado com erro.
 5. Antes do deploy: conferir no banco se algum `restaurants.slug` existente está na lista de
-   reservados (nesse caso a casa ficaria inacessível na raiz — renomear o slug dela).
+   reservados (nesse caso a casa ficaria inacessível na raiz - renomear o slug dela).
 
 ## Fora de escopo
 
-- Redirect 301 no servidor (`vercel.json`) e SEO/sitemap — o redirect canônico é no cliente.
+- Redirect 301 no servidor (`vercel.json`) e SEO/sitemap - o redirect canônico é no cliente.
 - Mudança de domínio/DNS e migração de QRs impressos em outro domínio (fora do caminho de
   origem: a URL usada é `window.location.origin`).
-- Regras de slug no banco — a validação é só no Settings.
+- Regras de slug no banco - a validação é só no Settings.

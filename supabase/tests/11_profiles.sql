@@ -1,4 +1,4 @@
--- 11_profiles.sql — diretório de perfis restrito (auditoria 2026-10-29, D-9)
+-- 11_profiles.sql - diretório de perfis restrito (auditoria 2026-10-29, D-9)
 --
 -- O que valida:
 --   1. autenticado lê o PRÓPRIO perfil e o dos COLEGAS de equipe (mesma loja);
@@ -89,7 +89,7 @@ select is(
 
 -- ---------------------------------------------------------------
 -- 6-7. RPC do diretório: dono/gerente acha por e-mail EXATO
---      (serve pra convidar quem ainda não é colega) — inclusive com
+--      (serve pra convidar quem ainda não é colega) - inclusive com
 --      caixa alta, porque a comparação é case-insensitive.
 -- ---------------------------------------------------------------
 reset role;

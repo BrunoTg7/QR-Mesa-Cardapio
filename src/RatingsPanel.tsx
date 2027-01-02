@@ -2,7 +2,7 @@
 //
 // Fecha o ciclo do NPS (S6): o cliente já nota a mesa (1-5) + comentário na
 // tela "thanks" e grava em `nps_ratings`. Este painel é a leitura que faltava
-// — o restaurante enxerga a média, a distribuição (1★ a 5★) e os comentários
+// - o restaurante enxerga a média, a distribuição (1★ a 5★) e os comentários
 // recentes. Sem edição: avaliação é do cliente, só leitura.
 import { useEffect, useMemo, useState } from "react";
 import { MessageSquare, Star, ThumbsUp } from "lucide-react";
@@ -202,7 +202,7 @@ export default function RatingsPanel({ restaurantId, tables = [] }: Props) {
               })}
             {ratings.filter((r) => r.comment.trim().length > 0).length === 0 && (
               <li className="rounded-xl border border-dashed border-[#dfe6dc] p-6 text-center text-[12px] text-[#9aa59a]">
-                Nenhum comentário por enquanto — só notas.
+                Nenhum comentário por enquanto - só notas.
               </li>
             )}
           </ul>

@@ -1,9 +1,8 @@
 // Predicado único de ativação (D16) + helpers de plano (Fase 4).
 // É a função mais perigosa do front: errar aqui é deixar cliente bloqueado
-// sem motivo ou dar painel de graça — por isso a matriz inteira de estados.
+// sem motivo ou dar painel de graça - por isso a matriz inteira de estados.
 import { describe, expect, it } from "vitest";
 import {
-  BASIC_TABLE_LIMIT,
   canVerify,
   planLabel,
   planPrice,
@@ -38,7 +37,7 @@ describe("subscriptionState", () => {
 
   it("coluna trial_ends_at que NÃO CHEGOU (undefined) = desconhecido (fail-open)", () => {
     // Enquanto a migração 04 não rodar, PostgREST não emite a chave e o painel
-    // precisa continuar abrindo — este é o contrato do fail-open.
+    // precisa continuar abrindo - este é o contrato do fail-open.
     expect(subscriptionState({ status: "teste" })).toBe("desconhecido");
   });
 
@@ -112,10 +111,10 @@ describe("helpers de plano", () => {
     expect(planPriceLabel("profissional")).toBe("89,90");
   });
 
-  it("tableLimit: 15 no Básico, ilimitado no Profissional", () => {
-    expect(tableLimit("basico")).toBe(BASIC_TABLE_LIMIT);
+  it("tableLimit: mesas ILIMITADAS em todos os planos (dono, 26/12/2026)", () => {
+    expect(tableLimit("basico")).toBeNull();
     expect(tableLimit("profissional")).toBeNull();
-    expect(tableLimit("qualquer")).toBe(BASIC_TABLE_LIMIT);
+    expect(tableLimit("qualquer")).toBeNull();
   });
 
   it("tableLimitMessage lembra o número do limite (texto único D8)", () => {
@@ -124,7 +123,7 @@ describe("helpers de plano", () => {
 });
 
 // Reconciliação do Mercado Pago (spec 2026-10-17): throttle sob demanda e
-// contrato de mensagens da §4. Tudo puro — a rede/storage moram no realdata.
+// contrato de mensagens da §4. Tudo puro - a rede/storage moram no realdata.
 describe("canVerify", () => {
   const WINDOW = 60_000;
 
@@ -177,7 +176,7 @@ describe("verifyMessage", () => {
   });
 
   it("outcome throttled cobra a espera de um minuto", () => {
-    expect(verifyMessage("throttled")).toBe("Verificação repetida — aguarde um minuto.");
+    expect(verifyMessage("throttled")).toBe("Verificação repetida - aguarde um minuto.");
   });
 
   it("erro 502 fala do gateway fora do ar", () => {

@@ -1,4 +1,4 @@
-// "Desconto no prato" — exibição do preço riscado.
+// "Desconto no prato" - exibição do preço riscado.
 //
 // Regra: o riscado (`<s>`) só aparece quando `compareAtPrice > price`. O
 // preço cobrado é sempre `price`. Usa `money()` + `textContent` porque o

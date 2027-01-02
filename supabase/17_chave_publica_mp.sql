@@ -1,7 +1,7 @@
--- 17_chave_publica_mp.sql — checkout transparente (2026-10-23).
+-- 17_chave_publica_mp.sql - checkout transparente (2026-10-23).
 --
 -- A public key do Mercado Pago entra no browser (SDK do form de cartão),
--- mas segue a MESMA regra do access token (14/15): nada no .env — mora em
+-- mas segue a MESMA regra do access token (14/15): nada no .env - mora em
 -- private.platform_secrets e é entregue pelo plans-checkout (verify-jwt).
 -- Linha única (id = true): trocar teste <-> produção = um UPDATE:
 --

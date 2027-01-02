@@ -1,7 +1,7 @@
 // Recibo A4 para empresa (spec 2026-12-24, follow-up do recibo funcional):
 // o MESMO ReceiptData do térmico vira um PDF com timbrado do emitente, nº do
 // recibo, itens, resumo financeiro, formas de pagamento, assinatura e aviso
-// "sem valor fiscal". jsPDF vetorial (mesmo motor do menuPdf.ts) — não
+// "sem valor fiscal". jsPDF vetorial (mesmo motor do menuPdf.ts) - não
 // depende de canvas, então funciona em qualquer navegador.
 //
 // Regra de ouro: nunca lança. PDF mal formado vira um jsPDF vazio; share
@@ -22,7 +22,7 @@ const when = (value: string | number | Date): string => {
 };
 
 /**
- * PDF A4 do recibo. Sempre devolve um jsPDF utilizável — falhas internas
+ * PDF A4 do recibo. Sempre devolve um jsPDF utilizável - falhas internas
  * (texto estourando página, emitente malformado) não derrubam a exportação.
  */
 export function buildReceiptA4(data: ReceiptData): jsPDF {
@@ -81,7 +81,7 @@ export function buildReceiptA4(data: ReceiptData): jsPDF {
       y += 4.2;
     }
 
-    // --- Filete + nº do recibo (a fonte "nº" é WinAnsi — o "№" viraria quadrado)
+    // --- Filete + nº do recibo (a fonte "nº" é WinAnsi - o "№" viraria quadrado)
     y += 2;
     pdf.setDrawColor(200, 200, 200);
     pdf.setLineWidth(0.3);
@@ -103,9 +103,9 @@ export function buildReceiptA4(data: ReceiptData): jsPDF {
     pdf.setTextColor(30, 30, 30);
     const who = data.person?.trim() || "Consumidor final";
     const place2 = data.table
-      ? ` — Mesa ${data.table}`
+      ? ` - Mesa ${data.table}`
       : data.billId
-        ? ` — Conta ${data.billId.slice(0, 8)}`
+        ? ` - Conta ${data.billId.slice(0, 8)}`
         : "";
     pdf.text(`Recebi de: ${who}${place2}`, margin, y, { maxWidth: contentWidth });
     y += 7;
@@ -232,7 +232,7 @@ export function downloadReceiptPdf(pdf: jsPDF, filename: string): void {
 /**
  * Compartilha o PDF via Web Share API (celular). Devolve true quando o sheet
  * foi exibido; false quando caiu no download (sem suporte, outro erro) ou o
- * usuário cancelou (AbortError — nesse caso NÃO baixa de volta).
+ * usuário cancelou (AbortError - nesse caso NÃO baixa de volta).
  */
 export async function shareReceiptPdf(pdf: jsPDF, filename: string): Promise<boolean> {
   try {

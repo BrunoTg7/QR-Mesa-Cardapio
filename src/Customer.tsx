@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,6 +20,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_PAYMENT_CONFIG,
   money,
@@ -34,6 +34,7 @@ import {
   type Status,
 } from "./data";
 import { copyText } from "./lib/clipboard";
+import { useTablePayments, useTableWaiterCalls } from "./lib/hooks";
 import { buildPixPayload, isValidPixKey } from "./lib/pix";
 import {
   closeBill,
@@ -44,11 +45,21 @@ import {
   type WaiterCallCreateResult,
   type WaiterCallType,
 } from "./lib/realdata";
-import { useTablePayments, useTableWaiterCalls } from "./lib/hooks";
 import { isOpenNow } from "./lib/schedule";
-import { DEFAULT_THEME, fontLinkHref, themeVars, type ThemeSettings } from "./lib/theme";
-import { QrStyled } from "./QrStyled";
+import {
+  contrastInk,
+  DEFAULT_THEME,
+  fontLinkHref,
+  themeVars,
+  type ThemeSettings,
+} from "./lib/theme";
 import Price from "./Price";
+import { QrStyled } from "./QrStyled";
+import {
+  ReelsFeedModal,
+  SocialProductCard,
+  useSocialMenuData,
+} from "./SocialProductCard";
 
 type Props = {
   table: number;
@@ -59,7 +70,7 @@ type Props = {
   setName: (name: string) => void;
   onOrder: (order: Order) => void;
   // Modo consulta (spec 2026-10-18): preview do painel com assinatura
-  // bloqueada — montar o carrinho pode, o envio trava (cozinha viva é o KDS).
+  // bloqueada - montar o carrinho pode, o envio trava (cozinha viva é o KDS).
   planBlocked?: boolean;
   extras?: CatalogExtra[];
   restaurantName?: string;
@@ -70,7 +81,7 @@ type Props = {
   publicUrl?: string;
   // S5: pares de venda cruzada (origem → ids em ordem). Vem do QR demo
   // (`data.ts`), do cardápio real (banco) ou do preview do painel. Sem prop o
-  // pop-up nunca abre — só o toast de sempre.
+  // pop-up nunca abre - só o toast de sempre.
   suggestions?: Record<string, string[]>;
   // S6: gatilho da tela de obrigado + NPS (D7). Prioridade sobre as outras
   // views. Vem de `guest.billClosed` no `QrCustomer`.
@@ -79,9 +90,13 @@ type Props = {
   onNpsDone?: () => void;
   // S6: grava a avaliação (best-effort, D8). Só o QR real passa; demo omite.
   onRate?: (rating: { score: number; comment: string; guestName: string }) => void;
-  // S6: botão "Fechar conta (demo)" na comanda — só o QR demo passa (D6).
+  // S6: botão "Fechar conta (demo)" na comanda - só o QR demo passa (D6).
   onCloseBill?: () => void;
-  // S8: gate da comanda (PIN da mesa, D1–D4). Sem prop não há gate — banco
+  // Preview dentro do painel (/app/customer): a casca da página já pinta o
+  // fundo do tema (cor + estampa) de ponta a ponta; aqui o root não repinta
+  // para não criar uma emenda entre os dois fundos.
+  embedded?: boolean;
+  // S8: gate da comanda (PIN da mesa, D1–D4). Sem prop não há gate - banco
   // antigo e preview do painel seguem o caminho de sempre.
   gate?: {
     enabled: boolean;
@@ -95,7 +110,7 @@ type Props = {
   comandaPin?: string;
   onOpenTable?: () => void;
   onVerifyPin?: (pin: string) => void;
-  // S8: localização obrigatória (D8). `state` vem do QrCustomer — geolocation
+  // S8: localização obrigatória (D8). `state` vem do QrCustomer - geolocation
   // real ou simulação do sandbox demo.
   gps?: { required: boolean; state: GpsState };
   // S9: texto da faixa de aviso do kick ("A mesa foi liberada pelo caixa."
@@ -111,11 +126,11 @@ type Props = {
     end: (beforeExpiry: boolean) => Promise<{ ok: boolean; error?: string }>;
   };
   // Fase 4 (S10): uid da mesa + id do restaurante para o fluxo de pagamento
-  // Pix do PWA (bill aberta, pix-charge, canal table-payments). Sem prop —
-  // demo e preview — o botão "Pagar com Pix" não aparece.
+  // Pix do PWA (bill aberta, pix-charge, canal table-payments). Sem prop -
+  // demo e preview - o botão "Pagar com Pix" não aparece.
   tableUid?: string | null;
   restaurantId?: string | null;
-  // D-6 (migração 20): segredo do QR da mesa — as leituras de pedidos e conta
+  // D-6 (migração 20): segredo do QR da mesa - as leituras de pedidos e conta
   // do PWA mandam junto para a RPC table_orders/table_bill validar. Sem prop
   // (demo/preview) não há chamada de rede nesses caminhos.
   qrKey?: string | null;
@@ -124,6 +139,10 @@ type Props = {
   // mesmo com prop o `available` do hook esconde tudo enquanto o banco não
   // responder a RPC da migração 29.
   onWaiterCall?: (type: WaiterCallType) => Promise<WaiterCallCreateResult>;
+  // P1 (migração 39): o cliente cancela o PRÓPRIO pedido na comanda -
+  // Aguardando/Preparando e dentro dos 60s (a janela é revalidada no
+  // servidor). Só o QR real passa; sem prop não há botão de cancelar.
+  onCancelOrder?: (orderId: string) => Promise<{ ok: boolean; error?: string }>;
 };
 const statusText: Record<Status, string> = {
   received: "Aguardando",
@@ -168,7 +187,7 @@ function Badge({ status }: { status: Status }) {
 }
 
 function ProductCard({ product, onClick }: { product: Product; onClick: () => void }) {
-  // D9 do spec S4: estoque zerado o produto CONTINUA visível — só perde o
+  // D9 do spec S4: estoque zerado o produto CONTINUA visível - só perde o
   // botão. D11: "Últimas N" é o gatilho de escassez, só entre 1 e 5.
   const stock = product.stockQty;
   const soldOut = stock === 0;
@@ -188,13 +207,15 @@ function ProductCard({ product, onClick }: { product: Product; onClick: () => vo
         aria-label={`Ver opções de ${product.name}`}
       >
         <div className="relative h-[190px] overflow-hidden bg-[var(--soft-bg)] sm:h-[200px]">
-          <img
-            src={product.image}
-            alt={product.name}
-            className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${
-              soldOut ? "opacity-70 saturate-50" : ""
-            }`}
-          />
+          {product.image && (
+            <img
+              src={product.image}
+              alt={product.name}
+              className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${
+                soldOut ? "opacity-70 saturate-50" : ""
+              }`}
+            />
+          )}
           <div className="absolute right-4 top-4 flex flex-col items-end gap-2">
             {product.popular && (
               <span className="flex items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1.5 text-[10px] font-bold text-[var(--text)] shadow-sm">
@@ -233,7 +254,7 @@ function ProductCard({ product, onClick }: { product: Product; onClick: () => vo
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-bold transition-colors ${
                 soldOut
                   ? "bg-[var(--soft-bg)] text-[var(--muted)] opacity-60"
-                  : "bg-[var(--soft-bg)] text-[var(--soft-fg)] group-hover:bg-[var(--accent)] group-hover:text-white"
+                  : "bg-[var(--soft-bg)] text-[var(--soft-fg)] group-hover:bg-[var(--accent)] group-hover:text-[var(--btn-fg)]"
               }`}
             >
               <Plus size={14} /> Adicionar
@@ -431,7 +452,7 @@ function IdleWarning({
 }
 
 // Fase 4 (S10): recorte da conta que o PWA precisa (fetchOpenBill não traz
-// status/scope; closeBill devolve BillSummary completo — ambos cabem aqui).
+// status/scope; closeBill devolve BillSummary completo - ambos cabem aqui).
 type PayBill = {
   billId: string;
   subtotal: number;
@@ -441,6 +462,10 @@ type PayBill = {
   total: number;
   paidAmount: number;
 };
+
+// P1: janela de cancelamento do cliente (60s após o pedido - o servidor
+// revalida; migração 39). A UI só mostra o botão enquanto a janela está aberta.
+const CANCEL_WINDOW_MS = 60_000;
 
 export default function Customer({
   table,
@@ -462,6 +487,7 @@ export default function Customer({
   onNpsDone,
   onRate,
   onCloseBill,
+  embedded = false,
   // S8
   gate,
   comandaPin,
@@ -476,6 +502,7 @@ export default function Customer({
   restaurantId = null,
   qrKey = null,
   onWaiterCall,
+  onCancelOrder,
 }: Props) {
   const venueName = restaurantName ?? "Casa do Pátio";
   // Cor do restaurante; sem identidade salva, o verde da marca.
@@ -483,6 +510,11 @@ export default function Customer({
   const themeStyle = style ?? DEFAULT_THEME;
   const vars = themeVars(themeStyle, accentColor);
   const fontHref = fontLinkHref(themeStyle);
+  // Tinta do hero: contraste com a cor do restaurante (accent claro pede texto
+  // escuro - o branco fixo sumiria). A entrada usa a foto do dono ou a primeira
+  // do cardápio; sem nenhuma, o herói fica só com o texto.
+  const heroInk = contrastInk(accentColor);
+  const entranceImage = themeStyle.entranceImage || products[0]?.image || null;
   const [view, setView] = useState<"menu" | "orders" | "identify" | "pay">(
     startAtIdentification ? "identify" : "menu",
   );
@@ -492,11 +524,38 @@ export default function Customer({
   const identified = Boolean(name.trim());
   // S8: o gate vem antes da identificação: enquanto a comanda não está aberta
   // não há o que identificar (D4/D21), e a aba anônima de teste precisa cair
-  // direto no gate (D4/D20). Quem pula o gate — equipe logada com a comanda
-  // em uso — recebe `gate = undefined` do QrCustomer, então só `enabled`
+  // direto no gate (D4/D20). Quem pula o gate - equipe logada com a comanda
+  // em uso - recebe `gate = undefined` do QrCustomer, então só `enabled`
   // decide aqui: uma mesa livre mostra o "Abrir comanda" para todo mundo.
   const gated = gate?.enabled ? gate.view : null;
   const activeView = billClosed ? "thanks" : (gated ?? (identified ? view : "identify"));
+
+  // P1: tique de 1s enquanto a comanda está aberta - mantém a contagem
+  // regressiva do cancelamento honesta sem depender do polling de 10s.
+  const [cancelNow, setCancelNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (activeView !== "orders") return;
+    const id = window.setInterval(() => setCancelNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeView]);
+
+  // P1: "Cancelar pedido" na comanda - só os próprios pedidos, Aguardando/
+  // Preparando, dentro dos 60s (o servidor revalida tudo). Sucesso: o App
+  // recarrega a comanda e o pedido desaparece (RPC devolve só abertos).
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelCandidate, setCancelCandidate] = useState<Order | null>(null);
+  const cancelOwnOrder = (order: Order) => {
+    if (!onCancelOrder || cancelBusy) return;
+    setCancelCandidate(order);
+  };
+  const confirmCancelOwnOrder = async () => {
+    if (!onCancelOrder || !cancelCandidate || cancelBusy) return;
+    setCancelBusy(true);
+    const result = await onCancelOrder(cancelCandidate.id);
+    setCancelBusy(false);
+    setCancelCandidate(null);
+    setNotice(result.ok ? "Pedido cancelado." : (result.error ?? "Não foi possível cancelar."));
+  };
 
   // S9 (depuração): o App já mandou o relógio mas a view pode segurar o modal
   // (ele só entra em "menu"/"orders"). Log do lado de cá cobre esse pedaço.
@@ -525,12 +584,13 @@ export default function Customer({
     if (gate?.busy) return;
     const next = `${pinDraft}${digit}`.slice(0, 4);
     setPinDraft(next);
-    // 4 dígitos já dispara a conferência — a casa não tem botão de enviar.
+    // 4 dígitos já dispara a conferência - a casa não tem botão de enviar.
     if (next.length === 4) onVerifyPin?.(next);
   };
   const [category, setCategory] = useState("Todos");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Product | null>(null);
+  const social = useSocialMenuData(restaurantId);
   const [cartOpen, setCartOpen] = useState(false);
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [quantity, setQuantity] = useState(1);
@@ -595,7 +655,7 @@ export default function Customer({
   const [comment, setComment] = useState("");
   const [ratingSent, setRatingSent] = useState(false);
   // S5: pop-up de venda cruzada. Guardamos o produto de origem junto do
-  // recorte de ids já filtrado na hora de abrir (D9) — assim a linha continua
+  // recorte de ids já filtrado na hora de abrir (D9) - assim a linha continua
   // na tela virando "✓ No carrinho" em vez de sumir do meio do popup.
   const [suggestion, setSuggestion] = useState<{ source: Product; ids: string[] } | null>(null);
   // Origens dispensadas nesta sessão (D8): a mesma origem não reabre até a
@@ -625,13 +685,13 @@ export default function Customer({
     setRatingSent(false);
   }, [billClosed]);
   // S6 (D11): quando o nome muda (limpa guest no onNpsDone), zera o rascunho
-  // do formulário de identificação — evita voltar pré-preenchido.
+  // do formulário de identificação - evita voltar pré-preenchido.
   useEffect(() => {
     setDraftName(name);
   }, [name]);
   const tableOrders = orders.filter((order) => order.table === table);
   // S4 (D12): primeira filtragem é disponibilidade + janela de venda. É ela que
-  // alimenta os chips de categoria — antes da seleção e da busca, senão o
+  // alimenta os chips de categoria - antes da seleção e da busca, senão o
   // próprio chip selecionado sumiria quando a janela fechar.
   const listed = products.filter((product) => product.available && isOpenNow(product.windows));
   const chipCategories = [...new Set(listed.map((product) => product.category))];
@@ -690,7 +750,7 @@ export default function Customer({
     setCart(nextCart);
     setSelected(null);
     // D4: o popup abre no fim do addItem. D7: havendo sugestão válida ele
-    // substitui o toast — o título dele já confirma o que foi adicionado.
+    // substitui o toast - o título dele já confirma o que foi adicionado.
     const ids = suggestionIdsFor(selected, nextCart);
     if (ids.length && !dismissedSources.current.has(selected.id)) {
       setNotice("");
@@ -700,7 +760,7 @@ export default function Customer({
     setNotice(`${selected.name} adicionado ao carrinho`);
     window.setTimeout(() => setNotice(""), 3000);
   };
-  // D5: tocar na sugestão adiciona direto — mesmo `OrderItem` de sempre, sem
+  // D5: tocar na sugestão adiciona direto - mesmo `OrderItem` de sempre, sem
   // modal e sem toast enquanto o popup está aberto.
   const addSuggestion = (product: Product) => {
     setCart([
@@ -723,7 +783,7 @@ export default function Customer({
     setSuggestion(null);
   };
   // S8 (D8): fora do raio definido no painel o pedido não sai. `unverified`
-  // (permissão negada, timeout ou raio sem coordenada) segue permitido — só
+  // (permissão negada, timeout ou raio sem coordenada) segue permitido - só
   // marca o pedido para conferência na cozinha.
   const gpsBlocked = Boolean(gps?.required && gps.state === "outside");
   const submitOrder = () => {
@@ -778,7 +838,7 @@ export default function Customer({
     };
   }, [restaurantId]);
 
-  // Extrato da conta aberta — "a view orders ganha o resumo ... se houver"
+  // Extrato da conta aberta - "a view orders ganha o resumo ... se houver"
   // (spec Fase 4). A mesma leitura alimenta a view pay.
   useEffect(() => {
     if (!tableUid || (view !== "orders" && view !== "pay")) return;
@@ -800,7 +860,7 @@ export default function Customer({
 
   // Confirmação do gateway: o webhook aprova a transação da mesa e o canal
   // `table-payments:{tableUid}` entrega o evento. Conta quitada saiu do
-  // filtro "aberta" — aí conferimos se sobrou pedido para distinguir de
+  // filtro "aberta" - aí conferimos se sobrou pedido para distinguir de
   // "caixa liberou a mesa sem faturar" (banco antigo nem publica a tabela,
   // então este ramo não existe lá).
   const handlePayEvent = useCallback(() => {
@@ -834,7 +894,7 @@ export default function Customer({
   ).padStart(2, "0")}`;
 
   // Gerar o QR: abre a conta pendente se ainda não houver (D7 força
-  // status pending para quem não é equipe) e emite o código — dinâmico
+  // status pending para quem não é equipe) e emite o código - dinâmico
   // (Mercado Pago, espera webhook) ou estático (payload local, baixa manual).
   const generatePix = async () => {
     if (!tableUid || !restaurantId || payBusy || !payCfg) return;
@@ -874,7 +934,7 @@ export default function Customer({
         setPayNow(Date.now());
       } else {
         // Pix estático (MVP gratuito): payload EMV montado no aparelho (Fase
-        // 3A), sem gateway e sem webhook — a baixa é do caixa, pelo comprovante.
+        // 3A), sem gateway e sem webhook - a baixa é do caixa, pelo comprovante.
         setPayQr(
           buildPixPayload({
             key: payCfg.staticPixKey ?? "",
@@ -903,44 +963,49 @@ export default function Customer({
   };
 
   return (
-    <div className="menu" style={vars}>
+    <div
+      className="menu"
+      style={
+        embedded
+          ? { ...vars, backgroundColor: "transparent", backgroundImage: "none" }
+          : vars
+      }
+    >
       {fontHref && <link rel="stylesheet" href={fontHref} />}
       <div className="mb-7 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.15em] text-[#6d8c5b]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#82bc60]" /> Experiência do cliente
+          <div className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.15em] text-[var(--muted)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" /> Experiência do cliente
           </div>
           <h1 className="page-title">
             Cardápio digital{" "}
-            <span className="font-normal text-[#a8b0a7]">
-              / Mesa {String(table).padStart(2, "0")}
-            </span>
+            <span className="font-normal opacity-55">/ Mesa {String(table).padStart(2, "0")}</span>
           </h1>
-          <p className="mt-2 text-[13px] text-[#89928a]">
+          <p className="mt-2 text-[13px] text-[var(--muted)]">
             Uma experiência deliciosa, do primeiro clique ao último pedido.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {/* S8: banner do PIN (spec — "PIN da Mesa: 4821 · Compartilhe com
+          {/* S8: banner do PIN (spec - "PIN da Mesa: 4821 · Compartilhe com
           seus amigos"). Fica no cabeçalho, visível em qualquer tela e em
           qualquer view, enquanto este aparelho tiver o código: quem abriu a
           comanda ou a equipe logada (que lê o PIN no banco). */}
           {comandaPin && (
             <span
-              className="flex items-center gap-2 rounded-xl px-4 py-3 text-[13px] font-extrabold tracking-[0.14em] text-white"
+              className="flex items-center gap-2 rounded-xl px-4 py-3 text-[13px] font-extrabold tracking-[0.14em] text-[var(--btn-fg)]"
               style={{ background: accentColor }}
             >
               <Lock size={16} />
               PIN {comandaPin}
-              <span className="text-[11px] font-semibold tracking-normal text-white/75">
+              <span className="text-[11px] font-semibold tracking-normal opacity-75">
                 · Compartilhe com seus amigos
               </span>
             </span>
           )}
-          <span className="flex items-center gap-2 rounded-xl border border-[#e8eae5] bg-white px-4 py-3 text-[12px] font-semibold text-[#385844]">
+          <span className="flex items-center gap-2 rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 text-[12px] font-semibold text-[var(--text)]">
             <MapPin size={16} /> Você está na Mesa {String(table).padStart(2, "0")}
           </span>
-          {/* S8 (D8): chip de localização — só quando o raio está ligado no
+          {/* S8 (D8): chip de localização - só quando o raio está ligado no
           painel. `unverified` (sem permissão/timeout) continua podendo pedir,
           mas deixa a marcação para a conferência da cozinha. */}
           {gps?.required && (
@@ -964,14 +1029,14 @@ export default function Customer({
           {identified && activeView === "menu" && (
             <button
               onClick={() => setView("orders")}
-              className="flex items-center gap-2 rounded-xl border border-[#e8eae5] bg-white px-4 py-3 text-[12px] font-semibold text-[#385844] transition-colors hover:bg-[#f3f6f1]"
+              className="flex items-center gap-2 rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 text-[12px] font-semibold text-[var(--text)] transition-colors hover:bg-[var(--soft-bg)]"
             >
               <ShoppingBag size={16} /> Ver comanda
             </button>
           )}
           {/* Fase 1 (item 3): chamar garçom / pedir a conta. Pill quando já
           existe chamada (aberta = em andamento; atendida na janela de 30 min
-          da RPC, que devolve "Atendido ✓") e botão quando não existe — o
+          da RPC, que devolve "Atendido ✓") e botão quando não existe - o
           `available` do hook esconde tudo sem a migração 29. */}
           {identified && activeView === "menu" && onWaiterCall && waiter.available && (
             <>
@@ -984,7 +1049,7 @@ export default function Customer({
                 <button
                   onClick={() => void callWaiter("waiter")}
                   disabled={waiterBusy}
-                  className="flex items-center gap-2 rounded-xl px-4 py-3 text-[12px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                  className="flex items-center gap-2 rounded-xl px-4 py-3 text-[12px] font-bold text-[var(--btn-fg)] transition-opacity hover:opacity-90 disabled:opacity-60"
                   style={{ background: accentColor }}
                 >
                   <BellRing size={16} /> Chamar garçom
@@ -999,7 +1064,7 @@ export default function Customer({
                 <button
                   onClick={() => void callWaiter("bill")}
                   disabled={waiterBusy}
-                  className="flex items-center gap-2 rounded-xl px-4 py-3 text-[12px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                  className="flex items-center gap-2 rounded-xl px-4 py-3 text-[12px] font-bold text-[var(--btn-fg)] transition-opacity hover:opacity-90 disabled:opacity-60"
                   style={{ background: accentColor }}
                 >
                   <Receipt size={16} /> Pedir a conta
@@ -1011,7 +1076,7 @@ export default function Customer({
             <>
               <button
                 onClick={copyPublicUrl}
-                className="flex items-center gap-2 rounded-xl border border-[#e8eae5] bg-white px-4 py-3 text-[12px] font-semibold text-[#385844] transition-colors hover:bg-[#f3f6f1]"
+                className="flex items-center gap-2 rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 text-[12px] font-semibold text-[var(--text)] transition-colors hover:bg-[var(--soft-bg)]"
               >
                 {copied ? <Check size={16} /> : <Copy size={16} />}
                 {copied ? "Link copiado!" : "Copiar link"}
@@ -1021,7 +1086,7 @@ export default function Customer({
                 target="_blank"
                 rel="noreferrer"
                 style={{ background: accent }}
-                className="flex items-center gap-2 rounded-xl px-4 py-3 text-[12px] font-semibold text-white transition-transform hover:-translate-y-0.5"
+                className="flex items-center gap-2 rounded-xl px-4 py-3 text-[12px] font-semibold text-[var(--btn-fg)] transition-transform hover:-translate-y-0.5"
               >
                 <ExternalLink size={16} /> Abrir link
               </a>
@@ -1053,6 +1118,19 @@ export default function Customer({
       {/* S6: tela de obrigado + NPS 1-5 (D3, D10). Prioridade sobre as demais views (D7). */}
       {activeView === "thanks" ? (
         <div className="grid min-h-[550px] overflow-hidden rounded-[24px] border border-[var(--card-border)] bg-[var(--card-bg)] lg:grid-cols-2">
+          {/* Celular: a imagem de entrada vira faixa no topo do cartão (o painel
+              da direita só existe em lg+). Sem cadastro, `entranceImage` já cai
+              na primeira foto do cardápio - a promessa da config. */}
+          {entranceImage && (
+            <div className="relative h-44 overflow-hidden rounded-t-[24px] lg:hidden">
+              <img
+                src={entranceImage}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
+            </div>
+          )}
           <div className="flex flex-col justify-center p-7 sm:p-12 lg:p-16">
             <div className="mb-7 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--btn-fg)]">
               <Check size={23} />
@@ -1140,11 +1218,13 @@ export default function Customer({
             className="relative hidden min-h-[550px] lg:block"
             style={{ background: accentColor }}
           >
-            <img
-              src={products[0]?.image}
-              alt="Hambúrguer servido no restaurante"
-              className="absolute inset-0 h-full w-full object-cover opacity-75"
-            />
+            {entranceImage && (
+              <img
+                src={entranceImage}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover opacity-75"
+              />
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
             <div className="absolute bottom-10 left-10 text-white">
               <p className="text-[11px] font-bold tracking-[0.2em] text-white/80">
@@ -1156,14 +1236,27 @@ export default function Customer({
             </div>
           </div>
         </div>
-      ) : // S8 (D1): mesa sem comanda aberta — abrir é ação de mesa, não de
+      ) : // S8 (D1): mesa sem comanda aberta - abrir é ação de mesa, não de
       // pessoa. A casa só existe quando o gate do QrCustomer está ligado.
       activeView === "open" ? (
         <div className="grid min-h-[550px] overflow-hidden rounded-[24px] border border-[var(--card-border)] bg-[var(--card-bg)] lg:grid-cols-2">
+          {/* Celular: a imagem de entrada vira faixa no topo do cartão (o painel
+              da direita só existe em lg+). Sem cadastro, `entranceImage` já cai
+              na primeira foto do cardápio - a promessa da config. */}
+          {entranceImage && (
+            <div className="relative h-44 overflow-hidden rounded-t-[24px] lg:hidden">
+              <img
+                src={entranceImage}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
+            </div>
+          )}
           <div className="flex flex-col justify-center p-7 sm:p-12 lg:p-16">
             <div
               style={{ background: accentColor }}
-              className="mb-7 flex h-12 w-12 items-center justify-center rounded-2xl text-white"
+              className="mb-7 flex h-12 w-12 items-center justify-center rounded-2xl text-[var(--btn-fg)]"
             >
               <Lock size={23} />
             </div>
@@ -1197,11 +1290,13 @@ export default function Customer({
             style={{ background: accentColor }}
             className="relative hidden min-h-[550px] lg:block"
           >
-            <img
-              src={products[0]?.image}
-              alt="Hambúrguer servido no restaurante"
-              className="absolute inset-0 h-full w-full object-cover opacity-75"
-            />
+            {entranceImage && (
+              <img
+                src={entranceImage}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover opacity-75"
+              />
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
             <div className="absolute bottom-10 left-10 text-white">
               <p className="text-[11px] font-bold tracking-[0.2em] text-white/80">
@@ -1215,10 +1310,23 @@ export default function Customer({
         </div>
       ) : activeView === "pin" ? (
         <div className="grid min-h-[550px] overflow-hidden rounded-[24px] border border-[var(--card-border)] bg-[var(--card-bg)] lg:grid-cols-2">
+          {/* Celular: a imagem de entrada vira faixa no topo do cartão (o painel
+              da direita só existe em lg+). Sem cadastro, `entranceImage` já cai
+              na primeira foto do cardápio - a promessa da config. */}
+          {entranceImage && (
+            <div className="relative h-44 overflow-hidden rounded-t-[24px] lg:hidden">
+              <img
+                src={entranceImage}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
+            </div>
+          )}
           <div className="flex flex-col justify-center p-7 sm:p-12 lg:p-16">
             <div
               style={{ background: accentColor }}
-              className="mb-7 flex h-12 w-12 items-center justify-center rounded-2xl text-white"
+              className="mb-7 flex h-12 w-12 items-center justify-center rounded-2xl text-[var(--btn-fg)]"
             >
               <Lock size={23} />
             </div>
@@ -1242,7 +1350,7 @@ export default function Customer({
               Digite o PIN da mesa.
             </h2>
             <p className="mt-5 max-w-sm text-[14px] leading-7 text-[var(--muted)]">
-              Esta mesa já está em uso. Quem abriu a comanda tem o PIN de 4 dígitos — é só digitar
+              Esta mesa já está em uso. Quem abriu a comanda tem o PIN de 4 dígitos - é só digitar
               para entrar.
             </p>
             <div className="mt-8 flex gap-3" aria-label="PIN de 4 dígitos">
@@ -1313,11 +1421,13 @@ export default function Customer({
             style={{ background: accentColor }}
             className="relative hidden min-h-[550px] lg:block"
           >
-            <img
-              src={products[0]?.image}
-              alt="Hambúrguer servido no restaurante"
-              className="absolute inset-0 h-full w-full object-cover opacity-75"
-            />
+            {entranceImage && (
+              <img
+                src={entranceImage}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover opacity-75"
+              />
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
             <div className="absolute bottom-10 left-10 text-white">
               <p className="text-[11px] font-bold tracking-[0.2em] text-white/80">
@@ -1331,15 +1441,28 @@ export default function Customer({
         </div>
       ) : activeView === "identify" ? (
         <div className="grid min-h-[550px] overflow-hidden rounded-[24px] border border-[var(--card-border)] bg-[var(--card-bg)] lg:grid-cols-2">
+          {/* Celular: a imagem de entrada vira faixa no topo do cartão (o painel
+              da direita só existe em lg+). Sem cadastro, `entranceImage` já cai
+              na primeira foto do cardápio - a promessa da config. */}
+          {entranceImage && (
+            <div className="relative h-44 overflow-hidden rounded-t-[24px] lg:hidden">
+              <img
+                src={entranceImage}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
+            </div>
+          )}
           <div className="flex flex-col justify-center p-7 sm:p-12 lg:p-16">
             <div
               style={{ background: accentColor }}
-              className="mb-7 flex h-12 w-12 items-center justify-center rounded-2xl text-white"
+              className="mb-7 flex h-12 w-12 items-center justify-center rounded-2xl text-[var(--btn-fg)]"
             >
               <Users size={23} />
             </div>
             <span className="eyebrow" style={{ color: accentColor }}>
-              BEM-VINDO À {venueName.toUpperCase()}
+              BEM-VINDO AO CARDÁPIO DE {venueName.toUpperCase()}
             </span>
             <h2 className="mt-3 max-w-md text-[38px] font-extrabold leading-[1.12] tracking-[-0.05em] text-[var(--text)] sm:text-[48px]">
               Sente-se. O resto é com a gente.
@@ -1380,8 +1503,9 @@ export default function Customer({
               >
                 Entrar no Cardápio <ArrowRight size={17} />
               </button>
-              <p className="mt-4 text-center text-[11px] text-[var(--muted)]">
-                Ao continuar, você entra na comanda da Mesa {String(table).padStart(2, "0")}.
+              <p className="mt-4 text-center text-[11px] leading-5 text-[var(--muted)]">
+                Ao continuar, você entra na comanda da Mesa {String(table).padStart(2, "0")}. Seu
+                nome é usado por {venueName} apenas para identificar os pedidos na comanda.
               </p>
               {identified && (
                 <button
@@ -1398,11 +1522,13 @@ export default function Customer({
             style={{ background: accentColor }}
             className="relative hidden min-h-[550px] lg:block"
           >
-            <img
-              src={products[0]?.image}
-              alt="Hambúrguer servido no restaurante"
-              className="absolute inset-0 h-full w-full object-cover opacity-75"
-            />
+            {entranceImage && (
+              <img
+                src={entranceImage}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover opacity-75"
+              />
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
             <div className="absolute bottom-10 left-10 text-white">
               <p className="text-[11px] font-bold tracking-[0.2em] text-white/80">
@@ -1425,7 +1551,7 @@ export default function Customer({
                 </p>
               </div>
               <span className="rounded-full bg-[var(--soft-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--soft-fg)]">
-                {people.length} pessoas
+                {people.length} {people.length === 1 ? "pessoa" : "pessoas"}
               </span>
             </div>
             <div className="space-y-4">
@@ -1459,41 +1585,78 @@ export default function Customer({
                         {money(personOrders.reduce((sum, order) => sum + orderTotal(order), 0))}
                       </span>
                     </div>
+                    {/* P1: bloco POR PEDIDO (antes era flatMap de itens) - o
+                        badge e o total sobem pro cabeçalho, e o "Cancelar
+                        pedido" (próprio, Aguardando/Preparando, ≤60s) mora
+                        aqui dentro. */}
                     <div className="space-y-4">
-                      {personOrders.flatMap((order) =>
-                        order.items.map((item) => (
+                      {personOrders.map((order) => {
+                        const mine = order.name === name.trim();
+                        const elapsed = cancelNow - order.createdAt;
+                        const cancellable =
+                          Boolean(onCancelOrder) &&
+                          mine &&
+                          (order.status === "received" || order.status === "preparing") &&
+                          elapsed < CANCEL_WINDOW_MS;
+                        const secondsLeft = Math.max(
+                          0,
+                          Math.ceil((CANCEL_WINDOW_MS - elapsed) / 1000),
+                        );
+                        return (
                           <div
-                            key={item.id}
-                            className="flex flex-wrap items-center justify-between gap-3"
+                            key={order.id}
+                            className="rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] p-4"
                           >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface)] text-[11px] font-bold text-[var(--text)]">
-                                {item.quantity}x
-                              </span>
-                              <div>
-                                <p className="text-[12px] font-semibold text-[var(--text)]">
-                                  {item.name}
-                                </p>
-                                <p className="mt-0.5 text-[10px] text-[var(--muted)]">
-                                  {item.extras.join(", ") || "Sem adicionais"}
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-4">
+                            <div className="flex items-center justify-between gap-3">
                               <Badge status={order.status} />
-                              <span className="w-[65px] text-right text-[12px] font-semibold text-[var(--price)]">
-                                {money(item.price * item.quantity)}
+                              <span className="text-[13px] font-bold text-[var(--price)]">
+                                {money(orderTotal(order))}
                               </span>
                             </div>
+                            <div className="mt-3 space-y-2">
+                              {order.items.map((item) => (
+                                <div
+                                  key={item.id}
+                                  className="flex flex-wrap items-center justify-between gap-3"
+                                >
+                                  <div className="flex items-center gap-3">
+                                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface)] text-[11px] font-bold text-[var(--text)]">
+                                      {item.quantity}x
+                                    </span>
+                                    <div>
+                                      <p className="text-[12px] font-semibold text-[var(--text)]">
+                                        {item.name}
+                                      </p>
+                                      <p className="mt-0.5 text-[10px] text-[var(--muted)]">
+                                        {item.extras.join(", ") || "Sem adicionais"}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span className="w-[65px] text-right text-[12px] font-semibold text-[var(--price)]">
+                                    {money(item.price * item.quantity)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                            {cancellable && (
+                              <button
+                                type="button"
+                                onClick={() => void cancelOwnOrder(order)}
+                                disabled={cancelBusy}
+                                className="mt-3 flex w-full items-center justify-center gap-2 rounded-[var(--btn-radius)] border border-[#f0d6c9] bg-[#fff7f4] px-3 py-2.5 text-[11px] font-bold text-[#b0543c] transition-colors hover:bg-[#ffefe9] disabled:opacity-50"
+                              >
+                                Cancelar pedido · mais {secondsLeft}s
+                              </button>
+                            )}
                           </div>
-                        )),
-                      )}
+                        );
+                      })}
                     </div>
                   </div>
                 );
               })}
             </div>
-            {/* S6 (D6): botão demo "Fechar conta" — só aparece no QR demo
+            {/* S6 (D6): botão demo "Fechar conta" - só aparece no QR demo
             (onCloseBill passado) e quando há pedidos na mesa. */}
             {onCloseBill && people.length > 0 && (
               <button
@@ -1510,7 +1673,7 @@ export default function Customer({
             </div>
             <p className="mt-6 text-[12px] text-white/60">TOTAL ACUMULADO DA MESA</p>
             <p className="mt-1 text-[32px] font-bold tracking-[-0.04em]">{money(total)}</p>
-            {/* Fase 4 (S10): resumo da conta aberta — "se houver" bill no banco. */}
+            {/* Fase 4 (S10): resumo da conta aberta - "se houver" bill no banco. */}
             {payBill && (
               <div className="mt-4 space-y-1.5 rounded-xl bg-white/8 p-3.5 text-[12px]">
                 <div className="flex justify-between text-white/75">
@@ -1543,7 +1706,7 @@ export default function Customer({
             )}
             <div className="my-6 h-px bg-white/15" />
             <p className="text-[12px] leading-relaxed text-white/65">
-              Pague direto pelo celular com Pix ou finalize no caixa — e pode continuar pedindo.
+              Pague direto pelo celular com Pix ou finalize no caixa - e pode continuar pedindo.
             </p>
             {payEnabled && (
               <button
@@ -1569,7 +1732,7 @@ export default function Customer({
           </div>
         </div>
       ) : activeView === "pay" ? (
-        /* Fase 4 (S10): checkout Pix no PWA — spec 307-415. Fluxo: abrir
+        /* Fase 4 (S10): checkout Pix no PWA - spec 307-415. Fluxo: abrir
         conta pendente → QR (dinâmico MP/estático local) → canal
         table-payments → "Pagamento confirmado 🟢" → pedidos fecham → thanks. */
         <div className="mx-auto max-w-[560px]">
@@ -1594,7 +1757,7 @@ export default function Customer({
             </div>
           </div>
           {!tableUid || !restaurantId ? (
-            <div className="empty-state">Pagamento Pix indisponível — fale com a equipe.</div>
+            <div className="empty-state">Pagamento Pix indisponível - fale com a equipe.</div>
           ) : !payCfg ? (
             <div className="empty-state">Carregando…</div>
           ) : payConfirmed ? (
@@ -1607,7 +1770,7 @@ export default function Customer({
               </h2>
               <p className="mt-3 text-[13px] leading-6 text-[var(--muted)]">
                 Recebemos o Pix da mesa {String(table).padStart(2, "0")}. Já estamos finalizando sua
-                conta — obrigado!
+                conta - obrigado!
               </p>
             </div>
           ) : (
@@ -1653,7 +1816,7 @@ export default function Customer({
                   </div>
                 ) : (
                   <p className="mt-3 text-[13px] leading-6 text-[var(--muted)]">
-                    A conta ainda não foi aberta. Gere o código Pix e ela abre junto — os pedidos da
+                    A conta ainda não foi aberta. Gere o código Pix e ela abre junto - os pedidos da
                     mesa entram no mesmo valor.
                   </p>
                 )}
@@ -1692,7 +1855,7 @@ export default function Customer({
                           <button
                             onClick={() => void generatePix()}
                             disabled={payBusy}
-                            className="mt-3 w-full justify-center rounded-xl bg-[var(--accent)] px-4 py-3 text-[13px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                            className="mt-3 w-full justify-center rounded-xl bg-[var(--accent)] px-4 py-3 text-[13px] font-bold text-[var(--btn-fg)] transition-opacity hover:opacity-90 disabled:opacity-60"
                           >
                             {payBusy ? "Gerando..." : "Gerar novo código"}
                           </button>
@@ -1722,13 +1885,13 @@ export default function Customer({
                 <button
                   onClick={() => void generatePix()}
                   disabled={payBusy}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3.5 text-[14px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3.5 text-[14px] font-bold text-[var(--btn-fg)] transition-opacity hover:opacity-90 disabled:opacity-60"
                 >
                   <QrCode size={17} /> {payBusy ? "Gerando..." : "Gerar código Pix"}
                 </button>
               ) : (
                 <p className="rounded-xl bg-[var(--soft-bg)] px-4 py-3 text-center text-[12px] font-semibold text-[var(--soft-fg)]">
-                  Pix indisponível para esta mesa — fale com a equipe para pagar no caixa.
+                  Pix indisponível para esta mesa - fale com a equipe para pagar no caixa.
                 </p>
               )}
             </div>
@@ -1738,28 +1901,41 @@ export default function Customer({
         <div className="grid gap-7 xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_330px]">
           <div className="min-w-0">
             <div
-              className="relative mb-8 flex min-h-[222px] items-center overflow-hidden rounded-[22px] p-7 text-white sm:p-9"
-              style={{ background: accentColor }}
+              className="relative mb-8 flex min-h-[222px] items-center overflow-hidden rounded-[22px] p-7 sm:p-9"
+              style={{ background: accentColor, color: heroInk }}
             >
               <div className="relative z-10 max-w-[390px]">
-                <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-bold tracking-[0.07em] text-[#d8f5a8]">
+                {/* Celular: o círculo flutuante (sm+) não cabe ao lado do texto
+                    - aqui a imagem aparece acima, centralizada. */}
+                {entranceImage && (
+                  <img
+                    src={entranceImage}
+                    alt=""
+                    className="mb-4 h-32 w-32 rounded-full object-cover shadow-[0_18px_40px_rgba(0,0,0,0.28)] sm:hidden"
+                  />
+                )}
+                <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-[10px] font-bold tracking-[0.07em]">
                   <Sparkles size={12} /> SEU MOMENTO, SEU PEDIDO
                 </div>
                 <h2 className="text-[30px] font-bold leading-[1.08] tracking-[-0.05em] sm:text-[36px]">
                   Bom apetite,
                   <br />
-                  <span className="text-[#c8f179]">{name || "bem-vindo"}!</span>
+                  <span style={heroInk === "#ffffff" ? { color: "#c8f179" } : undefined}>
+                    {name || "bem-vindo"}!
+                  </span>
                 </h2>
-                <p className="mt-3 max-w-[290px] text-[12px] leading-[1.7] text-white/70">
+                <p className="mt-3 max-w-[290px] text-[12px] leading-[1.7] opacity-75">
                   Escolha o que dá vontade. A gente prepara com carinho e leva até você.
                 </p>
               </div>
               <div className="hero-orbit absolute -right-12 -top-24 h-[340px] w-[340px] rounded-full border-[40px] border-white/5" />
-              <img
-                src={products[0]?.image}
-                alt="Burger da Casa"
-                className="absolute -right-6 -top-[65px] hidden h-[325px] w-[325px] rotate-[-9deg] rounded-full object-cover shadow-[0_25px_55px_rgba(0,0,0,0.3)] sm:block lg:right-0"
-              />
+              {entranceImage && (
+                <img
+                  src={entranceImage}
+                  alt="Prato principal"
+                  className="absolute -right-6 -top-[65px] hidden h-[325px] w-[325px] rotate-[-9deg] rounded-full object-cover shadow-[0_25px_55px_rgba(0,0,0,0.3)] sm:block lg:right-0"
+                />
+              )}
             </div>
             <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
               <div>
@@ -1800,28 +1976,49 @@ export default function Customer({
                 <SlidersHorizontal size={16} /> Limpar filtros
               </button>
             </div>
+            {/* Chips de categoria: fundo transparente (o tema aparece) - fora da
+                regra CSS de sombra de cartão, sem o "bloco flutuante" sobre o
+                fundo temático. O ativo leva a tinta de contraste do accent. */}
             <div className="no-scrollbar mb-5 flex gap-2 overflow-x-auto pb-1">
               {["Todos", ...chipCategories].map((item) => (
                 <button
                   key={item}
                   onClick={() => setCategory(item)}
-                  style={category === item ? { background: accentColor } : undefined}
-                  className={`whitespace-nowrap rounded-full px-4 py-2.5 text-[11px] font-bold transition-colors ${
+                  style={
                     category === item
-                      ? "text-white"
-                      : "border border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                      ? {
+                          background: accentColor,
+                          color: contrastInk(accentColor),
+                          borderColor: accentColor,
+                        }
+                      : undefined
+                  }
+                  className={`whitespace-nowrap rounded-full border px-4 py-2.5 text-[11px] font-bold transition-colors ${
+                    category === item
+                      ? ""
+                      : "border-[var(--card-border)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
                   }`}
                 >
                   {item}
                 </button>
               ))}
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid w-full min-w-0 grid-cols-1 gap-5 overflow-x-hidden md:grid-cols-2 lg:grid-cols-3">
               {filtered.map((product) => (
-                <ProductCard
+                <SocialProductCard
                   key={product.id}
                   product={product}
-                  onClick={() => openProduct(product)}
+                  extraMedia={social.mediaMap[product.id]}
+                  metrics={social.metricsMap[product.id]}
+                  liked={social.likedIds.has(product.id)}
+                  accent={accentColor}
+                  actionLabel="Adicionar"
+                  soldOut={product.stockQty === 0}
+                  lowStock={
+                    product.stockQty !== null && product.stockQty > 0 && product.stockQty <= 5
+                  }
+                  onOpen={() => openProduct(product)}
+                  onToggleLike={() => void social.toggleLike(product.id)}
                 />
               ))}
             </div>
@@ -1832,7 +2029,7 @@ export default function Customer({
             )}
           </div>
           <aside className="hidden xl:block">
-            <div className="sticky top-[98px] rounded-2xl border border-[#e9ece6] bg-white p-5">
+            <div className="sticky top-[98px] rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] p-5">
               <div className="flex items-center justify-between">
                 <div>
                   <span className="eyebrow">MESA {String(table).padStart(2, "0")}</span>
@@ -1851,7 +2048,7 @@ export default function Customer({
                     </div>
                   )}
                 </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eff5e9] text-[#4b744e]">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--soft-bg)] text-[var(--soft-fg)]">
                   <Users size={19} />
                 </div>
               </div>
@@ -1887,7 +2084,7 @@ export default function Customer({
               </div>
               <button
                 onClick={() => setView("orders")}
-                className="mt-5 flex w-full items-center justify-between rounded-xl bg-[var(--soft-bg)] px-4 py-3 text-[12px] font-bold text-[var(--soft-fg)] hover:bg-[var(--accent)] hover:text-white"
+                className="mt-5 flex w-full items-center justify-between rounded-xl bg-[var(--soft-bg)] px-4 py-3 text-[12px] font-bold text-[var(--soft-fg)] hover:bg-[var(--accent)] hover:text-[var(--btn-fg)]"
               >
                 Ver comanda completa <ChevronRight size={16} />
               </button>
@@ -1904,7 +2101,7 @@ export default function Customer({
         <button
           onClick={() => setCartOpen(true)}
           style={{ background: accentColor }}
-          className="fixed bottom-5 left-1/2 z-30 flex w-[calc(100%-40px)] max-w-[430px] -translate-x-1/2 items-center justify-between rounded-2xl px-5 py-4 text-white shadow-[0_12px_35px_rgba(20,50,35,0.3)] transition-transform hover:-translate-y-1 xl:left-auto xl:right-8 xl:w-[300px] xl:translate-x-0"
+          className="fixed bottom-5 left-1/2 z-30 flex w-[calc(100%-40px)] max-w-[430px] -translate-x-1/2 items-center justify-between rounded-2xl px-5 py-4 text-[var(--btn-fg)] shadow-[0_12px_35px_rgba(20,50,35,0.3)] transition-transform hover:-translate-y-1 xl:left-auto xl:right-8 xl:w-[300px] xl:translate-x-0"
         >
           <span className="flex items-center gap-3">
             <span className="relative">
@@ -1917,165 +2114,207 @@ export default function Customer({
             </span>
             <span className="text-[12px] font-bold">Ver carrinho ({cartCount})</span>
           </span>
-          <span className="text-[13px] font-bold text-[#c8f179]">{money(cartTotal)}</span>
+          <span className="text-[13px] font-bold">{money(cartTotal)}</span>
         </button>
       )}
       {notice && (
         <div
           role="status"
-          className="fixed bottom-24 left-1/2 z-[80] -translate-x-1/2 rounded-xl bg-[#244a35] px-5 py-3 text-center text-[12px] font-semibold text-white shadow-xl"
+          className="fixed bottom-24 left-1/2 z-[80] -translate-x-1/2 rounded-xl bg-[var(--btn-bg)] px-5 py-3 text-center text-[12px] font-semibold text-[var(--btn-fg)] shadow-xl"
         >
           {notice}
         </div>
       )}
 
-      {selected && (
+      {cancelCandidate && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#10251b]/55 sm:items-center sm:p-5"
+          className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-[2px] sm:items-center sm:p-4"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setSelected(null);
-          }}
-          // Acessibilidade (auditoria 2026-10-29, item D-8): Esc fecha.
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setSelected(null);
+            if (event.target === event.currentTarget && !cancelBusy) setCancelCandidate(null);
           }}
         >
           <div
-            role="dialog"
+            role="alertdialog"
             aria-modal="true"
-            aria-label={`Personalizar ${selected.name}`}
-            tabIndex={-1}
-            autoFocus
-            className="max-h-[94vh] w-full max-w-[540px] overflow-y-auto rounded-t-3xl bg-[var(--card-bg)] shadow-2xl focus:outline-none sm:rounded-3xl"
+            aria-label="Cancelar pedido"
+            className="w-full max-w-sm rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl"
           >
-            <div className="relative h-[185px] bg-[var(--surface)]">
-              <img
-                src={selected.image}
-                alt={selected.name}
-                className="h-full w-full object-cover"
-              />
+            <h3 className="font-['Manrope'] text-[18px] font-extrabold text-[#1c2820]">
+              Cancelar este pedido?
+            </h3>
+            <p className="mt-2 text-[13px] leading-5 text-[#55715a]">
+              Ele sai da comanda da mesa imediatamente e não será enviado para preparo.
+            </p>
+            <div className="mt-5 flex gap-2.5">
               <button
-                aria-label="Fechar"
-                onClick={() => setSelected(null)}
-                className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--card-bg)] text-[var(--text)] shadow-sm"
+                type="button"
+                disabled={cancelBusy}
+                onClick={() => setCancelCandidate(null)}
+                className="flex-1 rounded-xl border border-[#dce4d9] bg-white py-3 text-[13px] font-bold text-[#3f5044] hover:bg-[#f2f5f0] disabled:opacity-50"
               >
-                <X size={19} />
+                Manter pedido
               </button>
-            </div>
-            <div className="p-6">
-              <div className="flex justify-between gap-3">
-                <div>
-                  <p className="eyebrow">PERSONALIZE SEU PEDIDO</p>
-                  <h2 className="mt-1 text-[24px] font-bold tracking-tight text-[var(--text)]">
-                    {selected.name}
-                  </h2>
-                </div>
-                <Price
-                  price={selected.price}
-                  compareAtPrice={selected.compareAtPrice}
-                  className="pt-4 text-[16px] font-bold text-[var(--price)]"
-                />
-              </div>
-              <p className="mt-2 text-[12px] leading-5 text-[var(--muted)]">
-                {selected.description}
-              </p>
-              {selected.category === "Lanches" && (
-                <div className="mt-6 border-t border-[var(--card-border)] pt-5">
-                  <h3 className="text-[13px] font-bold text-[var(--text)]">Ponto da carne</h3>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {["Mal passado", "Ao ponto", "Bem passado"].map((item) => (
-                      <button
-                        key={item}
-                        onClick={() => setDoneness(item)}
-                        className={`rounded-lg border px-3 py-2 text-[11px] font-semibold ${
-                          doneness === item
-                            ? "border-[var(--accent)] bg-[var(--soft-bg)] text-[var(--accent)]"
-                            : "border-[var(--card-border)] text-[var(--muted)]"
-                        }`}
-                      >
-                        {item}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {productExtras.length > 0 && (
-                <div className="mt-5 border-t border-[var(--card-border)] pt-5">
-                  <h3 className="text-[13px] font-bold text-[var(--text)]">
-                    Adicionais <span className="font-normal text-[var(--muted)]">(opcional)</span>
-                  </h3>
-                  <div className="mt-3 space-y-2">
-                    {productExtras.map((extra) => (
-                      <label
-                        key={extra.label}
-                        className="flex cursor-pointer items-center gap-3 rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] p-3"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedExtras.includes(extra.label)}
-                          onChange={() =>
-                            setSelectedExtras(
-                              selectedExtras.includes(extra.label)
-                                ? selectedExtras.filter((name) => name !== extra.label)
-                                : [...selectedExtras, extra.label],
-                            )
-                          }
-                          className="accent-[var(--accent)]"
-                        />
-                        <span className="flex-1 text-[12px] font-medium text-[var(--text)]">
-                          {extra.label}
-                        </span>
-                        <span className="text-[11px] font-semibold text-[var(--price)]">
-                          + {money(extra.price)}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div className="mt-5">
-                <label htmlFor="item-note" className="text-[13px] font-bold text-[var(--text)]">
-                  Alguma observação?
-                </label>
-                <textarea
-                  id="item-note"
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                  maxLength={250}
-                  placeholder="Ex: Sem cebola, molho à parte..."
-                  className="input-field mt-3 min-h-[75px] w-full resize-none"
-                />
-              </div>
-              <div className="mt-5 flex gap-3">
-                <div className="flex items-center gap-4 rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] px-3">
-                  <button
-                    aria-label="Diminuir quantidade"
-                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  >
-                    <Minus size={16} />
-                  </button>
-                  <span className="text-[13px] font-bold text-[var(--text)]">{quantity}</span>
-                  <button
-                    aria-label="Aumentar quantidade"
-                    onClick={() => setQuantity(quantity + 1)}
-                  >
-                    <Plus size={16} />
-                  </button>
-                </div>
-                <button onClick={addItem} className="btn-primary min-w-0 flex-1 justify-center">
-                  Adicionar ·{" "}
-                  {money(
-                    (selected.price +
-                      productExtras
-                        .filter((extra) => selectedExtras.includes(extra.label))
-                        .reduce((sum, extra) => sum + extra.price, 0)) *
-                      quantity,
-                  )}
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={cancelBusy}
+                onClick={() => void confirmCancelOwnOrder()}
+                className="flex-1 rounded-xl bg-[#b84a39] py-3 text-[13px] font-extrabold text-white shadow-sm hover:bg-[#9f3d2e] disabled:opacity-50"
+              >
+                {cancelBusy ? "Cancelando..." : "Sim, cancelar"}
+              </button>
             </div>
           </div>
         </div>
+      )}
+
+      {selected && (
+        <ReelsFeedModal
+          products={filtered}
+          initialProductId={selected.id}
+          restaurantName={venueName}
+          mediaMap={social.mediaMap}
+          metricsMap={social.metricsMap}
+          likedIds={social.likedIds}
+          accent={accentColor}
+          actionLabel="Adicionar"
+          onClose={() => setSelected(null)}
+          onToggleLike={(id) => void social.toggleLike(id)}
+          onActiveChange={(product) => {
+            if (product.id !== selected.id) {
+              setSelected(product);
+              setQuantity(1);
+              setSelectedExtras([]);
+              setNote("");
+              setDoneness("Ao ponto");
+            }
+          }}
+          onTrackView={social.trackView}
+          renderSheet={(product, closeSheet) => {
+            const sheetExtras = (extras ?? []).filter((extra) =>
+              extra.productIds.includes(product.id),
+            );
+            return (
+              <div className="space-y-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-[12px] font-semibold text-[#55715a]">{product.category}</p>
+                  <Price
+                    price={product.price}
+                    compareAtPrice={product.compareAtPrice}
+                    className="text-[17px] font-extrabold text-[var(--price)]"
+                  />
+                </div>
+                {product.description && (
+                  <p className="text-[13px] leading-5 text-[#55715a]">{product.description}</p>
+                )}
+                {product.category === "Lanches" && (
+                  <div className="border-t border-[#eef0ec] pt-4">
+                    <h3 className="text-[13px] font-bold text-[#1c2820]">Ponto da carne</h3>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {["Mal passado", "Ao ponto", "Bem passado"].map((item) => (
+                        <button
+                          key={item}
+                          type="button"
+                          onClick={() => setDoneness(item)}
+                          className={`rounded-lg border px-3 py-2 text-[11px] font-semibold ${
+                            doneness === item
+                              ? "border-[var(--accent)] bg-[var(--soft-bg)] text-[var(--accent)]"
+                              : "border-[#dce4d9] text-[#55715a]"
+                          }`}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {sheetExtras.length > 0 && (
+                  <div className="border-t border-[#eef0ec] pt-4">
+                    <h3 className="text-[13px] font-bold text-[#1c2820]">
+                      Adicionais <span className="font-normal text-[#55715a]">(opcional)</span>
+                    </h3>
+                    <div className="mt-2.5 space-y-2">
+                      {sheetExtras.map((extra) => (
+                        <label
+                          key={extra.label}
+                          className="flex cursor-pointer items-center gap-3 rounded-xl border border-[#e6ebe4] bg-[#fafbf9] p-3"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedExtras.includes(extra.label)}
+                            onChange={() =>
+                              setSelectedExtras(
+                                selectedExtras.includes(extra.label)
+                                  ? selectedExtras.filter((n) => n !== extra.label)
+                                  : [...selectedExtras, extra.label],
+                              )
+                            }
+                            className="accent-[var(--accent)]"
+                          />
+                          <span className="flex-1 text-[12px] font-semibold text-[#1c2820]">
+                            {extra.label}
+                          </span>
+                          <span className="text-[11px] font-bold text-[#55715a]">
+                            + {money(extra.price)}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="item-note" className="text-[13px] font-bold text-[#1c2820]">
+                    Alguma observação?
+                  </label>
+                  <textarea
+                    id="item-note"
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                    maxLength={250}
+                    placeholder="Ex: Sem cebola, molho à parte..."
+                    className="input-field mt-2 min-h-[75px] w-full resize-none"
+                  />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <div className="flex items-center gap-4 rounded-xl border border-[#e3e7e0] bg-[#f7f8f6] px-3">
+                    <button
+                      type="button"
+                      aria-label="Diminuir quantidade"
+                      onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                    >
+                      <Minus size={16} />
+                    </button>
+                    <span className="text-[13px] font-bold text-[#1c2820]">{quantity}</span>
+                    <button
+                      type="button"
+                      aria-label="Aumentar quantidade"
+                      onClick={() => setQuantity(quantity + 1)}
+                    >
+                      <Plus size={16} />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addItem();
+                      closeSheet();
+                    }}
+                    className="btn-primary min-w-0 flex-1 justify-center"
+                    style={{ background: accentColor }}
+                  >
+                    Adicionar ·{" "}
+                    {money(
+                      (product.price +
+                        sheetExtras
+                          .filter((extra) => selectedExtras.includes(extra.label))
+                          .reduce((sum, extra) => sum + extra.price, 0)) *
+                        quantity,
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          }}
+        />
       )}
 
       {cartOpen && (
@@ -2170,7 +2409,9 @@ export default function Customer({
             </div>
             <div className="border-t border-[var(--card-border)] p-6">
               <div className="mb-5 flex justify-between text-[13px]">
-                <span className="text-[var(--muted)]">Subtotal · {cartCount} itens</span>
+                <span className="text-[var(--muted)]">
+                  Subtotal · {cartCount} {cartCount === 1 ? "item" : "itens"}
+                </span>
                 <strong className="text-[20px] text-[var(--price)]">{money(cartTotal)}</strong>
               </div>
               <button
@@ -2181,12 +2422,12 @@ export default function Customer({
                 {gpsBlocked || planBlocked ? "Pedido bloqueado" : "Enviar pedido para a cozinha"}{" "}
                 <ArrowRight size={17} />
               </button>
-              {/* S8 (D8): só `outside` trava o envio — a casa continua aberta
+              {/* S8 (D8): só `outside` trava o envio - a casa continua aberta
               para quem negou permissão ou ficou sem sinal de GPS. */}
               {gpsBlocked || planBlocked ? (
                 <p className="mt-3 text-center text-[11px] font-semibold leading-5 text-[#c4674c]">
                   {planBlocked
-                    ? "Assinatura bloqueada — assine para religar os pedidos."
+                    ? "Assinatura bloqueada - assine para religar os pedidos."
                     : "Você está fora do raio deste restaurante. Se estiver aqui dentro, ative a localização do aparelho e tente de novo."}
                 </p>
               ) : (
@@ -2219,13 +2460,13 @@ export default function Customer({
             className="w-full max-w-[540px] rounded-t-3xl border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-2xl focus:outline-none sm:rounded-3xl"
           >
             <h2 className="max-w-[430px] text-[19px] font-bold leading-[1.3] tracking-[-0.03em] text-[var(--text)]">
-              {suggestion.source.name} foi adicionado — que tal acompanhar?
+              {suggestion.source.name} foi adicionado - que tal acompanhar?
             </h2>
             <div className="mt-4 space-y-2">
               {suggestion.ids.map((id) => {
                 const product = products.find((entry) => entry.id === id);
                 // Produto sumiu ou saiu de linha com o popup aberto: some da
-                // lista (D9) — o recorte foi feito na hora de abrir.
+                // lista (D9) - o recorte foi feito na hora de abrir.
                 if (
                   !product ||
                   !product.available ||

@@ -2,9 +2,9 @@ import ReceiptPrinterEncoder from "@point-of-sale/receipt-printer-encoder";
 import type { Order } from "../data";
 import { buildTicket, ticketColumns, type TicketOptions } from "./print";
 
-// S7 — camada B: ESC/POS direto. Encoder leve (sem transporte embutido,
+// S7 - camada B: ESC/POS direto. Encoder leve (sem transporte embutido,
 // D5) + transporte próprio fino em WebUSB e Web Serial (fallback do bloqueio
-// de driver do Windows). Chrome/Edge desktop apenas — onde não há suporte a
+// de driver do Windows). Chrome/Edge desktop apenas - onde não há suporte a
 // camada B fica oculta e a camada A (diálogo) continua valendo (D7).
 
 // --------------------------------------------------------------- transporte
@@ -62,7 +62,7 @@ type SerialTransport = { kind: "serial"; port: SerialPort };
 type Transport = UsbTransport | SerialTransport;
 
 // Estado de módulo (memória da sessão). O navegador só lembra o dispositivo
-// enquanto a autorização durar — nada é persistido por nós.
+// enquanto a autorização durar - nada é persistido por nós.
 let transport: Transport | null = null;
 let state: PrinterState = { status: "disconnected" };
 const listeners = new Set<() => void>();
@@ -147,7 +147,7 @@ async function release(item: Transport) {
       await item.port.close();
     }
   } catch {
-    // conexão já tinha caído — nada a fazer
+    // conexão já tinha caído - nada a fazer
   }
 }
 
@@ -200,7 +200,7 @@ export async function connectSerial(): Promise<string | null> {
 }
 
 // Reconexão sem chooser na montagem do KDS: só o que o navegador já
-// autorizou nesta origem. A promise fica compartilhada — o StrictMode do
+// autorizou nesta origem. A promise fica compartilhada - o StrictMode do
 // dev monta o efeito duas vezes e duas tentativas simultâneas brigariam
 // pelo mesmo `claimInterface`.
 let restoreInFlight: Promise<void> | null = null;
@@ -290,7 +290,7 @@ export async function print(bytes: Uint8Array): Promise<string | null> {
 
 // ------------------------------------------------------------------ encoder
 // Comandos mínimos (D10): init, texto, negrito, tamanho, feed e corte com
-// fallback — modelo sem corte imprime sem cortar em vez de falhar.
+// fallback - modelo sem corte imprime sem cortar em vez de falhar.
 export function ticketEscpos(order: Order, options: TicketOptions): Uint8Array {
   const columns = ticketColumns(options.paperWidth);
   const lines = buildTicket(order, options.restaurantName, columns);
@@ -316,5 +316,120 @@ export function ticketEscpos(order: Order, options: TicketOptions): Uint8Array {
     return render(true);
   } catch {
     return render(false);
+  }
+}
+
+// ------------------------------------------------ ponte de rede (TCP 9100)
+// Navegadores não abrem socket TCP 9100 diretamente. A ponte local
+// (`scripts/print-bridge.mjs`) recebe os mesmos bytes ESC/POS em base64 via
+// HTTP e encaminha para a impressora Wi-Fi/Ethernet na rede do restaurante.
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+export const isBridgeConfigured = (
+  settings: { bridgeUrl?: string | null } | null | undefined,
+): boolean => Boolean(settings?.bridgeUrl?.trim());
+
+// Aceita "192.168.0.50:9123", "http://127.0.0.1:9123" ou a URL completa.
+// Sem caminho, assume /print (rota que a ponte expõe).
+export function normalizeBridgeUrl(value: string): string {
+  const raw = value.trim();
+  if (!raw) return "";
+  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
+  try {
+    const url = new URL(withProtocol);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return raw;
+    if (!url.pathname || url.pathname === "/") url.pathname = "/print";
+    return url.toString();
+  } catch {
+    return raw;
+  }
+}
+
+export type BridgeTestResult = { ok: boolean; message: string };
+
+// Testa se a ponte está de pé (GET /health no mesmo host/porta da URL /print).
+export async function testBridge(input: {
+  bridgeUrl: string;
+  token?: string;
+}): Promise<BridgeTestResult> {
+  const raw = input.bridgeUrl.trim();
+  if (!raw) {
+    return { ok: false, message: "Informe a URL da ponte (ex.: http://127.0.0.1:9123/print)." };
+  }
+  let healthUrl: string;
+  try {
+    const parsed = new URL(normalizeBridgeUrl(raw));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("protocol");
+    parsed.pathname = "/health";
+    parsed.search = "";
+    parsed.hash = "";
+    healthUrl = parsed.toString();
+  } catch {
+    return { ok: false, message: "URL da ponte inválida. Use o formato http://127.0.0.1:9123/print." };
+  }
+  try {
+    const headers: Record<string, string> = {};
+    if (input.token?.trim()) headers.Authorization = `Bearer ${input.token.trim()}`;
+    const response = await fetch(healthUrl, { method: "GET", headers });
+    const payload = (await response.json().catch(() => null)) as {
+      ok?: boolean;
+      printerHost?: string | null;
+      printerPort?: number;
+      error?: string;
+    } | null;
+    if (!response.ok || !payload?.ok) {
+      return { ok: false, message: payload?.error || `A ponte respondeu HTTP ${response.status}.` };
+    }
+    const printer = payload.printerHost
+      ? ` Impressora padrão da ponte: ${payload.printerHost}:${payload.printerPort ?? 9100}.`
+      : " A ponte não tem impressora padrão; informe o IP da impressora abaixo.";
+    return { ok: true, message: `Ponte online.${printer}` };
+  } catch {
+    return {
+      ok: false,
+      message:
+        "Não foi possível conectar à ponte. Verifique se o print-bridge.mjs está rodando neste computador.",
+    };
+  }
+}
+
+export async function printViaBridge(input: {
+  bridgeUrl: string;
+  bytes: Uint8Array;
+  host?: string;
+  port?: number;
+  token?: string;
+}): Promise<string | null> {
+  const raw = input.bridgeUrl?.trim() ?? "";
+  if (!raw) return "Configure a URL da ponte de impressão (ex.: http://127.0.0.1:9123/print).";
+  const url = normalizeBridgeUrl(raw);
+  if (!/^https?:\/\//i.test(url)) {
+    return "URL da ponte inválida. Use o formato http://127.0.0.1:9123/print.";
+  }
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (input.token?.trim()) headers.Authorization = `Bearer ${input.token.trim()}`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        host: input.host?.trim() || undefined,
+        port: input.port ?? 9100,
+        base64: bytesToBase64(input.bytes),
+      }),
+    });
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+      return payload?.error || `Ponte respondeu HTTP ${response.status}.`;
+    }
+    return null;
+  } catch {
+    return "Não foi possível conectar à ponte de impressão local (TCP 9100). Verifique se a ponte print-bridge.mjs está rodando neste computador.";
   }
 }

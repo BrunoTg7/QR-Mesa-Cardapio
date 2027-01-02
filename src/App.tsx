@@ -62,9 +62,15 @@ import {
 import {
   activeMfaFactor,
   authApi,
+  fetchAllMemberships,
   fetchMembership,
+  fetchRestaurantAsAdmin,
   getPendingMfa,
+  getSupportRestaurantId,
   isSuperAdmin,
+  logAdminSupportAccess,
+  setPreferredRestaurantId,
+  setSupportRestaurantId,
   signOut,
   type Membership,
 } from "./lib/auth";
@@ -78,6 +84,7 @@ import {
   cancelTableOrder,
   closeBill,
   confirmOrder,
+  counterSale,
   createOrder,
   createWaiterCall,
   endTableSession,
@@ -105,6 +112,7 @@ import {
   validateTableQr,
   verifySubscription,
   verifyTablePin,
+  type CounterSaleRequest,
   type PaymentInput,
   type PaymentResult,
   type WaiterCallCreateResult,
@@ -112,6 +120,11 @@ import {
   updateDeliveryOrderStatus,
   fetchPrintSettings,
 } from "./lib/realdata";
+import {
+  fetchMachineConfig,
+  machineIsReady,
+  type CardMachineConfigStatus,
+} from "./lib/cardMachine";
 import type { Issuer } from "./lib/issuer";
 import {
   canonicalPath,
@@ -123,10 +136,15 @@ import {
 } from "./lib/routes";
 import { assessOrderRisk, checkGps, generatePin } from "./lib/security";
 import { planStatusLabel, subscriptionState, trialDaysLeft } from "./lib/subscription";
-import { type ThemeSettings } from "./lib/theme";
-// Fase 1 (item 2): rota pública da TV — import direto (fora do Suspense do
+import { DEFAULT_THEME, themeVars, type ThemeSettings } from "./lib/theme";
+// Fase 1 (item 2): rota pública da TV - import direto (fora do Suspense do
 // painel; o componente é pequeno e não tem estado compartilhado).
 import TvOrders from "./TvOrders";
+import {
+  isPlatformHost,
+  parseCustomDomainRoute,
+  resolveRestaurantByDomain,
+} from "./lib/customDomain";
 
 const Kitchen = lazy(() => import("./Operations").then((module) => ({ default: module.Kitchen })));
 const Cashier = lazy(() => import("./Cashier"));
@@ -169,7 +187,7 @@ const navigation: {
   },
   {
     id: "delivery",
-    label: "Delivery & retirada",
+    label: "Delivery",
     icon: Truck,
     group: "OPERAÇÃO",
   },
@@ -281,13 +299,13 @@ function useStoredState<T>(key: string, initial: T) {
 }
 
 // Identificação do cliente: o nome fica salvo por mesa (localStorage) só
-// enquanto a comanda está aberta — fechou a conta, apaga e o próximo
+// enquanto a comanda está aberta - fechou a conta, apaga e o próximo
 // cliente se identifica de novo. O TTL de 4h existe porque nada limpa o
 // armazenamento se a pessoa não voltar a abrir o site: sem ele o nome de
 // quem passou pela mesa ficaria gravado no celular para sempre.
 const GUEST_TTL_MS = 4 * 60 * 60 * 1000;
 
-// S6: `billClosed` guarda o fecho da comanda — em vez de limpar o convidado
+// S6: `billClosed` guarda o fecho da comanda - em vez de limpar o convidado
 // "sem aviso" (D5), mantém nome e sessão para mostrar a tela de obrigado + NPS.
 type Guest = { name: string; ordered: boolean; savedAt: number; billClosed?: boolean };
 
@@ -343,7 +361,7 @@ const kickNoticeText = (closeReason: string | null): string =>
       ? "A comanda foi encerrada."
       : "A mesa foi liberada pelo caixa.";
 
-// D20: o PIN do aparelho vai para `sessionStorage`, não `localStorage` — a
+// D20: o PIN do aparelho vai para `sessionStorage`, não `localStorage` - a
 // chave vive por aba, então a aba anônima do teste cai no PIN como um celular
 // novo cairia, e fechar o navegador limpa o código.
 const devicePinKey = (restaurantKey: string, table: number) => `mesa-pin-${restaurantKey}-${table}`;
@@ -380,7 +398,7 @@ function writeDevicePin(key: string, entry: DevicePinEntry | null) {
     if (entry) sessionStorage.setItem(key, JSON.stringify(entry));
     else sessionStorage.removeItem(key);
   } catch {
-    // Sem sessionStorage o gate simplesmente reaparece — sem erro na tela.
+    // Sem sessionStorage o gate simplesmente reaparece - sem erro na tela.
   }
 }
 
@@ -436,7 +454,7 @@ function writeDemoSession(table: number, value: DemoSession | null) {
 // dos 100m do default (0,01° de latitude ≈ 1,11km).
 const OUTSIDE_OFFSET = 0.01;
 
-// Barra de sandbox S8 — só existe na rota QR do demo (D): liga o GPS
+// Barra de sandbox S8 - só existe na rota QR do demo (D): liga o GPS
 // obrigatório, escolhe a simulação e mexe no limiar de alto valor.
 function DemoSandbox({
   value,
@@ -555,16 +573,16 @@ function QrCustomer({
   restaurantName?: string;
   accent?: string;
   style?: ThemeSettings;
-  // S5: pares de cross-sell — demo usa os de `data.ts`, QR real os do banco.
+  // S5: pares de cross-sell - demo usa os de `data.ts`, QR real os do banco.
   suggestions?: Record<string, string[]>;
   // S6: nota 1-5 no fecho da comanda (fire-and-forget, D8). Só o QR real passa
   // (grava no banco); o demo fica como no-op.
   onRate?: (rating: { score: number; comment: string; guestName: string }) => void;
-  // S6: botão "Fechar conta (demo)" na comanda — só passado no QR demo (D6),
+  // S6: botão "Fechar conta (demo)" na comanda - só passado no QR demo (D6),
   // porque o demo não tem caminho de pagamento.
   onCloseBill?: () => void;
   // S8: driver da sessão da mesa (banco no QR real, localStorage no demo).
-  // Sem prop não existe gate — preview do painel e banco antigo seguem iguais.
+  // Sem prop não existe gate - preview do painel e banco antigo seguem iguais.
   gate?: GateDriver;
   // S8: régua anti-fraude do restaurante (raio GPS + limiar de valor).
   security?: SecuritySettings;
@@ -573,7 +591,7 @@ function QrCustomer({
   gpsOverride?: { latitude: number; longitude: number } | null;
   // S8 (D16): quem é equipe do restaurante não digita PIN do próprio QR.
   bypassGate?: boolean;
-  // PIN atual da mesa lido no banco (só equipe tem permissão — RLS da 11).
+  // PIN atual da mesa lido no banco (só equipe tem permissão - RLS da 11).
   // É o que faz o QR mostrar "PIN para compartilhar" para quem está logado,
   // mesmo sem ter sido quem abriu a comanda neste aparelho.
   tablePin?: string | null;
@@ -582,7 +600,7 @@ function QrCustomer({
   // Demo não passa → o botão "Pagar com Pix" não aparece.
   tableUid?: string | null;
   restaurantId?: string | null;
-  // D-6 (migração 20): segredo do QR da mesa — o PWA manda junto nas leituras
+  // D-6 (migração 20): segredo do QR da mesa - o PWA manda junto nas leituras
   // de pedidos/conta (RPC table_orders/table_bill). Demo não passa.
   qrKey?: string | null;
   // P1 (migração 39): o cliente cancela o próprio pedido na comanda (≤60s,
@@ -656,7 +674,7 @@ function QrCustomer({
   const sessionActive = session?.active ?? false;
   const gateEnabled = Boolean(gate) && !gateOff && session !== null;
   // Quem já tem o PIN no aparelho não passa pelo gate de novo (spec S8:
-  // `needsGate` = sessão ativa *sem* PIN no storage) — senão o abridor ficaria
+  // `needsGate` = sessão ativa *sem* PIN no storage) - senão o abridor ficaria
   // preso na tela de PIN com o próprio código na mão.
   // Mesa livre (`view: "open"`) é etapa de TODO visitante, equipe incluída:
   // sem comanda aberta não existe pedido, e o D16 só dispensa o PIN. A equipe
@@ -678,7 +696,7 @@ function QrCustomer({
   const lastOpenAt = useRef(0);
   const lastNoticeAt = useRef(0);
   // Início da janela em que a mesa está inativa (0 = está ativa). É a régua
-  // do kick: só apaga um nome gravado ANTES disso — veio da comanda que fechou.
+  // do kick: só apaga um nome gravado ANTES disso - veio da comanda que fechou.
   // Um nome digitado DEPOIS é de quem está se identificando agora numa mesa
   // livre; apagar transformava a identificação em loop (aviso -> nome -> aviso),
   // que é o que acontecia quando a tela de nome aparecia com a mesa fechada.
@@ -952,7 +970,7 @@ function QrCustomer({
     onOrder(order, { pin: devicePin ?? "", gpsUnverified: gpsState !== "inside" });
 
   // Fase 1 (item 3): chamar garçom / pedir a conta pelo cardápio. O PIN do
-  // aparelho + segredo do QR provam a mesa — mesma régua dupla do pedido
+  // aparelho + segredo do QR provam a mesa - mesma régua dupla do pedido
   // (RPC waiter_call_create, migração 29). Sem uid da mesa (demo) devolve
   // indisponível; na prática quem decide se o botão existe é o `available`
   // do hook de leitura no Customer.
@@ -1029,7 +1047,7 @@ function QrCustomer({
 
 export default function App() {
   // URL legada "/cardapio/..." (QR impresso, link antigo) vira a URL canônica
-  // na raiz antes de virar estado — replaceState sincroniza a barra de endereço.
+  // na raiz antes de virar estado - replaceState sincroniza a barra de endereço.
   const [path, setPath] = useState(() => {
     const raw = window.location.pathname;
     const canonical = canonicalPath(normalizePath(raw));
@@ -1049,17 +1067,51 @@ export default function App() {
 
   const params = new URLSearchParams(window.location.search);
   const tableRoute = path.match(/^\/mesa\/(\d+)\/?$/);
-  // Fase 1 (item 2): TV de pedidos /tv/<token> — leitura pública sem login.
+  // Fase 1 (item 2): TV de pedidos /tv/<token> - leitura pública sem login.
   const tvRoute = path.match(/^\/tv\/([A-Za-z0-9_-]+)\/?$/);
   // "/mesa" (e qualquer "/mesa/..." inválido): cliente sem mesa escolhida.
   const mesaPath = path === "/mesa" || path.startsWith("/mesa/");
   const legacyQr = path === "/" && params.has("table");
+  // Domínio próprio por restaurante (migração 49): se o visitante abrir um
+  // hostname que não é da plataforma, resolvemos o slug pelo Supabase.
+  const isCustomHost = !isPlatformHost(window.location.hostname);
+  const [customDomain, setCustomDomain] = useState<{
+    status: "idle" | "loading" | "found" | "not_found";
+    slug: string | null;
+    name: string | null;
+  }>(() => ({
+    status: isCustomHost ? "loading" : "idle",
+    slug: null,
+    name: null,
+  }));
+  useEffect(() => {
+    if (!isCustomHost) return;
+    let cancelled = false;
+    void resolveRestaurantByDomain(window.location.hostname).then((row) => {
+      if (cancelled) return;
+      if (row) {
+        setCustomDomain({ status: "found", slug: row.slug, name: row.name });
+      } else {
+        setCustomDomain({ status: "not_found", slug: null, name: null });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCustomHost]);
+
   // "/<slug>/mesa..." (formato na raiz) e o legado "/cardapio/<slug>/mesa...".
-  // S11: a query da janela entra no parse — é de lá que sai o `?chave=` do
+  // S11: a query da janela entra no parse - é de lá que sai o `?chave=` do
   // QR impresso (o estado `path` é só o pathname; sem a query o segredo
   // nunca chegava na RPC e o cliente anon não abria a comanda).
-  const publicRoute = parsePublicRoute(path + window.location.search);
-  const mesaRoute = publicRoute && publicRoute.mode !== "menu" ? publicRoute : null;
+  const publicRoute =
+    isCustomHost && customDomain.slug
+      ? parseCustomDomainRoute(customDomain.slug, path + window.location.search)
+      : parsePublicRoute(path + window.location.search);
+  const mesaRoute =
+    publicRoute && (publicRoute.mode === "mesaList" || publicRoute.mode === "order")
+      ? publicRoute
+      : null;
   const routeTable = mesaRoute?.mode === "order" ? mesaRoute.table : null;
   // S11: segredo da mesa vindo do QR (`?chave=`). Só a rota de pedido tem chave.
   const routeSecret = mesaRoute?.mode === "order" ? mesaRoute.secret : null;
@@ -1097,24 +1149,40 @@ export default function App() {
   const { session, ready: authReady } = useSession();
   const userId = session?.user.id ?? null;
   const [membership, setMembership] = useState<Membership | null>(null);
+  const [allMemberships, setAllMemberships] = useState<Membership[]>([]);
+  const [supportMode, setSupportMode] = useState(false);
   const [membershipChecked, setMembershipChecked] = useState(false);
   const [membershipVersion, setMembershipVersion] = useState(0);
   useEffect(() => {
     if (!userId) {
       setMembership(null);
+      setAllMemberships([]);
+      setSupportMode(false);
       setMembershipChecked(false);
       return;
     }
     let cancelled = false;
-    void fetchMembership(userId).then((value) => {
+    const supportId = isSuperAdmin(session?.user) ? getSupportRestaurantId() : null;
+    void Promise.all([
+      supportId ? fetchRestaurantAsAdmin(supportId) : Promise.resolve(null),
+      fetchMembership(userId),
+      fetchAllMemberships(userId),
+    ]).then(([supportMembership, value, list]) => {
       if (cancelled) return;
-      setMembership(value);
+      if (supportMembership) {
+        setMembership(supportMembership);
+        setSupportMode(true);
+      } else {
+        setMembership(value);
+        setSupportMode(false);
+      }
+      setAllMemberships(list);
       setMembershipChecked(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [userId, membershipVersion]);
+  }, [userId, membershipVersion, session?.user]);
 
   const [planLimitOpen, setPlanLimitOpen] = useState(false);
   const [, setTrialTick] = useState(0);
@@ -1125,12 +1193,12 @@ export default function App() {
   const subscriptionBlocked = subscription === "vencido" || subscription === "suspenso";
   const refreshMembership = () => setMembershipVersion((value) => value + 1);
   // Reconciliação sob demanda (spec 2026-10-17): o clique no gate/banner
-  // consulta o MP (plans-verify) e só então relê a membership — o webhook
+  // consulta o MP (plans-verify) e só então relê a membership - o webhook
   // deixa de ser a única fonte. "ativo" não manda nota: a reler destrava o
   // gate sozinho; os demais outcomes mostram o porquê na tela.
   const [verifyNote, setVerifyNote] = useState<string | null>(null);
   // Dispensa do banner de assinatura (a pedido do dono, 2026-10-28): só em
-  // memória — F5 limpa e ele volta. Compartilhado pelas duas renders
+  // memória - F5 limpa e ele volta. Compartilhado pelas duas renders
   // (painel e configurações) para fechar de uma vez.
   const [planBannerDismissed, setPlanBannerDismissed] = useState(false);
   const verifyThenRefresh = async (): Promise<void> => {
@@ -1139,12 +1207,12 @@ export default function App() {
     refreshMembership();
   };
   // A nota é prop do gate/banner: quando o bloqueio cai (a membership relida
-  // diz ativo), limpa — senão ela reapareceria na próxima vez que bloquear.
+  // diz ativo), limpa - senão ela reapareceria na próxima vez que bloquear.
   useEffect(() => {
     if (!subscriptionBlocked) setVerifyNote(null);
   }, [subscriptionBlocked]);
   // Reativação (spec 2026-10-18): mesmo caminho do card Assinatura do
-  // Settings — o plano vem do botão clicado e o preço é decidido no
+  // Settings - o plano vem do botão clicado e o preço é decidido no
   // servidor (plans-checkout), nunca pelo corpo. O núcleo devolve o erro
   // para o chamador exibir: no painel vira nota do banner; na landing
   // /planos o card mostra o alerta (purchase.onSubscribe).
@@ -1171,9 +1239,9 @@ export default function App() {
   };
   // Landing /planos (2026-10-18; checkout transparente 2026-10-23): o card
   // "Assinar" ABRE o PlanCheckoutModal (renderizado lá embaixo, no return da
-  // landing) — cartão 100% no site, Pix/boleto vira redirect hospedado.
+  // landing) - cartão 100% no site, Pix/boleto vira redirect hospedado.
   // Sem sessão a landing fica como sempre esteve ("Começar teste gratuito").
-  // Durante o carregamento da membership o default é dono — o servidor é
+  // Durante o carregamento da membership o default é dono - o servidor é
   // quem barra membro no plans-subscribe/checkout; se a loja ainda não
   // estiver pronta, o erro volta para o alerta do card (mecanismo já
   // existente) em vez de abrir um modal que não conseguiria assinar.
@@ -1194,7 +1262,7 @@ export default function App() {
       }
     : null;
   // Checkout transparente compartilhado (2026-10-28): um único nó, renderizado
-  // nos returns de settings, painel e landing — banner e Settings passaram a
+  // nos returns de settings, painel e landing - banner e Settings passaram a
   // abrir o modal em vez do redirect hospedado.
   const planCheckoutNode =
     checkoutModalPlan && membership ? (
@@ -1208,7 +1276,7 @@ export default function App() {
     ) : null;
   const trialDays = trialDaysLeft(trialEndsAt);
   // Enquanto o trial está rolando, marca o instante exato do vencimento e
-  // força re-render — é o gate (e o banner) que passam a ser desenhados.
+  // força re-render - é o gate (e o banner) que passam a ser desenhados.
   // Sem polling: um único setTimeout, agendado em blocos de 12h porque
   // browsers cortam timers acima de ~24h (Riscos 4 do spec S1).
   useEffect(() => {
@@ -1291,14 +1359,14 @@ export default function App() {
       cancelled = true;
     };
   }, [authReady, qrKeyIdentity, publicTable?.uid, publicTable?.secret, routeSecret, hasSession]);
-  // D-6 (migração 20): o qrKey da mesa acompanha o polling — é a prova que a
+  // D-6 (migração 20): o qrKey da mesa acompanha o polling - é a prova que a
   // RPC table_orders exige para o aparelho do cliente ler a própria comanda.
   // O anon nunca lê `qr_secret` da tabela (migração 16/18), então o segredo
-  // da URL (`?chave=`) é a fonte dele — mesmo fallback do qrKey lá embaixo.
+  // da URL (`?chave=`) é a fonte dele - mesmo fallback do qrKey lá embaixo.
   const publicOrders = useTableOrders(publicTable?.uid ?? null, publicTable?.secret ?? routeSecret);
 
   // P1: o cliente do QR cancela o próprio pedido (janela de 60s revalidada no
-  // servidor — `cancel_table_order` da migração 39). Definido aqui porque o
+  // servidor - `cancel_table_order` da migração 39). Definido aqui porque o
   // fluxo do QR (abaixo) consome; sem a migração o PWA esconde o botão.
   const onQrCancelOrder = async (orderId: string) => {
     if (!publicTable?.uid) return { ok: false, error: "Mesa não encontrada." };
@@ -1313,7 +1381,7 @@ export default function App() {
 
   // PIN da mesa no QR para a equipe logada: `table_pins` só devolve linhas
   // para membros do restaurante (RLS da migração 11), então o visitante
-  // anônimo continua sem PIN — ele só enxerga o código de quem abriu naquele
+  // anônimo continua sem PIN - ele só enxerga o código de quem abriu naquele
   // aparelho. Sem sessão ativa não há linha de PIN para mostrar.
   const publicTableUid = publicTable?.uid ?? null;
   const publicSessionActive = publicTable?.session?.active ?? false;
@@ -1378,8 +1446,8 @@ export default function App() {
 
   const panel = usePanelData(isPanelRoute && membership ? membership.restaurant.id : null);
 
-  // Fase 1 (item 3): atender a chamada do banner. Otimista — a linha some
-  // na hora (o clique é do salão, a rede é lenta) — e se o update falhar a
+  // Fase 1 (item 3): atender a chamada do banner. Otimista - a linha some
+  // na hora (o clique é do salão, a rede é lenta) - e se o update falhar a
   // releitura reconcilia e a chamada volta.
   const handleAttendWaiterCall = useCallback(
     async (id: string) => {
@@ -1389,7 +1457,7 @@ export default function App() {
     [panel.dismissWaiterCall, panel.reloadWaiterCalls],
   );
 
-  // S10: config de pagamentos da loja (taxa, Pix estático, gorjeta) — usada
+  // S10: config de pagamentos da loja (taxa, Pix estático, gorjeta) - usada
   // pelo drawer do Caixa (Fase 2) e pela aba Pagamentos (Fase 5). Banco sem
   // a migração 14 → null e a UI cai nos defaults (fail-open da cadeia).
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>(DEFAULT_PAYMENT_CONFIG);
@@ -1408,6 +1476,24 @@ export default function App() {
       cancelled = true;
     };
   }, [isPanelRoute, membership]);
+
+  // Migração 48: maquininha de cartão - liga o fluxo assíncrono de
+  // crédito/débito/vale no Caixa e no balcão. O config_status nunca devolve
+  // segredo (só presença de credencial), então isso é seguro de manter em
+  // memória do painel.
+  const [machineStatus, setMachineStatus] = useState<CardMachineConfigStatus | null>(null);
+  const reloadMachineStatus = useCallback((restaurantId: string | null) => {
+    if (!restaurantId) {
+      setMachineStatus(null);
+      return;
+    }
+    void fetchMachineConfig(restaurantId).then(setMachineStatus);
+  }, []);
+  useEffect(() => {
+    const restaurantId = isPanelRoute && membership ? membership.restaurant.id : null;
+    reloadMachineStatus(restaurantId);
+  }, [isPanelRoute, membership, reloadMachineStatus]);
+  const machineEnabled = machineIsReady(machineStatus);
 
   // Standalone demo state: local + cross-tab sync, no backend.
   const [orders, setOrders] = useStoredState<Order[]>("mesa-demo-orders", initialOrders);
@@ -1549,9 +1635,34 @@ export default function App() {
     setReadNotifications((previous) => (previous.includes(id) ? previous : [...previous, id]));
   const markAllRead = () => setReadNotifications(panel.orders.map((order) => order.id));
 
-  // Fase 1 (item 2): a TV vem antes de tudo — sem sessão, sem redirecionar
+  // Fase 1 (item 2): a TV vem antes de tudo - sem sessão, sem redirecionar
   // para /login, sem o404 de rota pública. O token é o próprio acesso.
   if (tvRoute) return <TvOrders token={tvRoute[1]} />;
+
+  // Domínio próprio: enquanto busca o restaurante ou se não estiver vinculado.
+  if (isCustomHost && customDomain.status === "loading") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#fafbf9] px-6 text-center">
+        <p className="text-[13px] font-semibold text-[#55715a]">Carregando cardápio...</p>
+      </div>
+    );
+  }
+  if (isCustomHost && customDomain.status === "not_found") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#fafbf9] px-6 text-center">
+        <div className="max-w-md rounded-2xl border border-[#e6ebe4] bg-white p-8 shadow-sm">
+          <h1 className="font-['Manrope'] text-[20px] font-extrabold text-[#1f3b2a]">
+            Domínio não configurado
+          </h1>
+          <p className="mt-2 text-[13px] leading-6 text-[#5f6f60]">
+            O endereço <strong>{window.location.hostname}</strong> ainda não está vinculado a
+            nenhum restaurante no QR Mesa Cardápio. Configure-o no painel em{" "}
+            <strong>Configurações → Restaurante → Domínio próprio</strong>.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (isDemoQrVisit)
     return (
@@ -1573,7 +1684,7 @@ export default function App() {
           <span className="text-[12px] font-bold text-[#334b39]">Casa do Pátio</span>
         </header>
         <main id="conteudo" tabIndex={-1} className="px-5 pb-16 pt-7 sm:px-8">
-          {/* S8: sandbox do demo — liga/desliga a régua de localização e o
+          {/* S8: sandbox do demo - liga/desliga a régua de localização e o
           limiar de alto valor. Só existe nesta rota (D do spec). */}
           <DemoSandbox value={demoSecurity} onChange={setDemoSecurity} />
           {tables.some((item) => item.id === demoTable && item.active) ? (
@@ -1642,7 +1753,7 @@ export default function App() {
   if (realSlug) {
     if (menu.loading) return <BootScreen text="Carregando cardápio do restaurante..." />;
     const restaurant = menu.restaurant;
-    // A casca ao redor do `.menu` acompanha o fundo do tema — senão as bordas
+    // A casca ao redor do `.menu` acompanha o fundo do tema - senão as bordas
     // da página continuavam cinza no meio de um tema escuro.
     const pageBg = restaurant?.theme?.bg.color ?? "#f8f8f5";
     if (restaurant && !restaurant.published)
@@ -1660,7 +1771,7 @@ export default function App() {
         </div>
       );
     if (restaurant) {
-      // "Ver cardápio" some na página de pedido (/mesa/n com chave válida — o
+      // "Ver cardápio" some na página de pedido (/mesa/n com chave válida - o
       // cliente já está pedindo ali); na lista de mesas e na página de
       // "acesso indisponível" ele continua levando de volta à principal.
       // Logo/nome voltam pra /slug em qualquer um desses estados.
@@ -1707,7 +1818,7 @@ export default function App() {
             // S9: sem `pin` o servidor gera. Mandar `''` fazia o SQL ver um
             // valor vazio no `coalesce` e o QR recebia `invalid_pin`.
             // S11: mandamos o segredo da mesa (do `?chave=` do QR) pra RPC exigir
-            // — é o que impede um atacante remoto de abrir mesa alheia.
+            // - é o que impede um atacante remoto de abrir mesa alheia.
             const result = await openTableSession({
               slug: realSlug!,
               tableNumber: publicTable.id,
@@ -1879,7 +1990,43 @@ export default function App() {
               Administração da plataforma
             </span>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            {allMemberships.length === 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPreferredRestaurantId(allMemberships[0].restaurant.id);
+                  setMembership(allMemberships[0]);
+                  go("/app");
+                }}
+                className="rounded-lg bg-[#c8f179] px-3 py-1.5 text-[12px] font-bold text-[#18342d] hover:bg-[#d6f598]"
+              >
+                Painel: {allMemberships[0].restaurant.name}
+              </button>
+            )}
+            {allMemberships.length > 1 && (
+              <select
+                aria-label="Abrir painel de restaurante"
+                defaultValue=""
+                onChange={(e) => {
+                  const chosen = allMemberships.find((m) => m.restaurant.id === e.target.value);
+                  if (!chosen) return;
+                  setPreferredRestaurantId(chosen.restaurant.id);
+                  setMembership(chosen);
+                  go("/app");
+                }}
+                className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[12px] font-semibold text-white outline-none"
+              >
+                <option value="" className="text-[#18342d]">
+                  Abrir painel do restaurante...
+                </option>
+                {allMemberships.map((m) => (
+                  <option key={m.restaurant.id} value={m.restaurant.id} className="text-[#18342d]">
+                    {m.restaurant.name} ({roleLabel(m.role)})
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               onClick={() => go("/app/config")}
               aria-label="Configurações"
@@ -1898,7 +2045,15 @@ export default function App() {
         </header>
         <main id="conteudo" tabIndex={-1} className="px-5 py-9 md:px-9">
           <Suspense fallback={<div className="empty-state">Carregando painel...</div>}>
-            <SuperAdmin />
+            <SuperAdmin
+              onOpenRestaurant={(restaurantId) => {
+                setSupportRestaurantId(restaurantId);
+                void logAdminSupportAccess(restaurantId);
+                setSupportMode(true);
+                setMembershipVersion((v) => v + 1);
+                go("/app");
+              }}
+            />
           </Suspense>
         </main>
       </div>
@@ -1949,7 +2104,7 @@ export default function App() {
         </header>
         <main id="conteudo" tabIndex={-1} className="px-5 py-9 md:px-9">
           {/* Modo consulta (spec 2026-10-18): o painel abre; o banner explica
-              e é o caminho de reativação — conta e assinatura seguem vivas. */}
+              e é o caminho de reativação - conta e assinatura seguem vivas. */}
           {(subscription === "vencido" || subscription === "suspenso") && !planBannerDismissed && (
             <PlanBlockedBanner
               state={subscription}
@@ -1998,7 +2153,7 @@ export default function App() {
     const restaurant = membership.restaurant;
     const qrPrefix = tableQrPrefix(restaurant.slug);
     // Status honesto (2026-10-28): "Sem plano" para quem nunca contratou,
-    // nunca "Plano Básico" enganoso — fonte única em lib/subscription.
+    // nunca "Plano Básico" enganoso - fonte única em lib/subscription.
     const planLabel = planStatusLabel(subscription, restaurant.plan);
     const planDot =
       subscription === "ativo"
@@ -2014,19 +2169,39 @@ export default function App() {
       .slice(0, 2)
       .join("")
       .toUpperCase();
-    const previewTables = panel.tables.filter((item) => item.active);
-    const panelTable = previewTables[0]?.id ?? panel.tables[0]?.id ?? 1;
+    // Migração 47: a linha técnica do balcão só existe para o card do caixa;
+    // todas as demais telas do painel (salão, garçom, fechamento, gestão de
+    // mesas, preview do cliente) recebem apenas as mesas físicas.
+    const salaoTables = panel.tables.filter((item) => !item.isCounter);
+    const previewTables = salaoTables.filter((item) => item.active);
+    const panelTable = previewTables[0]?.id ?? salaoTables[0]?.id ?? 1;
+    // /app/customer: a página inteira (não só o bloco do cardápio) veste o
+    // fundo do tema - cor + estampa do estúdio - para não sobrar a moldura
+    // cinza do painel separando o "sistema" do "cardápio".
+    const customerPage = activeSection === "customer" && previewTables.length > 0;
+    const customerVars = customerPage
+      ? themeVars(restaurant.theme ?? DEFAULT_THEME, restaurant.theme_color || "#1e4433")
+      : null;
+    const customerPageStyle = customerVars
+      ? {
+          ...customerVars,
+          backgroundColor: String(customerVars["--menu-bg"] ?? "#f8f8f5"),
+          backgroundImage: String(customerVars["--menu-pattern"] ?? "none"),
+          backgroundSize: String(customerVars["--menu-pattern-size"] ?? "auto"),
+          backgroundPosition: String(customerVars["--menu-pattern-position"] ?? "0 0"),
+        }
+      : undefined;
     const notify = (error: string | null) => {
       if (error) toast(friendlyError(error, "Não foi possível salvar."), "error");
     };
     // Modo consulta (spec 2026-10-18): mutações de produto/config recusadas
-    // com aviso — a saída real é o banner de assinatura no topo do painel.
+    // com aviso - a saída real é o banner de assinatura no topo do painel.
     const blockedNotice =
-      "Assinatura bloqueada — assine para religar o cardápio e voltar a editar.";
+      "Assinatura bloqueada - assine para religar o cardápio e voltar a editar.";
     const blockedAlert = () => toast(blockedNotice, "info");
     const onPanelOrder = async (order: Order) => {
       if (subscriptionBlocked) return blockedAlert();
-      const table = panel.tables.find((item) => item.id === panelTable);
+      const table = salaoTables.find((item) => item.id === panelTable);
       if (!table?.uid) {
         toast("Mesa não encontrada para registrar o pedido.", "error");
         return;
@@ -2045,9 +2220,9 @@ export default function App() {
     // Novo pedido manual (garçom/caixa): mesmo caminho do preview do cliente,
     // mas a mesa vem do drawer do Caixa e o erro volta para o modal exibir.
     const onStaffOrder = async (tableNumber: number, order: Order): Promise<string | null> => {
-      const table = panel.tables.find((item) => item.id === tableNumber);
+      const table = salaoTables.find((item) => item.id === tableNumber);
       if (!table?.uid) return "Mesa não encontrada para registrar o pedido.";
-      // Fase 2 (D3): idempotência — o front gera o requestId e o reenvia
+      // Fase 2 (D3): idempotência - o front gera o requestId e o reenvia
       // se a chamada falhar por rede; o servidor devolve o pedido já criado.
       const requestId = crypto.randomUUID();
       const error = await createOrder({
@@ -2057,13 +2232,21 @@ export default function App() {
         phone: order.phone,
         items: order.items,
         extraCatalog: new Map(panel.extras.map((extra) => [extra.label, extra])),
-        // Membro logado no painel: sem GPS a confirmar (S8) — o pedido não
+        // Membro logado no painel: sem GPS a confirmar (S8) - o pedido não
         // precisa da conferência amarela da cozinha.
         gpsUnverified: false,
         requestId,
       });
       if (!error) await panel.reloadOrders();
       return error;
+    };
+    // Migração 47: venda de balcão sem mesa - pedido + conta + pagamento são
+    // fechados atomicamente no servidor; o estoque baixa por trigger, então
+    // recarregamos pedidos e produtos (o estoque exibido no card atualiza).
+    const onCounterSale = async (input: CounterSaleRequest): Promise<PaymentResult> => {
+      const result = await counterSale({ restaurantId: restaurant.id, ...input });
+      if (!result.error) await Promise.all([panel.reloadOrders(), panel.reloadProducts()]);
+      return result;
     };
     const onPanelUpdate = async (id: string, status: Status) => {
       const uid = panel.orders.find((order) => order.id === id)?.uid;
@@ -2078,28 +2261,37 @@ export default function App() {
     };
     // Fase 3: imprime comanda de delivery/retirada
     const onPrintDeliveryOrder = async (order: Order) => {
-      const { print, ticketEscpos } = await import("./lib/printer");
+      const { getPrinterState, isBridgeConfigured, print, printViaBridge, ticketEscpos } =
+        await import("./lib/printer");
       const printSettings = await import("./lib/realdata").then((m) =>
         m.fetchPrintSettings(restaurant.id),
       );
       if (!printSettings) return;
-      const error = await print(
-        ticketEscpos(
-          {
-            ...order,
-            table: 0,
-            name: order.name ?? "Cliente",
-            items: order.items,
-            status: order.status,
-          },
-          { restaurantName: restaurant.name, paperWidth: printSettings.paperWidth },
-        ),
+      const bytes = ticketEscpos(
+        {
+          ...order,
+          table: 0,
+          name: order.name ?? "Cliente",
+          items: order.items,
+          status: order.status,
+        },
+        { restaurantName: restaurant.name, paperWidth: printSettings.paperWidth },
       );
+      const error =
+        getPrinterState().status !== "connected" && isBridgeConfigured(printSettings)
+          ? await printViaBridge({
+              bridgeUrl: printSettings.bridgeUrl,
+              host: printSettings.printerHost,
+              port: printSettings.printerPort,
+              token: printSettings.bridgeToken,
+              bytes,
+            })
+          : await print(bytes);
       if (error) notify(error);
     };
     // S7: preferências do KDS (largura do papel + auto-print). Salva, avisa
     // no padrão `notify` e recarrega a membership para o valor voltar do
-    // banco — aí o papel escolhido sobrevive ao reload (verificação 9).
+    // banco - aí o papel escolhido sobrevive ao reload (verificação 9).
     const onPrintSettings = async (next: PrintSettings) => {
       // Modo consulta: configuração do KDS entra na regra de leitura-só.
       if (subscriptionBlocked) return blockedNotice;
@@ -2113,9 +2305,9 @@ export default function App() {
       person?: string,
       payment?: PaymentInput,
     ): Promise<PaymentResult> => {
-      const table = panel.tables.find((item) => item.id === tableNumber);
+      const table = salaoTables.find((item) => item.id === tableNumber);
       if (!table?.uid) return { error: "Mesa não encontrada." };
-      // S10: o total deixa de vir daqui — a RPC recalcula no servidor (D4) e
+      // S10: o total deixa de vir daqui - a RPC recalcula no servidor (D4) e
       // devolve a conta gravada. `payment` carrega a composição do drawer
       // (taxa/desconto/gorjeta/cupom/método/troco); sem ele o comportamento
       // é o de sempre: dinheiro, integral, aprovado na hora.
@@ -2150,7 +2342,7 @@ export default function App() {
       if (!result.error) await panel.reloadOrders();
       return result;
     };
-    // S8: confirmação da régua anti-fraude no KDS (D3) — limpa a flag e
+    // S8: confirmação da régua anti-fraude no KDS (D3) - limpa a flag e
     // recarrega; o card amarelo some e o "Iniciar preparo" destrava.
     const onPanelConfirm = async (id: string) => {
       const uid = panel.orders.find((order) => order.id === id)?.uid;
@@ -2168,16 +2360,19 @@ export default function App() {
       return error;
     };
     // S10 Fase 5: config de pagamentos da loja (aba Pagamentos do Manager).
-    // Mesmo molde do onSecuritySettings — salva e sincroniza o estado que o
+    // Mesmo molde do onSecuritySettings - salva e sincroniza o estado que o
     // Caixa (e agora o Manager) já lê.
     const onPaymentConfig = async (next: PaymentConfig) => {
       if (subscriptionBlocked) return blockedNotice; // Manager mostra no erro dele
       const error = await savePaymentConfig({ restaurantId: restaurant.id, config: next });
       notify(error);
-      if (!error) setPaymentConfig(next);
+      if (!error) {
+        setPaymentConfig(next);
+        reloadMachineStatus(restaurant.id);
+      }
       return error;
     };
-    // Emitente do recibo (spec 2026-12-24) — mesmo molde: salva, avisa e
+    // Emitente do recibo (spec 2026-12-24) - mesmo molde: salva, avisa e
     // recarrega a membership (o valor volta do banco para o card do Manager).
     const onIssuer = async (next: Issuer) => {
       if (subscriptionBlocked) return blockedNotice;
@@ -2203,7 +2398,7 @@ export default function App() {
       await panel.reloadTables();
       return error;
     };
-    // P1: cancelar um pedido do salão (drawer do Caixa) — mesmo caminho de
+    // P1: cancelar um pedido do salão (drawer do Caixa) - mesmo caminho de
     // status do KDS (`updateOrderStatus` + reload).
     const onPanelCancelOrder = async (id: string): Promise<string | null> => {
       const uid = panel.orders.find((order) => order.id === id)?.uid;
@@ -2212,7 +2407,7 @@ export default function App() {
       if (!error) await panel.reloadOrders();
       return error;
     };
-    // P1: "Cancelar mesa" (migração 39 — pedidos + contas + sessão, atômico).
+    // P1: "Cancelar mesa" (migração 39 - pedidos + contas + sessão, atômico).
     const onPanelCancelTable = async (tableUid: string) => {
       const result = await cancelTable(tableUid);
       if (result.ok) await Promise.all([panel.reloadTables(), panel.reloadOrders()]);
@@ -2231,7 +2426,7 @@ export default function App() {
       await panel.reloadTables();
     };
     // D15 do S5: os pares de cross-sell só são gravados se o sync do produto
-    // der certo — assim o insert do produto (novo id nasce no cliente) sempre
+    // der certo - assim o insert do produto (novo id nasce no cliente) sempre
     // precede o dos pares e um erro de sync não deixa sugestão órfã. Fase 1
     // (item 1): os vínculos de adicional seguem a mesma ordem.
     const onPanelProducts = async (
@@ -2327,6 +2522,47 @@ export default function App() {
             </span>
             <ChevronDown size={14} className="text-white/50" />
           </button>
+          {allMemberships.length > 1 && (
+            <div className="mx-4 mt-2">
+              <select
+                aria-label="Trocar de restaurante"
+                value={restaurant.id}
+                onChange={(e) => {
+                  const chosen = allMemberships.find((m) => m.restaurant.id === e.target.value);
+                  if (!chosen) return;
+                  setSupportRestaurantId(null);
+                  setSupportMode(false);
+                  setPreferredRestaurantId(chosen.restaurant.id);
+                  setMembership(chosen);
+                  setMembershipVersion((v) => v + 1);
+                }}
+                className="w-full rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white outline-none"
+              >
+                {allMemberships.map((m) => (
+                  <option key={m.restaurant.id} value={m.restaurant.id} className="text-[#18342d]">
+                    {m.restaurant.name} ({roleLabel(m.role)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {isSuperAdmin(session.user) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (supportMode) {
+                  setSupportRestaurantId(null);
+                  setSupportMode(false);
+                  setMembershipVersion((v) => v + 1);
+                }
+                go("/super-admin");
+                setSidebarOpen(false);
+              }}
+              className="mx-4 mt-2 rounded-lg border border-[#c8f179]/40 bg-[#c8f179]/10 px-3 py-1.5 text-left text-[11px] font-bold text-[#c8f179] hover:bg-[#c8f179]/20"
+            >
+              {supportMode ? "← Sair do modo suporte" : "← Admin da plataforma"}
+            </button>
+          )}
           <nav
             className="sidebar-scroll mt-5 flex-1 overflow-y-auto px-3"
             aria-label="Navegação principal"
@@ -2375,7 +2611,7 @@ export default function App() {
             })}
           </nav>
           {/* Rodapé do menu (2026-10-28, pedido do dono): sumiram os botões
-              Configurações/Sair — o avatar vai pras Configurações e o ícone
+              Configurações/Sair - o avatar vai pras Configurações e o ícone
               de sair ficou ao lado do nome (antes era um "?" que não fazia
               nada). */}
           <div className="flex items-center gap-3 border-t border-white/10 px-6 py-4">
@@ -2448,15 +2684,22 @@ export default function App() {
               </button>
             </div>
           </header>
-          <main id="conteudo" tabIndex={-1} className="px-5 pb-16 pt-8 md:px-9 md:pt-10">
-            {/* Fase 1 (item 3): chamadas de garçom/conta — fixo no topo e
+          <main
+            id="conteudo"
+            tabIndex={-1}
+            className={`px-5 pb-16 pt-8 md:px-9 md:pt-10 ${
+              customerPage ? "min-h-[calc(100vh-72px)]" : ""
+            }`}
+            style={customerPageStyle}
+          >
+            {/* Fase 1 (item 3): chamadas de garçom/conta - fixo no topo e
                 presente em todas as seções. `waiterCalls` null = banco sem a
                 migração 29 e o componente nem monta. */}
             {panel.waiterCalls && (
               <WaiterCallBanner calls={panel.waiterCalls} onAttend={handleAttendWaiterCall} />
             )}
             {/* Modo consulta (spec 2026-10-18): assinatura bloqueada não derruba
-                mais o painel — o banner no topo é o caminho de reativação. */}
+                mais o painel - o banner no topo é o caminho de reativação. */}
             {(subscription === "vencido" || subscription === "suspenso") &&
               !planBannerDismissed && (
                 <PlanBlockedBanner
@@ -2502,7 +2745,7 @@ export default function App() {
                     restaurant={restaurant}
                     products={panel.products}
                     categories={panel.categories.map((category) => category.name)}
-                    tables={panel.tables}
+                    tables={salaoTables}
                     canEdit={(role === "dono" || role === "gerente") && !subscriptionBlocked}
                     go={go}
                     onSaved={() => setMembershipVersion((value) => value + 1)}
@@ -2532,6 +2775,7 @@ export default function App() {
                       style={restaurant.theme}
                       suggestions={panel.suggestions}
                       publicUrl={menuUrl(restaurant.slug)}
+                      embedded
                     />
                   ))}
                 {activeSection === "kitchen" && (
@@ -2570,12 +2814,16 @@ export default function App() {
                     categories={panel.categories.map((category) => category.name)}
                     extras={panel.extras}
                     onStaffOrder={onStaffOrder}
+                    onCounterSale={onCounterSale}
+                    onReloadOrders={panel.reloadOrders}
+                    machineEnabled={machineEnabled}
                   />
                 )}
-                {/* P3: delivery/retirada é seção própria — o Caixa ficou só
+                {/* P3: delivery/retirada é seção própria - o Caixa ficou só
                     com Salão + Balcão. */}
                 {activeSection === "delivery" && (
                   <DeliveryOrders
+                    restaurantId={restaurant.id}
                     orders={panel.deliveryOrders}
                     onUpdate={onPanelDeliveryUpdate}
                     onPrint={onPrintDeliveryOrder}
@@ -2583,7 +2831,7 @@ export default function App() {
                 )}
                 {activeSection === "garcom" && (
                   <Garcom
-                    tables={panel.tables}
+                    tables={salaoTables}
                     orders={panel.orders}
                     products={panel.products}
                     categories={panel.categories.map((category) => category.name)}
@@ -2601,7 +2849,7 @@ export default function App() {
                     restaurantId={restaurant.id}
                     restaurantName={restaurant.name}
                     orders={panel.orders}
-                    tables={panel.tables}
+                    tables={salaoTables}
                     paymentConfig={paymentConfig}
                     canDiscount={role === "dono" || role === "gerente"}
                     onPay={onPanelPay}
@@ -2624,7 +2872,7 @@ export default function App() {
                   <Manager
                     products={panel.products}
                     categories={panel.categories.map((category) => category.name)}
-                    tables={panel.tables}
+                    tables={salaoTables}
                     suggestions={panel.suggestions}
                     menuExtras={panel.extras}
                     onProducts={onPanelProducts}
@@ -2686,17 +2934,29 @@ export default function App() {
     );
   }
 
+  const publicSitePath = isQrVisit
+    ? "/404"
+    : isUnknownPrivate
+      ? "/pagina-nao-encontrada"
+      : isCustomHost && customDomain.slug
+        ? path === "/" || path === ""
+          ? `/${customDomain.slug}`
+          : path.startsWith(`/${customDomain.slug}`)
+            ? path
+            : `/${customDomain.slug}${path}`
+        : path;
+
   return (
     <>
       <PublicSite
-        path={isQrVisit ? "/404" : isUnknownPrivate ? "/pagina-nao-encontrada" : path}
+        path={publicSitePath}
         go={go}
         products={products}
         authApi={authApi}
         purchase={landingPurchase}
       />
       {/* Checkout transparente (spec 2026-10-23; 2026-10-28: landing, banner
-          e Settings abrem o MESMO modal — nó compartilhado planCheckoutNode). */}
+          e Settings abrem o MESMO modal - nó compartilhado planCheckoutNode). */}
       {planCheckoutNode}
     </>
   );

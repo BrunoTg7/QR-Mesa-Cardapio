@@ -3,7 +3,7 @@
  *
  * Existe para não puxar uma dependência externa só para entregar o
  * "pack completo" do Estúdio de QR (PNG 300 DPI + SVG de cada mesa).
- * O formato é o ZIP padrão (PKZIP 2.0) — abre em Windows, macOS, Linux,
+ * O formato é o ZIP padrão (PKZIP 2.0) - abre em Windows, macOS, Linux,
  * Photoshop, Illustrator e no gerenciador de arquivos do celular.
  */
 

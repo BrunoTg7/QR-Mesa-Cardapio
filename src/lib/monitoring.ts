@@ -2,7 +2,7 @@
 //
 // Regra de projeto: o SDK do Sentry é carregado por import DINÂMICO e só se
 // `VITE_SENTRY_DSN` estiver preenchida. Sem DSN (dev, CI, ambientes sem
-// monitoria) o módulo nem é baixado — o bundle continua igual ao de antes.
+// monitoria) o módulo nem é baixado - o bundle continua igual ao de antes.
 //
 // O resto do código nunca importa "@sentry/react" direto: chama
 // `captureError`/`captureMessage` daqui. Se um dia trocarmos de provedor,
@@ -29,9 +29,9 @@ export function initMonitoring(): void {
         environment: import.meta.env.MODE,
         // 10% das transações, o suficiente pra ver padrão sem estourar a cota
         tracesSampleRate: 0.1,
-        // Sessões com replay de erro (borda do plano grátis)
+        // Replay desligado por padrão (LGPD): evita captura de DOM sem consentimento explícito
         replaysSessionSampleRate: 0,
-        replaysOnErrorSampleRate: 1.0,
+        replaysOnErrorSampleRate: 0,
       });
       return Sentry;
     })
@@ -40,7 +40,7 @@ export function initMonitoring(): void {
 
 /**
  * Reporta uma exceção. Silenciosa por design: se a monitoria não está ligada
- * (sem DSN, ou SDK ainda carregando), o erro só se perde — nunca derruba o
+ * (sem DSN, ou SDK ainda carregando), o erro só se perde - nunca derruba o
  * fluxo do produto por causa de telemetria.
  */
 export async function captureError(

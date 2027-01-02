@@ -1,4 +1,4 @@
--- 19_waiter_calls.sql — chamar garçom e pedir a conta (Fase 1, item 3)
+-- 19_waiter_calls.sql - chamar garçom e pedir a conta (Fase 1, item 3)
 --
 -- Cobre a migração 29:
 --    1. criação anônima com segredo do QR + PIN da sessão (ok + already);
@@ -15,7 +15,7 @@
 --   12. membro atende a chamada (update simples);
 --   13. gatilho preenche attended_at;
 --   14. attended_by = auth.uid(), não o payload;
---   15. membro não insere direto (42501) — só a RPC cria;
+--   15. membro não insere direto (42501) - só a RPC cria;
 --   16. membro de outra loja não vê nada;
 --   17. membro de outra loja não atende chamada alheia (0 linhas);
 --   18. anon sem select direto (grant revogado);
@@ -27,7 +27,7 @@
 --   24. waiter aparece como atendida (janela de 30 min);
 --   25. bill segue aberta;
 --   26. leitura com segredo errado → invalid_qr_key;
---   27. isolamento — mesa da loja B não enxerga chamadas de A;
+--   27. isolamento - mesa da loja B não enxerga chamadas de A;
 --   28. membro lê sem segredo (is_member pula a chave);
 --   29. após o cooldown (backdate) a chamada reabre;
 --   30. três linhas no total;
@@ -74,7 +74,7 @@ insert into public.table_pins (table_id, pin_code) values
   ('7a190000-0000-4000-8000-000000000001', '1234');
 
 -- ---------------------------------------------------------------
--- Bloco 1 — anon cria pelo cardápio (segredo do QR + PIN)
+-- Bloco 1 - anon cria pelo cardápio (segredo do QR + PIN)
 -- ---------------------------------------------------------------
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
@@ -151,10 +151,10 @@ set local request.jwt.claims to '';
 
 select is(
   (select count(*) from public.waiter_calls), 2::bigint,
-  '10: duas linhas (waiter + bill) — os recusos não criaram nada');
+  '10: duas linhas (waiter + bill) - os recusos não criaram nada');
 
 -- ---------------------------------------------------------------
--- Bloco 2 — membro da loja A lê e atende
+-- Bloco 2 - membro da loja A lê e atende
 -- ---------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"d1900000-0000-4000-8000-000000000001","role":"authenticated"}';
@@ -189,10 +189,10 @@ select throws_ok(
     values ('a1900000-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
             '7a190000-0000-4000-8000-000000000001', 'waiter')$q$,
   '42501', null,
-  '15: membro não insere direto — só a RPC cria');
+  '15: membro não insere direto - só a RPC cria');
 
 -- ---------------------------------------------------------------
--- Bloco 3 — membro da loja B não enxerga nada de A
+-- Bloco 3 - membro da loja B não enxerga nada de A
 -- ---------------------------------------------------------------
 reset role;
 set local request.jwt.claims to '';
@@ -212,7 +212,7 @@ select is((select count(*) from u), 0::bigint,
   '17: membro de outra loja não atende chamada alheia');
 
 -- ---------------------------------------------------------------
--- Bloco 4 — anon: acesso direto negado, cooldown e leitura da mesa
+-- Bloco 4 - anon: acesso direto negado, cooldown e leitura da mesa
 -- ---------------------------------------------------------------
 reset role;
 set local request.jwt.claims to '';
@@ -282,10 +282,10 @@ select is(
   private.table_waiter_calls('7a190000-0000-4000-8000-000000000002',
                              'b1b1b1b1-1900-4000-8000-000000000002'),
   '{"ok": true, "calls": []}'::jsonb,
-  '27: isolamento — a mesa da loja B não enxerga chamadas de A');
+  '27: isolamento - a mesa da loja B não enxerga chamadas de A');
 
 -- ---------------------------------------------------------------
--- Bloco 5 — membro lê sem segredo (preview do painel)
+-- Bloco 5 - membro lê sem segredo (preview do painel)
 -- ---------------------------------------------------------------
 reset role;
 set local request.jwt.claims to '';
@@ -370,7 +370,7 @@ select is(
   '34: gatilho só dispara em open→attended (não re-carimba)');
 
 -- ---------------------------------------------------------------
--- Grants — a régua por tabela da casa (migrações 11/14/15/23)
+-- Grants - a régua por tabela da casa (migrações 11/14/15/23)
 -- ---------------------------------------------------------------
 reset role;
 set local request.jwt.claims to '';
@@ -409,7 +409,7 @@ select ok(
 
 select ok(
   not has_table_privilege('authenticated', 'public.waiter_calls', 'INSERT'),
-  '42: membro sem insert — criação só pela RPC');
+  '42: membro sem insert - criação só pela RPC');
 
 select * from finish();
 rollback;

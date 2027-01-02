@@ -1,5 +1,5 @@
 -- ============================================================
--- QR Mesa Cardápio — 04_trial_assinatura.sql
+-- QR Mesa Cardápio - 04_trial_assinatura.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
 -- Migração IDEMPOTENTE para bancos criados com o 01/02/03 antigos:
 --   1. Coluna trial_ends_at (data real do trial de 7 dias)
@@ -17,7 +17,7 @@
 -- ------------------------------------------------------------
 -- 1. COLUNA DO TRIAL
 --    Sem default e sem not null: quem escreve é o trigger (D1 do spec S1),
---    nunca a front-end — mandar data da API seria manipulável.
+--    nunca a front-end - mandar data da API seria manipulável.
 -- ------------------------------------------------------------
 alter table public.restaurants add column if not exists trial_ends_at timestamptz;
 
@@ -26,7 +26,7 @@ alter table public.restaurants add column if not exists trial_ends_at timestampt
 --    Ninguém é bloqueado de surpresa no próximo login: todo mundo que já
 --    está em `teste` ganha 7 dias a partir de agora (D2).
 --    Guardado: re-run não estende quem já tem data.
---    Quem já é `ativo` ou `inadimplente` não ganha data — para eles o
+--    Quem já é `ativo` ou `inadimplente` não ganha data - para eles o
 --    `status` manda (D3); a data só é lida quando status = 'teste'.
 -- ------------------------------------------------------------
 update public.restaurants

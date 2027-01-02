@@ -1,6 +1,6 @@
--- 07_pagamento_config.sql — isolamento da config de pagamento (spec §4, linha 7).
+-- 07_pagamento_config.sql - isolamento da config de pagamento (spec §4, linha 7).
 -- Policies/grants: 14_pagamentos_checkout.sql:65-92.
---   select: membro OU existe mesa ativa do restaurante (PWA gera Pix — D9/D20)
+--   select: membro OU existe mesa ativa do restaurante (PWA gera Pix - D9/D20)
 --   update: só dono/gerente (caixa/cozinha NÃO mexem na chave Pix)
 -- Seed especial: B SEM mesa ativa → borda do exists() da policy.
 begin;
@@ -52,7 +52,7 @@ select is(
   (select static_pix_key from public.restaurant_payment_configs
     where restaurant_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'),
   'chave-pix-a',
-  'anon lê a chave Pix de A (mesa ativa — PWA gera o QR, D9/D20)'
+  'anon lê a chave Pix de A (mesa ativa - PWA gera o QR, D9/D20)'
 );
 
 select is(
@@ -66,7 +66,7 @@ reset role;
 set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
--- donoA e gerenteA atualizam (14:85 dono/gerente) — comportamento atual,
+-- donoA e gerenteA atualizam (14:85 dono/gerente) - comportamento atual,
 -- inclusive o P0 de auditoria: gerente TROCA a chave Pix sem registro.
 -- ---------------------------------------------------------------
 set local role authenticated;

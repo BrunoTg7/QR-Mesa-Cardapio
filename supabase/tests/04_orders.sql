@@ -1,6 +1,6 @@
--- 04_orders.sql — isolamento de pedidos (spec §4, linha 4).
+-- 04_orders.sql - isolamento de pedidos (spec §4, linha 4).
 -- Policies: 01_schema.sql:489-515 + D15 (11:175 revoga insert direto:
---   anon E authenticated — só a RPC private.create_order escreve).
+--   anon E authenticated - só a RPC private.create_order escreve).
 --   select = só membro (migração 20: o QR do cliente lê a própria mesa
 --            pela RPC private.table_orders com o qr_secret)
 --   update = só membro (cozinha/caixa)
@@ -21,7 +21,7 @@ insert into auth.users (id, email) values
 
 -- Lojas Profissional de propósito (migração 30): o pedido de EQUIPE (membro,
 -- via create_order) só existe no Profissional. Aqui o teste é de isolamento
--- entre tenants, não de plano — numa Básica o gate devolveria plan_required
+-- entre tenants, não de plano - numa Básica o gate devolveria plan_required
 -- antes de chegar ao que este arquivo valida.
 insert into public.restaurants (id, owner_id, name, slug, plan) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', '11111111-1111-4111-8111-111111111111',
@@ -69,7 +69,7 @@ select throws_ok(
           '7a000000-0000-4000-8000-000000000001', 'Hack')$i$,
   '42501',
   null,
-  'anon não insere pedido direto — só a RPC (11:175)'
+  'anon não insere pedido direto - só a RPC (11:175)'
 );
 
 reset role;
@@ -84,14 +84,14 @@ select throws_ok(
           '7a000000-0000-4000-8000-000000000001', 'Hack')$i$,
   '42501',
   null,
-  'authenticated não insere pedido direto — só a RPC (11:175)'
+  'authenticated não insere pedido direto - só a RPC (11:175)'
 );
 
 reset role;
 set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
--- anon (cliente do QR): NÃO lê pedidos direto — nem da mesa ativa.
+-- anon (cliente do QR): NÃO lê pedidos direto - nem da mesa ativa.
 -- A leitura do aparelho virou a RPC private.table_orders com o
 -- qr_secret (migração 20 / auditoria 2026-10-29, item D-6).
 -- ---------------------------------------------------------------
@@ -160,7 +160,7 @@ select is(
 );
 
 -- RPC: cozinha é membro → pula o PIN, mas o catálogo NÃO aceita produto
--- de outro tenant (S11 — preço/nome sempre do catálogo próprio)
+-- de outro tenant (S11 - preço/nome sempre do catálogo próprio)
 select is(
   (private.create_order(
      '7a000000-0000-4000-8000-000000000001',

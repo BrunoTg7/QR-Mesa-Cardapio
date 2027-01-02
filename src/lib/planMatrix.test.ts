@@ -1,4 +1,4 @@
-// Matriz oficial de planos (D5). A landing e o gate do garçom leem DAQUI —
+// Matriz oficial de planos (D5). A landing e o gate do garçom leem DAQUI -
 // se o marketing prometer algo que o servidor não libera, este teste quebra.
 import { describe, expect, it } from "vitest";
 import {
@@ -8,7 +8,7 @@ import {
   planFeatureLabels,
 } from "./planMatrix";
 
-describe("planMatrix — regras da decisão do dono (opção A refinada)", () => {
+describe("planMatrix - regras da decisão do dono (opção A refinada)", () => {
   it("TV, chamar garçom, delivery e adicionais vêm nos DOIS planos", () => {
     for (const feature of ["tv", "chamar_garcom", "delivery", "adicionais"]) {
       expect(planFeatureEnabled("basico", feature)).toBe(true);
@@ -22,9 +22,9 @@ describe("planMatrix — regras da decisão do dono (opção A refinada)", () =>
     expect(isStaffOnlyFeature("staff_order")).toBe(true);
   });
 
-  it("Básico tem 15 mesas e Profissional ilimitado", () => {
+  it("mesas ativas são ilimitadas nos dois planos (decisão do dono 26/12/2026)", () => {
     const mesas = PLAN_MATRIX.find((row) => row.id === "mesas");
-    expect(mesas?.basico).toBe("15");
+    expect(mesas?.basico).toBe("Ilimitado");
     expect(mesas?.profissional).toBe("Ilimitado");
   });
 

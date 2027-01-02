@@ -5,7 +5,7 @@ import path from "node:path";
 
 import siteConfiguration from "./.figma/make/site.json";
 
-// Vite config — https://vitejs.dev/config/
+// Vite config - https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === "development";
@@ -72,9 +72,17 @@ type FigmaSiteConfiguration = {
 };
 
 // Páginas da plataforma que entram no sitemap (SEO 2026-10-23). Cardápios de
-// restaurante são dinâmicos (/<slug>) e ficam de fora — entram quando existir
+// restaurante são dinâmicos (/<slug>) e ficam de fora - entram quando existir
 // geração sob demanda; o Google ainda alcança os QR via links internos.
-const SITEMAP_PATHS = ["/", "/planos", "/cadastro", "/login", "/termos", "/privacidade"];
+const SITEMAP_PATHS = [
+  "/",
+  "/planos",
+  "/cadastro",
+  "/login",
+  "/termos",
+  "/privacidade",
+  "/reembolso",
+];
 
 /** Applies /.figma/make/site.json to the generated document shell. */
 function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
@@ -104,7 +112,7 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
   // robots.txt passou a ser fonte ÚNICA deste plugin (public/robots.txt
   // removido para não disputar o mesmo caminho no build): Allow + linha de
   // Sitemap quando o SITE_URL existe (Vercel), Disallow quando o site é
-  // para não indexar. O sitemap só sai com URL absoluta — loc relativo
+  // para não indexar. O sitemap só sai com URL absoluta - loc relativo
   // não é válido no padrão.
   const noindex = config.robots?.index === false;
   const robotsTxt = noindex
@@ -217,7 +225,7 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
         }
 
         // Head de indexação (SEO 2026-10-23): canonical/og:url da raiz no
-        // HTML inicial — o seo.ts ajusta por rota depois que a SPA roteia
+        // HTML inicial - o seo.ts ajusta por rota depois que a SPA roteia
         // (Google executa JS); demais buscas ficam com o valor do build.
         tags.push({
           tag: "meta",

@@ -2,7 +2,7 @@ name: CI
 
 # Gate de merge: typecheck + formatação + build de produção.
 # O build não precisa das envs do Supabase (src/lib/backend.ts cai em "")
-# — em produção quem injeta as envs é a Vercel, não o CI.
+# - em produção quem injeta as envs é a Vercel, não o CI.
 on:
   push:
     branches: [main]

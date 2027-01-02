@@ -30,7 +30,7 @@ exception when others then
 end $$;
 
 -- ------------------------------------------------------------
--- 2. JOB — fecha mesa expirada sem pedido, a cada minuto
+-- 2. JOB - fecha mesa expirada sem pedido, a cada minuto
 --     Mesmo bloco da 12_sessao_ociosa.sql seção 8. `session_expires_at`
 --     não é zerado de propósito: é a prova que alimenta o texto do aviso
 --     no aparelho alheio.

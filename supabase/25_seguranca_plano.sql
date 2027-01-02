@@ -1,22 +1,22 @@
 -- supabase/25_seguranca_plano.sql
 -- ============================================================
--- Fase 0 — item 1 aprovado pelo dono (2026-12-05): SÓ SEGURANÇA.
--- Nada muda no contrato com o front — tudo que a interface já bloqueia
+-- Fase 0 - item 1 aprovado pelo dono (2026-12-05): SÓ SEGURANÇA.
+-- Nada muda no contrato com o front - tudo que a interface já bloqueia
 -- passa a ser travado também no servidor (regra 6 do plano de produção:
 -- preço, total, taxa, permissão e limite validados NO SERVIDOR):
 --
 --   1. trigger em `restaurants`: status/plan/monthly_price/trial_ends_at
 --      só mudam fora de uma sessão `authenticated` (webhook/plans-verify =
---      service_role; SuperAdmin = super admin) — fecha o autosserviço de
+--      service_role; SuperAdmin = super admin) - fecha o autosserviço de
 --      assinatura (FASE0.md §2.2.3);
---   2. papel em `private.cancel_open_bill`: dono/gerente/caixa — fecha o
+--   2. papel em `private.cancel_open_bill`: dono/gerente/caixa - fecha o
 --      §2.2.1 (antes qualquer membro, inclusive cozinha, cancelava conta
 --      aberta sabendo o id da mesa);
---   3. limite de 15 mesas ATIVAS do plano Básico no servidor — fecha o
+--   3. limite de 15 mesas ATIVAS do plano Básico no servidor - fecha o
 --      §2.2.2 (antes era só front: UI + syncTables rodam no navegador).
 --
 -- Compatível com o front atual (migração antes do front): ele nunca tenta
--- nada que aqui é travado — o guard de mesas do `syncTables` já barra a
+-- nada que aqui é travado - o guard de mesas do `syncTables` já barra a
 -- 16ª na interface com o MESMO texto, e o Settings só muda nome/tema.
 --
 -- Reversão:
@@ -111,7 +111,7 @@ $$;
 -- ------------------------------------------------------------
 -- 3. LIMITE DE MESAS NO SERVIDOR (Básico = 15 ativas)
 --    Mesma regra do front (subscription.ts tableLimit / realdata
---    syncTables): só barra quem está AUMENTANDO — insert ativo ou
+--    syncTables): só barra quem está AUMENTANDO - insert ativo ou
 --    transição inativo→ativo. Quem já está acima pode editar/desativar.
 --    Profissional (null no front) não trava aqui também.
 --    `for update` na linha da loja serializa duas inserções simultâneas

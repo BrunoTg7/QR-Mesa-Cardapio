@@ -1,4 +1,4 @@
-// Estúdio de QR Code — UI das novas exportações e dos ajustes finos.
+// Estúdio de QR Code - UI das novas exportações e dos ajustes finos.
 //
 // Regressões cobertas:
 //  1. O pacote ZIP (PNG 300 DPI + SVG de todas as mesas) aparece no topo.
@@ -10,7 +10,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import QrStudio from "./QrStudio";
 import type { QrStyle } from "./data";
 
-// O QrStyled desenha via canvas/SVG — no jsdom não há canvas real, então
+// O QrStyled desenha via canvas/SVG - no jsdom não há canvas real, então
 // mockamos só a pintura do QR (o resto do cartão continua real).
 vi.mock("./QrStyled", () => ({
   QrStyled: ({ value }: { value: string }) => (
@@ -41,7 +41,7 @@ const renderStudio = (props: Partial<React.ComponentProps<typeof QrStudio>> = {}
   return { onQrStyle };
 };
 
-describe("QrStudio — exportações novas", () => {
+describe("QrStudio - exportações novas", () => {
   it("oferece o pacote ZIP com todas as mesas", () => {
     renderStudio();
     expect(screen.getByRole("button", { name: /Pacote ZIP \(2\)/ })).toBeInTheDocument();
@@ -68,7 +68,7 @@ describe("QrStudio — exportações novas", () => {
   });
 });
 
-describe("QrStudio — ajustes finos", () => {
+describe("QrStudio - ajustes finos", () => {
   it("exibe os controles de tamanho, posição e fonte", () => {
     renderStudio();
     expect(screen.getByLabelText(/Tamanho do QR/i)).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe("QrStudio — ajustes finos", () => {
   });
 });
 
-describe("QrStudio — assinatura bloqueada", () => {
+describe("QrStudio - assinatura bloqueada", () => {
   it("permite visualizar, mas trava as exportações", () => {
     renderStudio({ planBlocked: true });
     expect(screen.getByText(/Assinatura bloqueada/i)).toBeInTheDocument();

@@ -1,4 +1,4 @@
-// Checkout TRANSPARENTE da assinatura (spec 2026-10-23) — modal da landing.
+// Checkout TRANSPARENTE da assinatura (spec 2026-10-23) - modal da landing.
 //
 // O form de cartão mora no browser (SDK oficial do Mercado Pago → token de
 // uso único) e esta função cria a assinatura DIRETO no MP, sem redirect:
@@ -6,9 +6,9 @@
 //   { restaurantId, plan, cardTokenId, holderEmail? }
 //     1. requireOwner (idem plans-checkout: só o dono pode endividar a loja)
 //     2. access token em private.platform_secrets (409 se ausente)
-//     3. ensureMpPlan (_shared/plans.ts) — plano por restaurante, cacheado
+//     3. ensureMpPlan (_shared/plans.ts) - plano por restaurante, cacheado
 //     4. POST /preapproval { preapproval_plan_id, card_token_id,
-//        external_reference, status: "authorized" } — modelos COM plano do
+//        external_reference, status: "authorized" } - modelos COM plano do
 //        MP exigem cartão na mão (a API recusa preapproval sem plano,
 //        401 "This app can't create preapprovals without a plan")
 //     5. RPC private.register_plan_payment (migração 15) com o status
@@ -20,7 +20,7 @@
 // plans-verify reconciliam (a assinatura é achável por external_reference).
 //
 // Se a RPC falhar DEPOIS de a assinatura existir no MP, respondemos
-// { ok: true, activated: false } — o front chama o verify (busca por
+// { ok: true, activated: false } - o front chama o verify (busca por
 // external_reference + mesma RPC idempotente) e a ativação se autocura.
 // Nunca 500 nesse ponto: um retry do usuário geraria UMA SEGUNDA
 // assinatura com um cartão-token novo.
@@ -81,7 +81,7 @@ function mpDetail(body: Record<string, unknown> | null): string {
   const detail = causes
     .map((c) => String(c?.description ?? "").trim())
     .filter(Boolean)
-    .join(" — ");
+    .join(" - ");
   return detail.length > 0 && detail.length <= 160 ? detail : "";
 }
 
@@ -170,9 +170,9 @@ async function handleSubscribe(
   if (rpcError || (result as { ok?: boolean } | null)?.ok === false) {
     // A assinatura EXISTE no MP: o front reconcilia pelo plans-verify
     // (busca por external_reference + esta RPC idempotente). Nunca 500
-    // aqui — o usuário não pode tentar de novo com cartão-token novo.
+    // aqui - o usuário não pode tentar de novo com cartão-token novo.
     console.error(
-      "plans-subscribe: RPC de ativação falhou — front deve chamar o verify",
+      "plans-subscribe: RPC de ativação falhou - front deve chamar o verify",
       rpcError?.message ?? JSON.stringify(result),
     );
     return json(200, { ok: true, activated: false, status, preapprovalId });

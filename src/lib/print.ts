@@ -1,6 +1,6 @@
 import type { Order } from "../data";
 
-// S7 — camada A: montagem da comanda de preparo + diálogo do navegador.
+// S7 - camada A: montagem da comanda de preparo + diálogo do navegador.
 // O mesmo conteúdo alimenta a camada B (ESC/POS), então o layout vive aqui
 // e vira tanto `<pre>` quanto bytes de impressora térmica.
 
@@ -16,7 +16,7 @@ const pad2 = (value: number) => String(value).padStart(2, "0");
 const fit = (value: string, width: number) =>
   value.length > width ? value.slice(0, width) : value;
 
-// Espaça à direita até `width` — é o que deixa o centro/alinhamento à direita
+// Espaça à direita até `width` - é o que deixa o centro/alinhamento à direita
 // batendo em monoespaçado, sem depender de CSS.
 const flush = (value: string, width: number) =>
   value + " ".repeat(Math.max(0, width - value.length));
@@ -51,7 +51,7 @@ export function buildTicket(order: Order, restaurantName: string, columns: numbe
     { text: rule },
     {
       text: leftRight(
-        `MESA ${pad2(order.table)} — ${order.name}`.trim(),
+        `MESA ${pad2(order.table)} - ${order.name}`.trim(),
         `#${order.id.slice(0, 6)}`,
         width,
       ),

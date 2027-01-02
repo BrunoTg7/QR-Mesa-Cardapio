@@ -1,4 +1,4 @@
-// Webhook do Mercado Pago — Fase 3B da spec S10.
+// Webhook do Mercado Pago - Fase 3B da spec S10.
 //
 // O provedor não manda JWT: a autenticação É a assinatura x-signature
 // (HMAC-SHA256 do manifest com mp_webhook_secret de private.payment_secrets).
@@ -117,7 +117,7 @@ async function isValidMpSignature(
 //
 // O pedido é amarrado ao pagamento pelo `external_reference` da preferência
 // (o id do pedido) e a loja é descoberta pela `mp_preference_id` gravada no
-// pedido — é ela que diz qual segredo (private.payment_secrets) valida a
+// pedido - é ela que diz qual segredo (private.payment_secrets) valida a
 // assinatura. Sem assinatura válida → 401 e NADA é tocado.
 //
 // Valor pago ≠ total do pedido → payment_status='failed' (a loja vê o
@@ -161,7 +161,7 @@ async function handleDeliveryPayment(
     }
   }
   if (!candidateRestaurants.length) {
-    console.warn(`payments-webhook: transação para ${paymentId} não existe — no-op`);
+    console.warn(`payments-webhook: transação para ${paymentId} não existe - no-op`);
     return json(200, { ok: true, noop: "unknown" });
   }
 
@@ -194,7 +194,7 @@ async function handleDeliveryPayment(
     break;
   }
   if (!order || !payment) {
-    console.error(`payments-webhook: assinatura inválida para ${paymentId} — recusado`);
+    console.error(`payments-webhook: assinatura inválida para ${paymentId} - recusado`);
     return json(401, { error: "Assinatura inválida." });
   }
 
@@ -243,7 +243,7 @@ async function handleDeliveryPayment(
     return json(200, { ok: true, status: "rejected" });
   }
 
-  // pending/processing/in_process: ainda aguardando — no-op.
+  // pending/processing/in_process: ainda aguardando - no-op.
   return json(200, { ok: true, status: "pending" });
 }
 
@@ -254,7 +254,7 @@ Deno.serve(async (req) => {  if (req.method === "OPTIONS") return new Response("
 
   const signature = req.headers.get("x-signature") ?? "";
   if (!signature) {
-    console.error("payments-webhook: sem header x-signature — recusado");
+    console.error("payments-webhook: sem header x-signature - recusado");
     return json(401, { error: "Assinatura ausente." });
   }
   const requestId = req.headers.get("x-request-id");
@@ -284,7 +284,7 @@ Deno.serve(async (req) => {  if (req.method === "OPTIONS") return new Response("
       .eq("integration", "mercadopago")
       .limit(5);
     if (!candidates?.length) {
-      // Fase 3 (item 7): não é cobrança de conta de mesa — pode ser um
+      // Fase 3 (item 7): não é cobrança de conta de mesa - pode ser um
       // pedido de delivery/retirada pago online (checkout hospedado).
       return await handleDeliveryPayment(admin, paymentId, signature, requestId, body);
     }
@@ -309,7 +309,7 @@ Deno.serve(async (req) => {  if (req.method === "OPTIONS") return new Response("
       }
     }
     if (!match || !secrets) {
-      console.error(`payments-webhook: assinatura inválida para ${paymentId} — recusado`);
+      console.error(`payments-webhook: assinatura inválida para ${paymentId} - recusado`);
       return json(401, { error: "Assinatura inválida." });
     }
 
@@ -351,7 +351,7 @@ Deno.serve(async (req) => {  if (req.method === "OPTIONS") return new Response("
         console.error("payments-webhook: update falhou", error.message);
         return json(500, { error: "Falha ao registrar a aprovação." });
       }
-      // Quita a conta, marca os pedidos como pagos e libera a mesa (D6) —
+      // Quita a conta, marca os pedidos como pagos e libera a mesa (D6) -
       // settle_bill é no-op seguro se a conta já saiu de 'aberta'.
       const { data: settled } = await admin
         .schema("private")
@@ -371,7 +371,7 @@ Deno.serve(async (req) => {  if (req.method === "OPTIONS") return new Response("
       return json(200, { ok: true, status: "rejected" });
     }
 
-    // pending/processing/in_process: ainda aguardando — no-op.
+    // pending/processing/in_process: ainda aguardando - no-op.
     return json(200, { ok: true, status: "pending" });
   } catch (caught) {
     console.error("payments-webhook:", caught);

@@ -1,4 +1,4 @@
-// Tela do garçom — gate de plano da Fase 2 (D5).
+// Tela do garçom - gate de plano da Fase 2 (D5).
 //
 // Regressão coberta: no Plano Básico o garçom VÊ as mesas (e os pedidos
 // abertos) mas NÃO consegue abrir novo pedido; o Profissional libera.
@@ -40,7 +40,7 @@ const renderGarcom = (plan: string) => {
   return { onStaffOrder };
 };
 
-describe("Garcom — gate de plano", () => {
+describe("Garcom - gate de plano", () => {
   it("no Básico avisa que o pedido do garçom é do Profissional", () => {
     renderGarcom("basico");
     expect(screen.getByText(/Plano Básico não permite pedidos da equipe/i)).toBeInTheDocument();

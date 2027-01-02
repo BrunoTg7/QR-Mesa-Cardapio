@@ -1,9 +1,9 @@
-// Webhook da assinatura da plataforma (Mercado Pago preapproval) — Fase 4 do
+// Webhook da assinatura da plataforma (Mercado Pago preapproval) - Fase 4 do
 // plano de produção (T7).
 //
 // O provedor não manda JWT: a autenticação É a assinatura x-signature
 // (HMAC-SHA256 do manifest com o mp_webhook_secret de private.platform_secrets
-// — o segredo é o DA PLATAFORMA, não o da loja do S10). Sem assinatura válida
+// - o segredo é o DA PLATAFORMA, não o da loja do S10). Sem assinatura válida
 // → 401 + log e NENHUMA assinatura é tocada. Depois da validação, o estado
 // autoritativo vem da API do MP (o corpo traz só o id) e o efeito é aplicado
 // por uma única RPC: private.register_plan_payment (migração 15).
@@ -94,7 +94,7 @@ const mpGet = (accessToken: string, path: string) =>
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
-// Mesmos domínios da 15 (`check (plan in ...)`) — valor que vier de fora e
+// Mesmos domínios da 15 (`check (plan in ...)`) - valor que vier de fora e
 // não estar aqui vira 'basico' em vez de estourar a constraint.
 const planOr = (value: unknown, fallback = "basico"): string =>
   value === "profissional" || value === "basico" ? value : fallback;
@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
 
   const signature = req.headers.get("x-signature") ?? "";
   if (!signature) {
-    console.error("plans-webhook: sem header x-signature — recusado");
+    console.error("plans-webhook: sem header x-signature - recusado");
     return json(401, { error: "Assinatura ausente." });
   }
   const requestId = req.headers.get("x-request-id");
@@ -148,7 +148,7 @@ Deno.serve(async (req) => {
       return json(503, { error: "integration_not_configured" });
     }
     if (!(await isValidMpSignature(secrets.mp_webhook_secret, resourceId, signature, requestId))) {
-      console.error(`plans-webhook: assinatura inválida para ${resourceId} — recusado`);
+      console.error(`plans-webhook: assinatura inválida para ${resourceId} - recusado`);
       return json(401, { error: "Assinatura inválida." });
     }
     if (!secrets.mp_access_token) {
@@ -203,7 +203,7 @@ Deno.serve(async (req) => {
 
     const restaurantId = String(preapproval.external_reference ?? "");
     if (!UUID_RE.test(restaurantId)) {
-      console.warn(`plans-webhook: preapproval ${preapprovalId} sem external_reference — no-op`);
+      console.warn(`plans-webhook: preapproval ${preapprovalId} sem external_reference - no-op`);
       return json(200, { ok: true, noop: "no_restaurant" });
     }
 

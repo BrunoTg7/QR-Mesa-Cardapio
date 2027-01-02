@@ -1,5 +1,5 @@
 -- ============================================================
--- QR Mesa Cardápio — 01_schema.sql
+-- QR Mesa Cardápio - 01_schema.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
 -- Único arquivo: schema de produção (multi-tenant).
 -- O cadastro pelo site dispara o trigger handle_new_user, que cria
@@ -135,7 +135,7 @@ create table if not exists public.order_item_extras (
   primary key (order_item_id, name)
 );
 
--- 10. Fechamento de comanda (histórico financeiro — sem delete; o app só
+-- 10. Fechamento de comanda (histórico financeiro - sem delete; o app só
 --     apagava. table_id = restrict pelo mesmo motivo de orders)
 create table if not exists public.bills (
   id            uuid primary key default gen_random_uuid(),
@@ -148,7 +148,7 @@ create table if not exists public.bills (
   created_at    timestamptz not null default now()
 );
 
--- 11. Perfil público da conta (nome/e-mail) — criado por trigger no signup
+-- 11. Perfil público da conta (nome/e-mail) - criado por trigger no signup
 create table if not exists public.profiles (
   id         uuid primary key references auth.users (id) on delete cascade,
   email      text,
@@ -172,7 +172,7 @@ create index if not exists idx_order_items_order        on public.order_items (o
 create index if not exists idx_bills_restaurant_created on public.bills (restaurant_id, created_at desc);
 
 -- ------------------------------------------------------------
--- GATILHO DE CADASTRO — roda no signup do Supabase Auth:
+-- GATILHO DE CADASTRO - roda no signup do Supabase Auth:
 -- cria o perfil, o restaurante do usuário (se ele informou nome)
 -- e a membership de dono. NÃO cria categorias nem mesas: o restaurante
 -- monta o próprio cardápio no painel (passo a passo "Meu cardápio").
@@ -280,7 +280,7 @@ as $$
 $$;
 
 -- Super admin = claim em app_metadata (editável só pelo dashboard/service_role,
--- nunca pelo usuário — por isso é seguro usar em policy)
+-- nunca pelo usuário - por isso é seguro usar em policy)
 create or replace function private.is_super_admin()
 returns boolean
 language sql
@@ -300,7 +300,7 @@ grant execute on function private.is_owner(uuid) to anon, authenticated;
 grant execute on function private.is_super_admin() to authenticated;
 
 -- ------------------------------------------------------------
--- RLS — habilita em TODAS as tabelas
+-- RLS - habilita em TODAS as tabelas
 -- ------------------------------------------------------------
 alter table public.restaurants        enable row level security;
 alter table public.restaurant_members enable row level security;
@@ -482,7 +482,7 @@ create policy extras_delete on public.product_extras
 -- orders:
 --   SELECT = membro do restaurante OU comanda de mesa ativa (cliente do QR vê o status)
 --   INSERT = só via mesa que pertence AO MESMO restaurante e está ativa
---            (vale pra anon e pra membro logado — impede apontar mesa de outro tenant)
+--            (vale pra anon e pra membro logado - impede apontar mesa de outro tenant)
 --   UPDATE = só membro muda status (cozinha/caixa)
 --   DELETE = NÃO existe policy nem grant → histórico nunca some
 drop policy if exists orders_select on public.orders;
@@ -568,7 +568,7 @@ create policy bills_update on public.bills
 -- inadimplente fica oculto. A tabela restaurants continua bloqueada
 -- para anon.
 -- `published` é exposto (e NÃO filtra a linha): o cardápio ainda não
--- publicado mostra a tela "em construção" em vez de virar 404 — o QR
+-- publicado mostra a tela "em construção" em vez de virar 404 - o QR
 -- impresso na mesa nunca quebra.
 -- ------------------------------------------------------------
 create or replace view public.restaurants_public as
@@ -577,7 +577,7 @@ create or replace view public.restaurants_public as
   where status in ('ativo', 'teste');
 
 -- ------------------------------------------------------------
--- GRANTS — a Data API só entrega o que está aqui (e a RLS filtra linhas)
+-- GRANTS - a Data API só entrega o que está aqui (e a RLS filtra linhas)
 -- ------------------------------------------------------------
 revoke all on all tables in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;
@@ -607,7 +607,7 @@ grant select, update                on public.profiles            to authenticat
 grant usage on sequence public.order_number_seq to authenticated;
 
 -- ------------------------------------------------------------
--- REALTIME — substitui o BroadcastChannel "mesa-demo" do app
+-- REALTIME - substitui o BroadcastChannel "mesa-demo" do app
 -- ------------------------------------------------------------
 do $$
 declare
@@ -629,8 +629,8 @@ begin
 end $$;
 
 -- ------------------------------------------------------------
--- STORAGE — bucket público "assets" (logo, banner e fotos de produto)
--- Caminho: {restaurant_id}/{arquivo} — a policy confere a 1ª pasta,
+-- STORAGE - bucket público "assets" (logo, banner e fotos de produto)
+-- Caminho: {restaurant_id}/{arquivo} - a policy confere a 1ª pasta,
 -- então cada membro só grava na pasta do próprio restaurante.
 -- ------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

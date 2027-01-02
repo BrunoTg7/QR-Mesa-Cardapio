@@ -1,7 +1,7 @@
 -- ============================================================
--- QR Mesa Cardápio — 10_impressao.sql
+-- QR Mesa Cardápio - 10_impressao.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
--- Migração IDEMPOTENTE: S7 — impressão de comanda térmica.
+-- Migração IDEMPOTENTE: S7 - impressão de comanda térmica.
 --   1. Coluna `print_settings jsonb` em restaurants
 --      (largura do papel 58/80mm + impressão automática)
 --

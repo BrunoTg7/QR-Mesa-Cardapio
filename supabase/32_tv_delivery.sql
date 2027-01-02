@@ -1,9 +1,9 @@
--- 32. TV de pedidos — canal de delivery (Fase 3)
+-- 32. TV de pedidos - canal de delivery (Fase 3)
 --
 -- A TV (/tv/:token) é pública: o anon não tem select de delivery_orders,
 -- então os pedidos de delivery/retirada chegam por uma RPC com o mesmo
 -- token da TV. O card da TV usa as mesmas três colunas da cozinha
--- (novo / em produção / pronto) — o status do delivery é traduzido:
+-- (novo / em produção / pronto) - o status do delivery é traduzido:
 --
 --   confirmed  -> received   (pedido confirmado, entrou na fila)
 --   preparing  -> preparing   (em produção)

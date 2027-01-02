@@ -115,7 +115,7 @@ describe("applyPageMeta", () => {
     expect(document.head.querySelector('meta[property="og:title"]')?.getAttribute("content")).toBe(
       "Planos e preços | QR Mesa Cardápio",
     );
-    // Canonical ignora a query — /planos?x=1 e /planos não viram 2 páginas.
+    // Canonical ignora a query - /planos?x=1 e /planos não viram 2 páginas.
     expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
       `${window.location.origin}/planos`,
     );

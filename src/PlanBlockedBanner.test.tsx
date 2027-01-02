@@ -1,5 +1,5 @@
 // Banner de assinatura bloqueada (spec 2026-10-18): o painel abre em modo
-// consulta e este banner é a saída — vende, cobra (checkout MP) e religa
+// consulta e este banner é a saída - vende, cobra (checkout MP) e religa
 // (verify) sem exigir reload. Substitui o gate de tela cheia.
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";

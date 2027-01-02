@@ -1,6 +1,6 @@
--- 08_table_pins.sql — isolamento dos PINs de mesa (spec §4, linha 8).
+-- 08_table_pins.sql - isolamento dos PINs de mesa (spec §4, linha 8).
 -- Policies/grants: 11_seguranca_comanda.sql:134-157.
---   select/write: membro do restaurante DA MESA (qualquer papel — D12)
+--   select/write: membro do restaurante DA MESA (qualquer papel - D12)
 --   anon: revoke all (11:156) → o PIN não vaza nem por coluna
 begin;
 create extension if not exists pgtap;
@@ -52,7 +52,7 @@ reset role;
 set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
--- cozinhaA: qualquer papel membro lê (11:139 — D12 equipe)
+-- cozinhaA: qualquer papel membro lê (11:139 - D12 equipe)
 -- ---------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated"}';

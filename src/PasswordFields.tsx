@@ -21,7 +21,7 @@ export default function PasswordFields({
 }) {
   const id = useId();
   // Acessibilidade (auditoria 2026-10-29, D-8): o aviso de regra/erro é
-  // sempre visível — associado via aria-describedby para o leitor de tela
+  // sempre visível - associado via aria-describedby para o leitor de tela
   // anunciar a regra junto ao campo.
   const hintId = `${id}-hint`;
   const [visible, setVisible] = useState(false);

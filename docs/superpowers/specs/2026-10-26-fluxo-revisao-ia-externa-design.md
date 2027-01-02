@@ -1,28 +1,28 @@
-# Fluxo de revisão por IA externa — design (2026-10-26)
+# Fluxo de revisão por IA externa - design (2026-10-26)
 
 ## 1. Contexto e decisões
 
 Já existe o `RELATORIO_REVISAO_EXTERNA.md` (versão 1 do "mandar pra outra IA
 ver com outros olhos"), mas ele tem dois problemas: está **desatualizado**
 (diz 8 commits/69 testes/sem push; hoje ~30 commits/150 testes/CI verde/no
-ar) e é **cego pro código** ("não precisa de acesso ao código" — a IA revisa
+ar) e é **cego pro código** ("não precisa de acesso ao código" - a IA revisa
 só o desenho).
 
 Decisões registradas na conversa:
 
-- **Canal: upload em chat** (ChatGPT/Claude/Gemini) — o usuário anexa um
+- **Canal: upload em chat** (ChatGPT/Claude/Gemini) - o usuário anexa um
   arquivo; não há repo nem agente do outro lado.
-- **Ângulo: tudo** — técnico (arquitetura/código/segurança/testes) +
+- **Ângulo: tudo** - técnico (arquitetura/código/segurança/testes) +
   produto/UX + negócio/crescimento, com prioridades separadas na resposta.
-- **Forma 2 — pacote `.md` único curado**: um arquivo só com contexto +
+- **Forma 2 - pacote `.md` único curado**: um arquivo só com contexto +
   código selecionado. Descartadas a Forma 1 (zip + contexto) e a Forma 3
-  (híbido zip+embutidos) — o usuário escolheu arquivo único.
+  (híbido zip+embutidos) - o usuário escolheu arquivo único.
 - **Orçamento de janela**: o código inteiro são ~1,2 MB ≈ 350 mil tokens
   (cabe em janela nenhuma). O pacote é curado para caber: modo padrão
   ~540 KB ≈ 156 mil tokens (**ideal Claude/Gemini**) e `--enxuto` ~395 KB
   ≈ 113 mil tokens (janelas de 128k, ex.: ChatGPT). O script imprime o
   tamanho gerado e **avisa** quando estourar o alvo do modo (não bloqueia).
-- **`RELATORIO_REVISAO_EXTERNA.md` sai do repo** — o conteúdo dele migra
+- **`RELATORIO_REVISAO_EXTERNA.md` sai do repo** - o conteúdo dele migra
   para o gerador, que passa a ser a fonte sempre atualizada; histórico fica
   no git.
 
@@ -44,7 +44,7 @@ produto com olhos de fora. Ângulos: técnico + produto + negócio. **Contrato
 de saída**: (1) primeiros os **Top 10 achados** ordenados por prioridade;
 (2) depois a tabela completa `prioridade (P0..P3) | área (arquitetura |
 código | segurança | testes | produto | negócio) | arquivo:linha | achado |
-evidência | sugestão`; (3) honestidade obrigatória — citar `arquivo:linha`
+evidência | sugestão`; (3) honestidade obrigatória - citar `arquivo:linha`
 real ou marcar explicitamente *"não verifiquei"*; proibido inventar arquivo;
 (4) fechar com "o que você bloquearia antes do primeiro cliente pagante".
 
@@ -57,13 +57,13 @@ deploys
 pendentes (functions `plans-checkout`/`plans-subscribe`, public key MP,
 envs da Vercel), CI verde, repo no GitHub e README no ar.
 
-**C. Decisões intencionais** (lista de dados — "não é bug, é de propósito").
+**C. Decisões intencionais** (lista de dados - "não é bug, é de propósito").
 Migradas do RELATORIO §5 + as novas do checkout transparente:
 INSERT direto em `orders` revogado (RPC `private.create_order`); schema
 `private` como única porta; `service_role` fora do front; fail-open no gate;
 Pix estático montado no front; `--no-verify-jwt` só nas funções de
 callback do gateway; Sentry opcional por import dinâmico; RPC falhou →
-**200 `activated:false`** (front cai no verify — nunca 500, para não gerar
+**200 `activated:false`** (front cai no verify - nunca 500, para não gerar
 2ª assinatura com token queimado); parcelas travadas em 1x; modal só na
 landing (banner/Settings seguem redirect hospedado); site indexável via meta
 por rota em JS (Google executa JS) e `robots.txt`/`sitemap.xml` emitidos pelo
@@ -79,7 +79,7 @@ idempotência/race do `register_plan_payment` × webhook × verify; SEO
 precificação e conversão da landing (planos, trial, CTAs); retenção/onboarding
 do restaurante pequeno.
 
-**E. Código curado** — cada arquivo precedido por `--- FILE: <caminho> ---`.
+**E. Código curado** - cada arquivo precedido por `--- FILE: <caminho> ---`.
 
 ## 4. Curadoria (regras fixas no gerador)
 
@@ -89,7 +89,7 @@ o que não estiver listado (inclusive arquivos não citados, como
 
 **Entra no modo padrão:**
 
-1. `src/lib/**` (toda a lógica, **incluindo testes** — ângulo testes);
+1. `src/lib/**` (toda a lógica, **incluindo testes** - ângulo testes);
 2. `supabase/functions/**` (todas, incluindo `_shared`);
 3. SQL núcleo: `01_schema`, `04_trial_assinatura`, `11_seguranca_comanda`,
    `14_pagamentos_checkout`, `15_plano_checkout`, `16_qr_segredo_mesa`,
@@ -100,11 +100,11 @@ o que não estiver listado (inclusive arquivos não citados, como
    `tsconfig.json`, `vitest.config.ts`, `vercel.json`, `index.html`.
 
 **`--enxuto` remove:** testes de `src/lib`, SQL `04`/`11`/`16`,
-`PublicSite.tsx` (fica só o técnico — `PlanCheckoutModal` permanece).
+`PublicSite.tsx` (fica só o técnico - `PlanCheckoutModal` permanece).
 
 **Nunca entra (exclusões explícitas):** `src/App.tsx`, `src/Operations.tsx`,
 `src/Cashier.tsx`, `src/Customer.tsx`, `src/QrStudio.tsx`, `src/MenuStudio.tsx`,
-`src/Settings.tsx`, `src/QrFrame.tsx` (UI extensa ~500 KB — anotada no bloco B
+`src/Settings.tsx`, `src/QrFrame.tsx` (UI extensa ~500 KB - anotada no bloco B
 como "fica de fora; peça na rodada 2 se quiser"), `src/imports/**` (PDF),
 `src/data.ts` (demo), `public/**`, `pnpm-lock.yaml`, `docs/**`,
 `supabase/diagnostico_producao.sql`, `supabase/fix_storage_assets.sql`,
@@ -117,7 +117,7 @@ qualquer `.env*`.
 1. `pnpm revisao` → gera o pacote (ou `--enxuto` conforme a IA);
 2. anexar `revisao-pacote.md` no chat da IA revisora;
 3. salvar a resposta integral em `docs/revisoes/AAAA-MM-DD-<ia>.md`;
-4. triar os achados — os que valem viram plano em
+4. triar os achados - os que valem viram plano em
    `docs/superpowers/plans/` (fluxo superpowers já usado no projeto);
 5. rodada 2: `pnpm revisao` de novo (pacote regenerado com o estado novo) e
    repetir.

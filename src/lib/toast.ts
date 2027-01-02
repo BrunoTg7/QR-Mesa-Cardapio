@@ -1,10 +1,10 @@
 // Toasts globais (auditoria 2026-10-29, item 12): substituem os 27
 // `window.alert` espalhados pelo painel. O alert nativo trava a UI inteira,
-// não tem estilo e não passa por leitor de tela de forma consistente — o
+// não tem estilo e não passa por leitor de tela de forma consistente - o
 // toast é um item da lista, some sozinho e o viewport anuncia via aria-live.
 //
 // Store de módulo (sem contexto React): o componente usa useSyncExternalStore
-// e qualquer arquivo chama toast() direto — inclusive callbacks que não têm
+// e qualquer arquivo chama toast() direto - inclusive callbacks que não têm
 // acesso a props/contexto (handlers de menu, saves de formulário).
 export type ToastTone = "info" | "error" | "success";
 export type ToastItem = { id: number; message: string; tone: ToastTone };

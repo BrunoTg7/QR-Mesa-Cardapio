@@ -1,5 +1,5 @@
 -- ============================================================
--- QR Mesa Cardápio — 02_identidade_publicacao.sql
+-- QR Mesa Cardápio - 02_identidade_publicacao.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
 -- Migração IDEMPOTENTE para bancos criados com o 01_schema.sql antigo:
 --   1. Identidade do restaurante (logo, banner, cor, QR, publicação)
@@ -133,8 +133,8 @@ create trigger on_auth_user_created
   for each row execute function private.handle_new_user();
 
 -- ------------------------------------------------------------
--- 5. STORAGE — bucket público "assets"
---    Caminho: {restaurant_id}/{arquivo} — o prefixo é a "pasta" que a
+-- 5. STORAGE - bucket público "assets"
+--    Caminho: {restaurant_id}/{arquivo} - o prefixo é a "pasta" que a
 --    policy confere, então um membro só grava na pasta do próprio
 --    restaurante. Leitura é pública (URLs entram em <img> do cardápio).
 -- ------------------------------------------------------------

@@ -1,4 +1,4 @@
-# Next.js SEO Vitrine — Implementation Plan
+# Next.js SEO Vitrine - Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -208,7 +208,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   title: {
-    default: "QR Mesa Cardápio — Cardápio digital por QR Code para restaurantes",
+    default: "QR Mesa Cardápio - Cardápio digital por QR Code para restaurantes",
     template: "%s | QR Mesa Cardápio",
   },
   description: "Crie um cardápio digital por QR Code, receba pedidos da mesa na cozinha e controle comanda, caixa e equipe em tempo real. Teste 7 dias grátis.",
@@ -217,7 +217,7 @@ export const metadata: Metadata = {
     type: "website",
     locale: "pt_BR",
     siteName: "QR Mesa Cardápio",
-    title: "QR Mesa Cardápio — Cardápio digital por QR Code para restaurantes",
+    title: "QR Mesa Cardápio - Cardápio digital por QR Code para restaurantes",
     description: "Crie um cardápio digital por QR Code, receba pedidos da mesa na cozinha e controle comanda, caixa e equipe em tempo real. Teste 7 dias grátis.",
     images: ["/images/og-cardapio.png"],
   },
@@ -1314,7 +1314,7 @@ git commit -m "feat(server): public menu, product, and SEO catalog data layer"
 
 ---
 
-### Task 6: Marketing pages — landing, planos, auth, legal
+### Task 6: Marketing pages - landing, planos, auth, legal
 
 **Files:**
 - Create: `app/page.tsx`
@@ -1442,7 +1442,7 @@ import Footer from "@/components/marketing/Footer";
 import { PLANS } from "@/lib/constants/plans";
 
 export const metadata: Metadata = buildMetadata({
-  title: "QR Mesa Cardápio — Cardápio digital por QR Code para restaurantes",
+  title: "QR Mesa Cardápio - Cardápio digital por QR Code para restaurantes",
   description: "Crie um cardápio digital por QR Code, receba pedidos da mesa na cozinha e controle comanda, caixa e equipe em tempo real. Teste 7 dias grátis.",
   path: "/",
 });
@@ -1686,8 +1686,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const menu = await getPublicMenu(slug);
   if (!menu) return buildMetadata({ title: "Cardápio não encontrado", path: `/${slug}`, noindex: true });
   const { restaurant } = menu;
-  const title = `${restaurant.name} — Cardápio digital${restaurant.city ? ` em ${restaurant.city}` : ""} | QR Mesa Cardápio`;
-  const description = `${restaurant.city ? `${restaurant.city} — ` : ""}Veja o cardápio de ${restaurant.name} e faça seu pedido direto da mesa.`;
+  const title = `${restaurant.name} - Cardápio digital${restaurant.city ? ` em ${restaurant.city}` : ""} | QR Mesa Cardápio`;
+  const description = `${restaurant.city ? `${restaurant.city} - ` : ""}Veja o cardápio de ${restaurant.name} e faça seu pedido direto da mesa.`;
   const ogImage = restaurant.bannerUrl || restaurant.logoUrl || "/images/og-cardapio.png";
   return buildMetadata({ title, description, path: `/${slug}`, ogImage });
 }
@@ -1837,8 +1837,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { restaurant, product } = data;
   const isOpen = isProductOpen(product);
   const availabilityText = isOpen && (product.stockQty ?? 1) > 0 ? "Disponível" : "Indisponível";
-  const title = `${product.name} — ${restaurant.name}${restaurant.city ? `, ${restaurant.city}` : ""} | QR Mesa Cardápio`;
-  const description = `${product.description} — ${availabilityText} por R$ ${product.price.toFixed(2).replace(".", ",")}.`;
+  const title = `${product.name} - ${restaurant.name}${restaurant.city ? `, ${restaurant.city}` : ""} | QR Mesa Cardápio`;
+  const description = `${product.description} - ${availabilityText} por R$ ${product.price.toFixed(2).replace(".", ",")}.`;
   const ogImage = product.image;
   return buildMetadata({ title, description, path: `/${slug}/produto/${productId}`, ogImage });
 }
@@ -2360,7 +2360,7 @@ upsertMeta("name", "robots", meta.robots ?? "index, follow");
 - [ ] **Step 5: Create deployment checklist `docs/SEO_VITRINE_DEPLOY.md`**
 
 ```markdown
-# SEO Vitrine — Checklist de Deploy
+# SEO Vitrine - Checklist de Deploy
 
 ## Pré-requisitos
 - [ ] Domínio configurado na Vercel

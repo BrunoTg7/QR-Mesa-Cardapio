@@ -1,4 +1,4 @@
-// Painel "Avaliações" do Manager — fecha o ciclo do NPS (S6).
+// Painel "Avaliações" do Manager - fecha o ciclo do NPS (S6).
 //
 // O cliente já grava a nota (1-5) + comentário em `nps_ratings` na tela
 // "thanks". Este painel é a leitura que faltava: média, distribuição e

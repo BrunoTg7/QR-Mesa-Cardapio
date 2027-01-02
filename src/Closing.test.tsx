@@ -1,5 +1,5 @@
 // Aba "Recibos" do Fechamento (spec 2026-12-24): lista numerada + busca. O
-// realdata é mockado por função (importOriginal mantém o resto real — em teste
+// realdata é mockado por função (importOriginal mantém o resto real - em teste
 // o supabase é null, então as funções reais degradam sem chamadas de rede).
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -64,7 +64,7 @@ describe("Closing - aba Recibos", () => {
     expect(screen.getByText(/93,03/)).toBeTruthy();
   });
 
-  it("busca filtra por cliente — a linha some quando não bate", async () => {
+  it("busca filtra por cliente - a linha some quando não bate", async () => {
     renderClosing();
     await userEvent.click(screen.getByRole("tab", { name: "Recibos" }));
     expect(await screen.findByText("RECIBO nº 000012")).toBeTruthy();

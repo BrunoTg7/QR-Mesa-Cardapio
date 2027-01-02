@@ -25,7 +25,7 @@ alter table public.restaurant_tables
   add column if not exists session_close_reason text;
 
 -- ------------------------------------------------------------
--- 2. RPC — abrir mesa (mesma da 11 + 2 correções do S9)
+-- 2. RPC - abrir mesa (mesma da 11 + 2 correções do S9)
 --     a) `nullif(p_pin, '')`: o front mandava `pin: ""` e o `coalesce` antigo
 --        gerava `invalid_pin` no QR real (bug 1 do spec);
 --     b) abre já com o relógio: `session_expires_at = now() + 15 min`.
@@ -92,7 +92,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 3. RPC — "Continuar na mesa" (D26: +15 min a partir do clique)
+-- 3. RPC - "Continuar na mesa" (D26: +15 min a partir do clique)
 --     Valida pelo `_check_pin` como as demais (D29): gasta tentativa.
 --     Sessão já vencida não ressuscita (`expired`).
 -- ------------------------------------------------------------
@@ -133,7 +133,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 4. RPC — encerrar a sessão do aparelho (e fallback do cron)
+-- 4. RPC - encerrar a sessão do aparelho (e fallback do cron)
 --     1. mesa inexistente/inativa -> {ok:true} (idempotente: o aparelho pode
 --        bater em cima do cron ou de outro aparelho);
 --     2. `_check_pin` (D29) - um anônimo com o PIN é o dono da comanda;
@@ -188,7 +188,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 5. RPC — liberar mesa (Liberar Mesa do Caixa + fechar conta)
+-- 5. RPC - liberar mesa (Liberar Mesa do Caixa + fechar conta)
 --     Mesma da 11, agora zerando o relógio e marcando 'manual' (D32).
 -- ------------------------------------------------------------
 create or replace function private.release_table_session(p_table_id uuid)
@@ -219,7 +219,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 6. RPC — criar pedido (mesma da 11 + D27 do S9)
+-- 6. RPC - criar pedido (mesma da 11 + D27 do S9)
 --     Depois do insert do pedido o relógio some: quem já pediu é comanda de
 --     Caixa, não alvo da regra de ociosidade. Idempotente - vale para todo
 --     pedido da sessão e desliga também o cron (expires null = não expira).
@@ -338,7 +338,7 @@ begin
         if not found then
           return jsonb_build_object('ok', false, 'error', 'invalid_item');
         end if;
-        -- Extra é cobrado à parte (product_extras.price not null) — entra no
+        -- Extra é cobrado à parte (product_extras.price not null) - entra no
         -- total que alimenta a régua de valor alto, senão dava pra passar do
         -- limite só de extras.
         v_catalog_total := v_catalog_total + (v_extra_price * v_qty);
@@ -401,7 +401,7 @@ begin
       v_product_id := nullif(v_elem ->> 'product_id', '')::uuid;
       v_qty := greatest(coalesce((v_elem ->> 'quantity')::int, 1), 1);
 
-      -- Preço/nome gravados são os do catálogo (S11) — mesmo que o cliente
+      -- Preço/nome gravados são os do catálogo (S11) - mesmo que o cliente
       -- mandasse outro valor, o que entra na conta e no KDS é o real.
       if v_product_id is null then
         v_product_name := left(coalesce(v_elem ->> 'name', 'Item'), 200);
@@ -481,7 +481,7 @@ grant execute on function private.keep_table_session(uuid, text) to anon, authen
 grant execute on function private.end_table_session(uuid, text, boolean) to anon, authenticated;
 
 -- ------------------------------------------------------------
--- 8. pg_cron (best-effort, D30) — fecha mesa expirada sem pedido, a cada
+-- 8. pg_cron (best-effort, D30) - fecha mesa expirada sem pedido, a cada
 --     minuto, mesmo com o navegador do cliente fechado. Sem a extensão o
 --     bloco avisa no SQL Editor e o fallback é o próprio aparelho.
 --     `session_expires_at` não é zerado aqui de propósito: é a prova que

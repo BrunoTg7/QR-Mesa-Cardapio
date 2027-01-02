@@ -1,4 +1,4 @@
-// issuer.ts — dados do emitente do recibo (spec 2026-12-24): tipo,
+// issuer.ts - dados do emitente do recibo (spec 2026-12-24): tipo,
 // normalização de jsonb desconfiável do banco, validação de CNPJ/CPF com
 // dígitos verificadores e linhas de cabeçalho do recibo.
 import { describe, expect, it } from "vitest";

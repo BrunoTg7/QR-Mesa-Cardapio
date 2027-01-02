@@ -1,4 +1,4 @@
-# Análise de Melhorias — QR Mesa Cardápio
+# Análise de Melhorias - QR Mesa Cardápio
 
 **Data:** 17/12/2026  
 **Status:** Planejamento + **Opção A (A1 e A2) IMPLEMENTADAS** (aguardando validação no preview e deploy do dono).  
@@ -6,13 +6,13 @@
 
 ---
 
-## 0. Atualização de status (Opção A — A1 e A2)
+## 0. Atualização de status (Opção A - A1 e A2)
 
 **Verificação prévia feita (regra de ouro):** a maioria dos itens da Opção A **já existia** no sistema.
 O raio-X encontrou: fotos de prato (`products.image` + upload no Manager + exibição no cardápio),
 status do pedido (`DeliveryTrackPage` em `/delivery/track/:token`), WhatsApp ("Avisar no WhatsApp"
 no KDS), tempo de preparo cadastrável (`delivery_settings.prep_time_min`) e até zonas de entrega
-(`delivery_zones` — item da Opção B que já existe).
+(`delivery_zones` - item da Opção B que já existe).
 
 **O que foi implementado agora (A1 + A2):**
 
@@ -30,7 +30,7 @@ centavo a centavo com o `total_cents` já abatido. Isso é o modo padrão de des
 mas **não foi possível validar localmente** (sem credenciais MP). Após o deploy, faça **um pedido de
 delivery com cupom e pagamento online** para confirmar. Se o MP recusar preço negativo, avisar para ajustar.
 
-**Nada commitado** — aguardando o "gostei" no preview (regra do AGENTS.md).
+**Nada commitado** - aguardando o "gostei" no preview (regra do AGENTS.md).
 
 ---
 
@@ -72,7 +72,7 @@ Somente após preencher esse checklist é que se passa para o plano de implement
 
 ## 3. As 3 opções de melhoria
 
-### Opção A — Curto prazo: Fechar o ciclo do delivery próprio
+### Opção A - Curto prazo: Fechar o ciclo do delivery próprio
 
 **O que é:** Tornar o delivery próprio usável do ponta a ponta sem depender de sistema externo. Foco no cliente final e no restaurante que já usa o QR na mesa.
 
@@ -102,12 +102,12 @@ Somente após preencher esse checklist é que se passa para o plano de implement
 
 ---
 
-### Opção B — Médio prazo: Operação profissional de delivery
+### Opção B - Médio prazo: Operação profissional de delivery
 
 **O que é:** Entregar comida fora do salão com controle de logística, zona de entrega e operação de cozinha.
 
 **O que já existe (não duplicar):**
-- Pedido pelo garçom (migração 30) — serve de base para pedidos de delivery também
+- Pedido pelo garçom (migração 30) - serve de base para pedidos de delivery também
 - RPCs de delivery (`delivery_create_order`, `delivery_track`, `delivery_update_status`)
 - KDS/TV de pedidos
 
@@ -129,7 +129,7 @@ Somente após preencher esse checklist é que se passa para o plano de implement
 
 ---
 
-### Opção C — Longo prazo: Fase 4 (iFood / marketplaces)
+### Opção C - Longo prazo: Fase 4 (iFood / marketplaces)
 
 **O que é:** Conectar pedidos de marketplaces externos diretamente no KDS/TV do restaurante, sem digitar duas vezes.
 
@@ -162,7 +162,7 @@ Somente após preencher esse checklist é que se passa para o plano de implement
 
 ## 4. Plano de implementação por fase (apenas planejamento)
 
-### Fase 0 — Validação (antes de qualquer código)
+### Fase 0 - Validação (antes de qualquer código)
 
 | Atividade | Responsável | Critério de saída |
 |-----------|-------------|-------------------|
@@ -174,7 +174,7 @@ Somente após preencher esse checklist é que se passa para o plano de implement
 
 ---
 
-### Fase 1 — Curto prazo (Opção A): Fechar o ciclo do delivery próprio
+### Fase 1 - Curto prazo (Opção A): Fechar o ciclo do delivery próprio
 
 | Etapa | O que fazer | Verificar antes |
 |-------|-------------|-----------------|
@@ -189,7 +189,7 @@ Somente após preencher esse checklist é que se passa para o plano de implement
 
 ---
 
-### Fase 2 — Médio prazo (Opção B): Operação profissional de delivery
+### Fase 2 - Médio prazo (Opção B): Operação profissional de delivery
 
 | Etapa | O que fazer | Verificar antes |
 |-------|-------------|-----------------|
@@ -204,7 +204,7 @@ Somente após preencher esse checklist é que se passa para o plano de implement
 
 ---
 
-### Fase 3 — Longo prazo (Opção C): Fase 4 (iFood / marketplaces)
+### Fase 3 - Longo prazo (Opção C): Fase 4 (iFood / marketplaces)
 
 | Etapa | O que fazer | Verificar antes |
 |-------|-------------|-----------------|
@@ -230,7 +230,7 @@ Somente após preencher esse checklist é que se passa para o plano de implement
 | Bloqueador para delivery próprio? | Não (fecha o ciclo) | Sim (operação real) | Não (expansão) |
 | Recomendação | **Começar por aqui** | Depois da A | Só depois de A e B |
 
-**Recomendação:** executar **Opção A primeiro**. Só passar para B quando o delivery próprio estiver fechado e funcionando. Só passar para C (marketplaces) quando A e B estiverem estáveis — caso contrário, o restaurante vai receber pedidos de marketplace que não consegue operar direito.
+**Recomendação:** executar **Opção A primeiro**. Só passar para B quando o delivery próprio estiver fechado e funcionando. Só passar para C (marketplaces) quando A e B estiverem estáveis - caso contrário, o restaurante vai receber pedidos de marketplace que não consegue operar direito.
 
 ---
 
@@ -240,7 +240,7 @@ Somente após preencher esse checklist é que se passa para o plano de implement
 - Pedido grava cópia do nome e preço (pedidos antigos não mudam).
 - Validação de permissão e limite de plano no servidor (nunca só no front).
 - Bloqueio real por assinatura: assinatura vencida/suspensa = modo consulta, sem exportação nem burla.
-- Mensagem de bloqueio: "Assinatura bloqueada — assine para religar o cardápio e voltar a editar."
+- Mensagem de bloqueio: "Assinatura bloqueada - assine para religar o cardápio e voltar a editar."
 - Nunca commitar `.env.example`; nenhuma chave de Mercado Pago no front.
 - Push = deploy no Vercel; nunca pushar UI antes do "gostei" no preview.
 

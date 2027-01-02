@@ -1,16 +1,16 @@
 -- ============================================================
--- QR Mesa Cardápio — 14_pagamentos_checkout.sql
+-- QR Mesa Cardápio - 14_pagamentos_checkout.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
--- Migração IDEMPOTENTE: S10 — pagamentos e checkout operacional
+-- Migração IDEMPOTENTE: S10 - pagamentos e checkout operacional
 -- (espec: docs/superpowers/specs/2026-10-07-s10-pagamentos-checkout-design.md).
 --
 -- Sumário (9 blocos):
---   1. public.restaurant_payment_configs — config não-sensível da loja
---   2. public.coupons                     — cupom de desconto com código
+--   1. public.restaurant_payment_configs - config não-sensível da loja
+--   2. public.coupons                     - cupom de desconto com código
 --   3. public.bills + colunas de composição financeira (D4/D12)
---   4. public.bill_orders                 — vincula pedido ↔ conta (D5)
---   5. public.payment_transactions        — auditoria de cada recebimento
---   6. private.payment_secrets            — token de gateway (D8, sem grant)
+--   4. public.bill_orders                 - vincula pedido ↔ conta (D5)
+--   5. public.payment_transactions        - auditoria de cada recebimento
+--   6. private.payment_secrets            - token de gateway (D8, sem grant)
 --   7. RPCs: _bill_payload/_payment_check (internas),
 --      validate_coupon, settle_bill, close_bill, register_payment,
 --      cancel_open_bill (D3)
@@ -21,7 +21,7 @@
 --   1. Front novo publicado (banco sem esta migração → closeBill cai no
 --      caminho legado pelo isMissingRpc e o caixa continua fechando conta);
 --   2. Settings → API → "Exposed schemas" → schema `private`
---      (passo manual; nenhum SQL muda o Data API — mesmo aviso da 11);
+--      (passo manual; nenhum SQL muda o Data API - mesmo aviso da 11);
 --   3. Rodar ESTE arquivo (pode rodar 2x: idempotente);
 --   4. Settings → API → Functions: ligar `close_bill`, `register_payment`,
 --      `settle_bill`, `cancel_open_bill` e `validate_coupon` (criar a função
@@ -29,7 +29,7 @@
 --
 -- Esta migração NÃO revoga o insert direto de `bills` (diferente da 11 com
 -- `orders`): o front velho continua gravando conta pelo caminho antigo com o
--- banco novo — fail-open nos dois sentidos.
+-- banco novo - fail-open nos dois sentidos.
 --
 -- Depende das migrações 11 → 12 → 13 (private.is_member, private._check_pin,
 -- private.create_order, private.release_table_session e pg_cron).
@@ -58,7 +58,7 @@ create table if not exists public.restaurant_payment_configs (
 alter table public.restaurant_payment_configs enable row level security;
 
 -- SELECT cobre anon de propósito (D9 + D20): o PWA do cliente gera o QR Pix
--- estático no aparelho e precisa da chave/nome/cidade — nada aqui é segredo
+-- estático no aparelho e precisa da chave/nome/cidade - nada aqui é segredo
 -- (D8 deixou os tokens em private.payment_secrets). O `exists` de mesa ativa é
 -- o mesmo molde das policies de orders (01:488-499); qualquer visitante do
 -- cardápio de uma casa com mesa aberta já enxerga cardápio e comanda.
@@ -94,7 +94,7 @@ grant select on public.restaurant_payment_configs to anon;
 -- ------------------------------------------------------------
 -- 2. CUPONS
 --    select = membro (não público: só caixa/PWA validam via RPC);
---    escrita = dono/gerente (D7). Sem delete — `is_active` desliga.
+--    escrita = dono/gerente (D7). Sem delete - `is_active` desliga.
 -- ------------------------------------------------------------
 create table if not exists public.coupons (
   id uuid primary key default gen_random_uuid(),
@@ -135,11 +135,11 @@ revoke all on public.coupons from anon, authenticated;
 grant select, insert, update on public.coupons to authenticated;
 
 -- ------------------------------------------------------------
--- 3. BILLS — colunas de composição financeira
+-- 3. BILLS - colunas de composição financeira
 --    Linhas legadas nascem 'quitadas' (default): fecho antigo = registro
 --    histórico. 'cancelled' existe para o caso "Liberar mesa sem faturar"
 --    (a spec trata como cancelled; sem ele a bill abandonada travaria os
---    pedidos — bill_orders é limpo junto, no caminho de cancelamento).
+--    pedidos - bill_orders é limpo junto, no caminho de cancelamento).
 --    `total` deixa de ser aceito do front daqui em diante (D4): só a RPC
 --    escreve a conta nova, recalculando no servidor.
 -- ------------------------------------------------------------
@@ -164,7 +164,7 @@ alter table public.bills
 create index if not exists idx_bills_table_status on public.bills (table_id, status);
 
 -- ------------------------------------------------------------
--- 4. BILL_ORDERS — quais pedidos compõem cada conta (D5)
+-- 4. BILL_ORDERS - quais pedidos compõem cada conta (D5)
 --    unique(order_id) = um pedido só pode estar numa conta: fecha o risco de
 --    cobrança duplicada quando dois caixas fecham a mesma mesa em paralelo
 --    (junto com o advisory lock das RPCs).
@@ -191,7 +191,7 @@ revoke all on public.bill_orders from anon, authenticated;
 grant select on public.bill_orders to authenticated;
 
 -- ------------------------------------------------------------
--- 5. PAYMENT_TRANSACTIONS — trilha de auditoria de cada recebimento
+-- 5. PAYMENT_TRANSACTIONS - trilha de auditoria de cada recebimento
 --    Sem grant de insert direto: criação só via RPC (mesmo molde da 11,
 --    que revogou o insert de orders em 11:175-176).
 -- ------------------------------------------------------------
@@ -246,7 +246,7 @@ grant select on public.payment_transactions to authenticated;
 --    pelo bundle do front: schema private, sem policy (RLS ligada = ninguém
 --    via API) e sem grant para anon/authenticated. Só service_role (edge
 --    functions da Fase 3) lê.
---    Colunas oauth_* guardam o callback da Fase 3 (D19) — o front nunca
+--    Colunas oauth_* guardam o callback da Fase 3 (D19) - o front nunca
 --    vê nem `providerAccountId` nem `tokenExpiresAt`.
 -- ------------------------------------------------------------
 create table if not exists private.payment_secrets (
@@ -271,11 +271,11 @@ grant select, insert, update on private.payment_secrets to service_role;
 -- ------------------------------------------------------------
 -- 7. RPCs
 --     Todas security definer + set search_path = public, pg_temp e retorno
---     jsonb {ok, error, ...} — mesmo molde de 12_sessao_ociosa.sql:194-219.
+--     jsonb {ok, error, ...} - mesmo molde de 12_sessao_ociosa.sql:194-219.
 -- ------------------------------------------------------------
 
 -- 7.1 Resposta padrão de conta (interna, sem grant): a composição gravada é
---     SEMPRE devolvida ao front — a conta recalculada no servidor é a fonte
+--     SEMPRE devolvida ao front - a conta recalculada no servidor é a fonte
 --     da verdade (D4) e a UI corrige o rascunho local com ela.
 -- Volatile de propósito: ela lê linhas que a própria transação acabou de
 -- gravar (bill/recebimento), e uma STABLE reutilizaria o snapshot antigo.
@@ -309,7 +309,7 @@ $$;
 
 -- 7.2 Método/integração (interna, sem grant): valida a forma de pagamento e
 --     resolve qual integrador processa o Pix. Cartão/dinheiro/voucher são
---     baixa manual (D18) — integration sempre 'manual'. Pix estático sem
+--     baixa manual (D18) - integration sempre 'manual'. Pix estático sem
 --     chave configurada = integration_not_configured.
 create or replace function private._payment_check(
   p_restaurant_id uuid,
@@ -360,7 +360,7 @@ $$;
 
 -- 7.3 Validar cupom (prévia do Caixa). Só dono/gerente (D7): sem o gate,
 --     qualquer autenticado consultaria cupons de qualquer restaurante.
---     Não incrementa times_used — quem conta é o close_bill.
+--     Não incrementa times_used - quem conta é o close_bill.
 create or replace function private.validate_coupon(
   p_restaurant_id uuid,
   p_code text,
@@ -624,8 +624,8 @@ begin
     end if;
   end if;
 
-  -- 7. Já existe conta ABERTA para este escopo? (D12: a composição — taxa,
-  --    desconto, cupom, gorjeta — congela na abertura; quem paga depois não
+  -- 7. Já existe conta ABERTA para este escopo? (D12: a composição - taxa,
+  --    desconto, cupom, gorjeta - congela na abertura; quem paga depois não
   --    renegocia). Reuso também absorve pedidos que entraram depois.
   if v_scope = 'pessoa' and v_person is null then
     return jsonb_build_object('ok', false, 'error', 'person_required');
@@ -647,7 +647,7 @@ begin
   end if;
 
   -- 8. Pedidos em aberto da mesa/ pessoa que ainda não estão em conta nenhuma
-  --    (os de uma conta pendente ficam de lá — evita cobrar duas vezes).
+  --    (os de uma conta pendente ficam de lá - evita cobrar duas vezes).
   select coalesce(array_agg(o.id), array[]::uuid[]) into v_new_orders
     from public.orders o
    where o.table_id = p_table_id
@@ -686,7 +686,7 @@ begin
                   then round(v_subtotal * v_fee_pct / 100.0, 2)
                   else 0 end;
 
-    -- Cupom validado no servidor (validade, mínimo, limite — D12).
+    -- Cupom validado no servidor (validade, mínimo, limite - D12).
     v_coupon_id := null;
     if v_coupon_code is not null then
       v_check := private.validate_coupon(v_restaurant, v_coupon_code, v_subtotal);
@@ -769,7 +769,7 @@ begin
   end if;
 
   -- Total gravado é o que vale (recalculado acima). Sem p_amount a cobrança
-  -- é do SALDO — conta reutilizada já parcialmente paga não é cobrada duas
+  -- é do SALDO - conta reutilizada já parcialmente paga não é cobrada duas
   -- vezes; p_amount = 1ª parcela do rateio.
   select total, coalesce(paid_amount, 0) into v_total, v_paid
     from public.bills where id = v_bill_id;
@@ -944,7 +944,7 @@ $$;
 
 -- ------------------------------------------------------------
 -- 7.6b Liberar mesa sem faturar (edge case da spec): marca as contas ABERTAS
---     da mesa como 'cancelled' e limpa bill_orders — os pedidos voltam a
+--     da mesa como 'cancelled' e limpa bill_orders - os pedidos voltam a
 --     ficar faturáveis (sem isso a unique de bill_orders os prende na conta
 --     cancelada). Chamada logo após private.release_table_session pelo
 --     botão "Liberar mesa" do Caixa; sem conta aberta = no-op.
@@ -979,7 +979,7 @@ end;
 $$;
 
 -- 7.7 GRANTS
---     Criar a RPC dá EXECUTE a PUBLIC por padrão — revogamos e liberamos só
+--     Criar a RPC dá EXECUTE a PUBLIC por padrão - revogamos e liberamos só
 --     para quem pode chamar (Settings → API → Functions é o passo seguinte):
 --       close_bill      → anon (cliente abre conta Pix pendente, Fase 4) +
 --                         authenticated (caixa) + service_role;
@@ -990,7 +990,7 @@ $$;
 --                         nada de anon: cliente não cancela a própria conta);
 --       validate_coupon → authenticated (D7: dono/gerente);
 --       _bill_payload / _payment_check = internas, sem grant nenhum.
---     E lembrando: criar a função não a expõe — Settings → API → Functions.
+--     E lembrando: criar a função não a expõe - Settings → API → Functions.
 -- ------------------------------------------------------------
 revoke all on function private._bill_payload(uuid) from public, anon, authenticated, service_role;
 revoke all on function private._payment_check(uuid, text, text) from public, anon, authenticated, service_role;
@@ -1015,7 +1015,7 @@ grant execute on function private.register_payment(uuid, text, numeric, numeric,
 grant usage on schema private to service_role;
 
 -- ------------------------------------------------------------
--- 8. REALTIME (D14) — sem isto o caixa e o PWA não recebem
+-- 8. REALTIME (D14) - sem isto o caixa e o PWA não recebem
 --    "Pagamento confirmado". Bloco tolerante a erro, igual ao de 01:612-629.
 -- ------------------------------------------------------------
 do $$

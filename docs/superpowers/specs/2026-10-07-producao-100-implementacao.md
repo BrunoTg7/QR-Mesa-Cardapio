@@ -1,8 +1,8 @@
-# Produção 100% — Plano de Implementação
+# Produção 100% - Plano de Implementação
 
 Data: 2026-10-07
-Status: **aprovado em design (2026-10-07)** — pronto para implementação
-Companheiros: `PUBLICACAO.md` (checklist de deploy, **desatualizado — corrigir na Fase 0`),
+Status: **aprovado em design (2026-10-07)** - pronto para implementação
+Companheiros: `PUBLICACAO.md` (checklist de deploy, **desatualizado - corrigir na Fase 0`),
 `2026-10-07-s10-pagamentos-checkout-design.md` (S10), `2026-10-02-roadmap-s1-s7.md` (T6/T7)
 Escopo decidido pelo usuário: **tudo, sem restrição** (go-live Fases 0–3; produto Fases 4–6)
 Gateway da assinatura decidido: **Mercado Pago Checkout Pro / Preapproval**
@@ -11,32 +11,32 @@ Gateway da assinatura decidido: **Mercado Pago Checkout Pro / Preapproval**
 
 ## Progresso (atualizar a cada rodada)
 
-- [x] **Fase 0 — banco 100% verificado (2026-10-07)**: `supabase/diagnostico_producao.sql`
+- [x] **Fase 0 - banco 100% verificado (2026-10-07)**: `supabase/diagnostico_producao.sql`
       rodado no SQL Editor confirmou **todas as migrações aplicadas** (`01` com storage,
       `02`, `03`, `04`, `05`, `07`, `08`, `09`, `10`, `11`, `12`, `13`, `14`, `15`), bucket
       `assets` público, super admin promovido, realtime completo (`bills`,
       `payment_transactions`, `subscription_payments`) e grants das 12 RPCs por papel.
       `fix_storage_assets.sql` já rodado. **Nada de SQL pendente.**
-- [x] **Fase 1 — Git + CI**: repo inicial `f272f43`; `.github/workflows/ci.yml`
+- [x] **Fase 1 - Git + CI**: repo inicial `f272f43`; `.github/workflows/ci.yml`
       (pnpm 10.34.3 + node 22 → `pnpm typecheck` → `oxfmt --check` → `pnpm build`);
       script `typecheck` no `package.json`; `supabase/.temp/` no `.gitignore`.
-- [ ] **Fase 2 — Vercel**: falta importar o repo + envs (`SITE_URL` inclusive) + domínio.
-- [ ] **Fase 3 — functions/Pix**: falta re-deploy com `--no-verify-jwt` + `payment_secrets`
+- [ ] **Fase 2 - Vercel**: falta importar o repo + envs (`SITE_URL` inclusive) + domínio.
+- [ ] **Fase 3 - functions/Pix**: falta re-deploy com `--no-verify-jwt` + `payment_secrets`
       + webhook registrado no MP.
-- [x] **Fase 4 — assinatura (T7) — código pronto, deploy pendente**:
+- [x] **Fase 4 - assinatura (T7) - código pronto, deploy pendente**:
   - `supabase/15_plano_checkout.sql` (`subscription_payments`, `private.platform_secrets`,
     RPC `private.register_plan_payment`, realtime)
   - `supabase/functions/plans-checkout/index.ts` (preapproval + `init_point`; só dono;
-    preço decidido no servidor) — **deploy mantendo verify-jwt**
+    preço decidido no servidor) - **deploy mantendo verify-jwt**
   - `supabase/functions/plans-webhook/index.ts` (assinatura HMAC + estado autoritativo +
-    RPC) — **deploy com `--no-verify-jwt`**
+    RPC) - **deploy com `--no-verify-jwt`**
   - front: `startPlanCheckout()` em `src/lib/realdata.ts`, helpers `planLabel`/
     `planPriceLabel` em `src/lib/subscription.ts`, card **Assinatura** em
     `src/Settings.tsx` (aba Conta) e banner de retorno em `/planos` (`src/PublicSite.tsx`)
   - **Falta**: preencher `private.platform_secrets`, publicar as 2 funções e registrar
     `plans-webhook` no painel do MP (a migração 15 já está aplicada).
-- [x] **Fase 5 — testes + LGPD — fechada em 2026-10-15**:
-  - **Vitest** (`b202e5a`, `d0d1879`): 69 testes em 7 arquivos — `subscription`, `schedule`,
+- [x] **Fase 5 - testes + LGPD - fechada em 2026-10-15**:
+  - **Vitest** (`b202e5a`, `d0d1879`): 69 testes em 7 arquivos - `subscription`, `schedule`,
     `pix` (CRC16/CCITT-FALSE do BR Code), `security` (haversine/régua), `theme`,
     `monitoring` (silêncio sem DSN) e o componente `SubscriptionGate`. CI roda
     `typecheck` → `test` → `format` → `build`.
@@ -44,8 +44,8 @@ Gateway da assinatura decidido: **Mercado Pago Checkout Pro / Preapproval**
     (controlador × operador, dados coletados, base legal, Supabase/Mercado Pago como
     operadores, direitos do titular, demo `casa-do-patio` não coleta nada).
     ⚠️ Revisão jurídica antes da cobrança comercial.
-- [x] **Fase 6 — operação — fechada em 2026-10-15** (monitoria implementada; WhatsApp e
-      impressão em rede descartados, com justificativa — ver seção).
+- [x] **Fase 6 - operação - fechada em 2026-10-15** (monitoria implementada; WhatsApp e
+      impressão em rede descartados, com justificativa - ver seção).
 
 ---
 
@@ -58,9 +58,9 @@ cobrança real da assinatura dos planos (T7 fechado), testes automatizados, LGPD
 
 ---
 
-## Diagnóstico (estado verificado em 2026-10-07, por leitura da API — não é palpite)
+## Diagnóstico (estado verificado em 2026-10-07, por leitura da API - não é palpite)
 
-### Confirmado no banco (`sojxypzxtowutyatjbqj`) — migrações JÁ aplicadas
+### Confirmado no banco (`sojxypzxtowutyatjbqj`) - migrações JÁ aplicadas
 
 | Migração | Evidência da leitura |
 |---|---|
@@ -80,7 +80,7 @@ Schema `private` **exposto** (prova: `POST /rest/v1/rpc/__nao_existe__xyz` com
 As 10 RPCs existem e os grants batem com o design: `create_order`, `open/keep/end/release`,
 `close_bill` respondem para **anon** (`22P02` com uuid inválido = executaria);
 `settle_bill`, `register_payment`, `cancel_open_bill`, `validate_coupon` respondem
-`42501 permission denied` para anon e foram concedidas a `authenticated` (`14:1005-1010`) —
+`42501 permission denied` para anon e foram concedidas a `authenticated` (`14:1005-1010`) -
 **é o esperado** (caixa logado).
 
 ### Problemas reais encontrados
@@ -97,7 +97,7 @@ As 10 RPCs existem e os grants batem com o design: `create_order`, `open/keep/en
 4. **Estado de `04`, `10`, `13` desconhecido** (tabelas ilegíveis por `anon`):
    `trial_ends_at`/`print_settings` em `restaurants` e o job `s9-mesa-ociosa` do `pg_cron`
    precisam de conferência no SQL Editor.
-5. **Super admin, publication do realtime de `bills`/`payment_transactions`** — não verificáveis
+5. **Super admin, publication do realtime de `bills`/`payment_transactions`** - não verificáveis
    por anon; conferir.
 6. **`private.payment_secrets` vazia** → Pix dinâmico/MP indisponível até preencher (Pix
    **estático** funciona).
@@ -109,7 +109,7 @@ CI, WhatsApp API, cupom de fechamento no Caixa + impressão por rede (9100), mon
 
 ---
 
-## Fase 0 — Fechar o estado do banco (SQL Editor, ~30 min)
+## Fase 0 - Fechar o estado do banco (SQL Editor, ~30 min)
 
 ### Diagnóstico (rodar primeiro, somente leitura)
 
@@ -142,7 +142,7 @@ select email from auth.users where raw_app_meta_data ->> 'role' = 'super_admin';
 - [x] Job `s9-mesa-ociosa` agendado de minuto em minuto → `pg_cron` ativo e `13` **aplicada**.
 - [x] Super admin promovido (1 conta: `bruno2004antoniotg@gmail.com`).
 - [x] `bills`, `payment_transactions` **e** `subscription_payments` na publicação
-      `supabase_realtime` — nada faltando.
+      `supabase_realtime` - nada faltando.
 - [x] **`PUBLICACAO.md` §4 atualizado** com o estado real (nada de SQL pendente).
 
 ### Verificação
@@ -157,9 +157,9 @@ select jobname from cron.job where jobname = 's9-mesa-ociosa';            -- 1 l
 
 ---
 
-## Fase 1 — Git + CI
+## Fase 1 - Git + CI
 
-- [x] `git init` + primeiro commit (`f272f43`, 2026-10-07) — 107 arquivos, `.env` fora.
+- [x] `git init` + primeiro commit (`f272f43`, 2026-10-07) - 107 arquivos, `.env` fora.
 - [x] `.gitignore` ganhou `supabase/.temp/` (o `linked-project.json` fica local).
 - [x] `.github/workflows/ci.yml` criado (2026-10-07): `pnpm typecheck` +
       `oxfmt --check` + `pnpm build` (toolchain de `.mise.toml`: node 22 + pnpm 10.34.3).
@@ -172,15 +172,15 @@ select jobname from cron.job where jobname = 's9-mesa-ociosa';            -- 1 l
 
 ---
 
-## Fase 2 — Deploy Vercel + domínio
+## Fase 2 - Deploy Vercel + domínio
 
 - [ ] Subir o repo e importar em vercel.com/new (preset **Vite**, build `pnpm build`,
-      output `dist` — `vercel.json` já tem o rewrite SPA `/(.*) → /index.html`).
+      output `dist` - `vercel.json` já tem o rewrite SPA `/(.*) → /index.html`).
 - [ ] Env vars do projeto:
   - `VITE_SUPABASE_URL`
   - `VITE_SUPABASE_PUBLISHABLE_KEY`
-  - `SITE_URL=https://<dominio>` (faz o `og:image` sair absoluto — `vite.config.ts`)
-  - `VITE_SENTRY_DSN` (opcional — monitoria de erros; sem ela o SDK não entra no bundle)
+  - `SITE_URL=https://<dominio>` (faz o `og:image` sair absoluto - `vite.config.ts`)
+  - `VITE_SENTRY_DSN` (opcional - monitoria de erros; sem ela o SDK não entra no bundle)
   - **Nunca** `service_role`/secret no front.
 - [ ] Domínio próprio + TLS (padrão da Vercel).
 - [ ] Rodar o checklist pós-deploy de `PUBLICACAO.md:76-88` (título, `robots.txt`,
@@ -195,7 +195,7 @@ select jobname from cron.job where jobname = 's9-mesa-ociosa';            -- 1 l
 
 ---
 
-## Fase 3 — Edge functions + Pix real
+## Fase 3 - Edge functions + Pix real
 
 - [ ] **Re-deploy com `--no-verify-jwt`** (o repo não tem `supabase/config.toml`):
 
@@ -214,7 +214,7 @@ select jobname from cron.job where jobname = 's9-mesa-ociosa';            -- 1 l
   curl -i https://<ref>.supabase.co/functions/v1/payments-webhook
   ```
 
-- [ ] Preencher `private.payment_secrets` (`mp_access_token`, `mp_webhook_secret`) — sem
+- [ ] Preencher `private.payment_secrets` (`mp_access_token`, `mp_webhook_secret`) - sem
       grant para o front, só service_role/SQL (mesma tabela usada pelo S10).
 - [ ] Registrar o endpoint no painel do Mercado Pago:
       `https://<ref>.supabase.co/functions/v1/payments-webhook`.
@@ -229,37 +229,37 @@ select jobname from cron.job where jobname = 's9-mesa-ociosa';            -- 1 l
 
 ---
 
-## Fase 4 — Assinatura dos planos via Mercado Pago Checkout Pro (T7)
+## Fase 4 - Assinatura dos planos via Mercado Pago Checkout Pro (T7)
 
 Modelo: **Preapproval** (recorrência mensal). `restaurants.status` passa a ser atualizado por
 webhook, não manualmente. Nenhum campo de cartão toca o nosso backend (D8 mantido).
 
-1. [x] **Migração `15_plano_checkout.sql`** (idempotente, ordem após `14`) — **criada**:
+1. [x] **Migração `15_plano_checkout.sql`** (idempotente, ordem após `14`) - **criada**:
    - `public.subscription_payments` (`restaurant_id`, `mp_preapproval_id` único,
      `mp_payment_id` único, `plan`, `amount`, `status`, `period_end`, `created_at`), sem DELETE
    - RLS: select só para o **dono** (`private.is_owner`); escrita **só** `service_role`
-   - `private.platform_secrets` — tabela de 1 linha com o token do MP **da plataforma**
+   - `private.platform_secrets` - tabela de 1 linha com o token do MP **da plataforma**
      (o S10 usa `private.payment_secrets`, que é por loja; assinatura é a plataforma
      cobrando o restaurante, então o token é outro)
    - RPC `private.register_plan_payment` (molde `private.register_payment`): upsert
      idempotente; `authorized/approved` → `restaurants.status='ativo'` (+ plano/mensalidade);
      `cancelled/paused/rejected/expired` → `inadimplente` **só** se estava `ativo`
-     (quem abandonou um checkout pendente nunca assinou — o trial não é punido)
+     (quem abandonou um checkout pendente nunca assinou - o trial não é punido)
    - realtime de `subscription_payments` (best-effort, mesmo molde da parte 8 da 14)
-2. [x] **`supabase/functions/plans-checkout/index.ts`** — **criada**. Exige papel **dono**
+2. [x] **`supabase/functions/plans-checkout/index.ts`** - **criada**. Exige papel **dono**
    (não `requireStaff`: gerente/caixa não podem endividar a loja); lê o token de
    `private.platform_secrets`; preço decidido no servidor (mapa `PLANS`, o cliente manda
    só `{restaurantId, plan, backUrl}`); cria a preapproval e devolve `init_point`;
    grava a linha `pending` em `subscription_payments`; `back_url` validada por regex
    (`^https://…/planos`). **Deploy mantendo o verify-jwt** (só o painel chama, com JWT;
    o retorno do checkout cai na Vercel, não aqui).
-3. [x] **`supabase/functions/plans-webhook/index.ts`** — **criada**. Valida `x-signature`
+3. [x] **`supabase/functions/plans-webhook/index.ts`** - **criada**. Valida `x-signature`
    (HMAC do manifest, mesmo código do `payments-webhook`) contra
    `platform_secrets.mp_webhook_secret`; assinatura ausente/errada → 401 e nada é tocado;
    lê o estado autoritativo (`GET /preapproval/{id}`; para o tópico `payment` resolve
    `payment.preapproval.id` e confere o valor); plano/valor vêm da linha do checkout
    (`metadata` é o fallback) e tudo é aplicado pela RPC. **Deploy com `--no-verify-jwt`.**
-4. [x] **Front** — **implementado**:
+4. [x] **Front** - **implementado**:
    - `startPlanCheckout()` em `src/lib/realdata.ts` (403/404/409/502 traduzidos; nunca trava)
    - card **Assinatura** em `src/Settings.tsx` (aba Conta): resumo por `subscriptionState()`,
      botão "Assinar por R$ X/mês" só para o dono e só quando o estado não é `ativo`
@@ -277,15 +277,15 @@ webhook, não manualmente. Nenhum campo de cartão toca o nosso backend (D8 mant
 
 ---
 
-## Fase 5 — Testes + LGPD
+## Fase 5 - Testes + LGPD
 
-- [x] **Vitest** — **implementado em 2026-10-15** (T6): `vitest.config.ts` separado do
+- [x] **Vitest** - **implementado em 2026-10-15** (T6): `vitest.config.ts` separado do
       `vite.config.ts` (sem plugins do Figma Make), jsdom + testing-library.
       Testes: `subscription.test.ts` (matriz de estados + planos + trial), `schedule.test.ts`
       (janelas, meia-noite cruzada, lixo do jsonb), `SubscriptionGate.test.tsx` (gate D16).
       Scripts `pnpm test`/`pnpm test:watch`; CI roda `typecheck` → `test` → `format` → `build`.
-- [x] **LGPD** — **implementado em 2026-10-15**: `/termos` e `/privacidade`
-      (`src/PublicSite.tsx`) reescritos para o sistema real — papel do controlador
+- [x] **LGPD** - **implementado em 2026-10-15**: `/termos` e `/privacidade`
+      (`src/PublicSite.tsx`) reescritos para o sistema real - papel do controlador
       (restaurante) x operador (plataforma), dados coletados (nome/telefone do pedido,
       GPS só como verificação booleana), base legal, operadores (Supabase/Mercado Pago),
       retenção, direitos do titular, cookies e nota de que o demo `casa-do-patio` não
@@ -300,10 +300,10 @@ webhook, não manualmente. Nenhum campo de cartão toca o nosso backend (D8 mant
 
 ---
 
-## Fase 6 — Operação
+## Fase 6 - Operação
 
-- [x] **Fase 6 — operação — fechada em 2026-10-15** (decisões registradas):
-  - **Monitoria: implementada.** Sentry opcional via `VITE_SENTRY_DSN` — camada única
+- [x] **Fase 6 - operação - fechada em 2026-10-15** (decisões registradas):
+  - **Monitoria: implementada.** Sentry opcional via `VITE_SENTRY_DSN` - camada única
     `src/lib/monitoring.ts` (import dinâmico; **sem DSN o SDK não entra no bundle**: medido,
     +441 kB só quando configurado), `MonitoringBoundary` com fallback visual em vez de tela
     branca, 5 testes (sem DSN nada é reportado). Erros das edge functions ficam nos
@@ -313,7 +313,7 @@ webhook, não manualmente. Nenhum campo de cartão toca o nosso backend (D8 mant
     paga por conversa (~R$ 0,05–0,15). Reabrir só se um cliente pagante pedir, como
     recurso do plano Profissional.
   - **Impressão em rede (9100): descartada.** Exigiria bridge local instalado em cada
-    loja — incompatível com o SaaS "só escanear o QR"; a impressão pelo navegador atende.
+    loja - incompatível com o SaaS "só escanear o QR"; a impressão pelo navegador atende.
 
 ---
 

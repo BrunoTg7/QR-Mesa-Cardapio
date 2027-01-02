@@ -1,10 +1,10 @@
-// ReceiptActions (spec 2026-12-24) — os 3 formatos de saída do recibo num só
+// ReceiptActions (spec 2026-12-24) - os 3 formatos de saída do recibo num só
 // lugar: impressão térmica, download do PDF A4 e Web Share. Consumido pela
 // tela pós-pagamento do Fechamento, pela aba "Recibos" e pelo Financeiro
 // (2ª via). O modal mostra a prévia térmica (<pre>) + os botões.
 //
 // A largura do papel (58/80) vem de quem chama (preference persistida via
-// fetchPrintSettings) — o componente não busca nada, só renderiza e emite.
+// fetchPrintSettings) - o componente não busca nada, só renderiza e emite.
 import { FileDown, Printer, Share2, X } from "lucide-react";
 import { buildReceipt, printReceipt, receiptColumns, type ReceiptData } from "./lib/receipt";
 import { buildReceiptA4, downloadReceiptPdf, shareReceiptPdf } from "./lib/receiptA4";
@@ -29,7 +29,7 @@ export function ReceiptButtons({
     downloadReceiptPdf(buildReceiptA4(receipt), filenameFor(receipt));
   };
   const handleShare = () => {
-    // Sem Web Share (desktop) o próprio shareReceiptPdf baixa o PDF — o
+    // Sem Web Share (desktop) o próprio shareReceiptPdf baixa o PDF - o
     // download já é o feedback, então não há toast aqui.
     void shareReceiptPdf(buildReceiptA4(receipt), filenameFor(receipt));
   };

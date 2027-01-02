@@ -1,7 +1,7 @@
 // Meta por rota (SEO, 2026-10-23): o site é SPA e o <head> inicial vem do
 // build (.figma/make/site.json → plugin em vite.config.ts). O Google
 // executa JS, então gravar título/descrição/canonical/robots POR ROTA deixa
-// cada página indexável com o texto certo — e evita que /planos?retorno,
+// cada página indexável com o texto certo - e evita que /planos?retorno,
 // rotas de mesa do QR e 404 virem páginas duplicadas no índice.
 //
 // Regras:
@@ -19,7 +19,7 @@ const DEFAULT_DESCRIPTION =
 export type PageMeta = {
   title: string;
   description: string | null;
-  /** meta[name=robots] — quando presente (ex.: noindex), é gravada. */
+  /** meta[name=robots] - quando presente (ex.: noindex), é gravada. */
   robots?: string;
 };
 
@@ -36,7 +36,7 @@ export function pageMeta(path: string, restaurantName?: string | null): PageMeta
   switch (clean) {
     case "/":
       return {
-        title: `${SITE} — cardápio digital por QR Code para restaurantes`,
+        title: `${SITE} - cardápio digital por QR Code para restaurantes`,
         description: DEFAULT_DESCRIPTION,
       };
     case "/planos":
@@ -64,7 +64,7 @@ export function pageMeta(path: string, restaurantName?: string | null): PageMeta
     default:
       if (!restaurantName) return null;
       return {
-        title: `${restaurantName} — cardápio digital | ${SITE}`,
+        title: `${restaurantName} - cardápio digital | ${SITE}`,
         description: `Cardápio digital de ${restaurantName} no QR Mesa Cardápio: veja pratos e preços e faça o pedido direto da mesa.`,
       };
   }
@@ -95,7 +95,7 @@ export function applyPageMeta(meta: PageMeta): void {
     document.head.appendChild(canonical);
   }
   canonical.href = `${window.location.origin}${window.location.pathname}`;
-  // og:url acompanha o canonical — WhatsApp/LinkedIn compartilham a rota
+  // og:url acompanha o canonical - WhatsApp/LinkedIn compartilham a rota
   // certa em vez da raiz.
   upsertMeta("property", "og:url", canonical.href);
   // Sempre escreve robots (index, follow ou noindex) para evitar persistência
@@ -104,7 +104,7 @@ export function applyPageMeta(meta: PageMeta): void {
 }
 
 // Aplica o meta da rota atual; noindex é reaplicado, mas nunca é removido
-// aqui (sair da rota de mesa volta ao head padrão na navegação seguinte —
+// aqui (sair da rota de mesa volta ao head padrão na navegação seguinte -
 // o buscador só lê o HTML inicial, onde o SPA cai no fallback do build).
 export function usePageMeta(path: string, restaurantName?: string | null): void {
   const meta = pageMeta(path, restaurantName);

@@ -1,4 +1,4 @@
-# Raio-X do Sistema — Telas, Abas e Funcionalidades
+# Raio-X do Sistema - Telas, Abas e Funcionalidades
 
 **Data:** 17/12/2026  
 **Objetivo:** mapear o que já existe em cada tela/aba, separar básico vs avançado, e levantar perguntas para decidir o que melhorar primeiro.  
@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Visão geral — telas por grupo
+## 1. Visão geral - telas por grupo
 
 O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
@@ -20,7 +20,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ## 2. Detalhamento por tela/aba
 
-### A. EXPERIÊNCIA — Cardápio público (`src/PublicSite.tsx`)
+### A. EXPERIÊNCIA - Cardápio público (`src/PublicSite.tsx`)
 
 **O que já existe:**
 - Cardápio público por slug do restaurante (`/cardapio/:slug`)
@@ -28,8 +28,8 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 - Carrinho de compras persistente (`deliveryCart.ts`)
 - Escolha entrega vs retirada, zona de entrega, CEP (ViaCEP), endereço
 - Pagamento online (Mercado Pago) ou dinheiro na entrega
-- Cupom de desconto (A2 — implementado nesta rodada)
-- Tempo de preparo na tela de acompanhamento (A1 — implementado nesta rodada)
+- Cupom de desconto (A2 - implementado nesta rodada)
+- Tempo de preparo na tela de acompanhamento (A1 - implementado nesta rodada)
 - Acompanhamento do pedido (`/delivery/track/:token`) com timeline
 - WhatsApp automático quando o pedido fica pronto
 
@@ -46,7 +46,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### B. EXPERIÊNCIA — Cliente na mesa (`src/Customer.tsx`)
+### B. EXPERIÊNCIA - Cliente na mesa (`src/Customer.tsx`)
 
 **O que já existe:**
 - Tela do cliente por mesa (`/mesa/:id`)
@@ -72,7 +72,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### C. OPERAÇÃO — Cozinha / TV de pedidos (`src/TvOrders.tsx` + aba TV do Manager)
+### C. OPERAÇÃO - Cozinha / TV de pedidos (`src/TvOrders.tsx` + aba TV do Manager)
 
 **O que já existe:**
 - TV pública em tempo real (`/tv/:token`, sem login)
@@ -81,7 +81,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 - Som de aviso quando fica pronto (precisa ativar)
 - Pedido some após X segundos (configurável)
 - Link da TV configurável no Manager
-- Só mostra número/mesa e status (sem telefone, itens, valores — por segurança)
+- Só mostra número/mesa e status (sem telefone, itens, valores - por segurança)
 
 **O que falta (básico):**
 - Impressão automática da comanda na cozinha (já existe `printer.ts` S7, mas verificar se está ligado na TV)
@@ -95,7 +95,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### D. OPERAÇÃO — Caixa (`src/Cashier.tsx`)
+### D. OPERAÇÃO - Caixa (`src/Cashier.tsx`)
 
 **O que já existe:**
 - Abas Salão / Delivery
@@ -122,7 +122,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### E. OPERAÇÃO — Fechamento & pagamentos (`src/Closing.tsx`)
+### E. OPERAÇÃO - Fechamento & pagamentos (`src/Closing.tsx`)
 
 **O que já existe:**
 - Abas: Caixa (abrir/fechar caixa, sangria/suprimento) e Contas (contas abertas, rateio, descontos)
@@ -143,7 +143,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### F. OPERAÇÃO — Notificações (`src/Notifications.tsx`)
+### F. OPERAÇÃO - Notificações (`src/Notifications.tsx`)
 
 **O que já existe:**
 - Lista de notificações de pedidos (novo, preparo, pronto, pago, cancelado, despachado, entregue)
@@ -161,7 +161,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### G. GESTÃO — Financeiro (`src/Finance.tsx`)
+### G. GESTÃO - Financeiro (`src/Finance.tsx`)
 
 **O que já existe:**
 - Relatórios por período (Hoje / 7 dias / 30 dias)
@@ -184,7 +184,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### H. GESTÃO — Manager (`src/Operations.tsx`) — 9 abas
+### H. GESTÃO - Manager (`src/Operations.tsx`) - 9 abas
 
 | Aba | O que existe | Status |
 |-----|-------------|--------|
@@ -210,7 +210,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### I. GESTÃO — Garçom (`src/Garcom.tsx`)
+### I. GESTÃO - Garçom (`src/Garcom.tsx`)
 
 **O que já existe:**
 - Lista de mesas ativas
@@ -229,7 +229,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### J. GESTÃO — Settings (`src/Settings.tsx`)
+### J. GESTÃO - Settings (`src/Settings.tsx`)
 
 **O que já existe:**
 - Abas: Conta, Segurança, Restaurante
@@ -243,7 +243,7 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 ---
 
-### K. GESTÃO — MenuStudio (`src/MenuStudio.tsx`)
+### K. GESTÃO - MenuStudio (`src/MenuStudio.tsx`)
 
 **O que já existe:**
 - Passo a passo para publicar o cardápio
@@ -279,14 +279,14 @@ O sistema está organizado em 3 grupos (veja `src/App.tsx`, `allowedByRole`):
 
 | Funcionalidade | Status | Onde |
 |----------------|--------|------|
-| Gestão de entregadores próprios | ❌ Não existe | — (única lacuna da Opção B) |
+| Gestão de entregadores próprios | ❌ Não existe | - (única lacuna da Opção B) |
 | Impressão térmica automática cozinha | ⚠️ Existe `printer.ts` | Verificar integração |
 | Controle de estoque | ✅ Existe | `stock_qty` + trigger |
 | Relatórios avançados | ✅ Existe (básico) | Finance |
-| Avaliação de pedido | ❌ Não existe | — |
-| Programa de fidelidade | ❌ Não existe | — |
+| Avaliação de pedido | ❌ Não existe | - |
+| Programa de fidelidade | ❌ Não existe | - |
 | Marketplaces (iFood) | ❌ Não existe | Fase 4 (espec escrita) |
-| Recompra / histórico cliente | ❌ Não existe | — |
+| Recompra / histórico cliente | ❌ Não existe | - |
 
 ---
 

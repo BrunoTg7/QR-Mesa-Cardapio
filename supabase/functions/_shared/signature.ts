@@ -3,7 +3,7 @@
 // `expected === received` em JS encerra na primeira byte divergente: num HMAC
 // de 64 chars hex, um atacante que cronometre a resposta isola o prefixo
 // correto caractere a caractere. Aqui percorremos os DOIS valores inteiros
-// sempre e acumulamos XOR — o tempo de execução não depende da posição da
+// sempre e acumulamos XOR - o tempo de execução não depende da posição da
 // diferença. O comprimento ainda vaza (aceitável: são sempre 64 hex fixos).
 //
 // Usado por payments-webhook e plans-webhook na validação do v1= do MP.

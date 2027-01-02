@@ -1,10 +1,10 @@
-// Exclusão de conta — LGPD art. 18 (auditoria 2026-10-29, item D-4).
+// Exclusão de conta - LGPD art. 18 (auditoria 2026-10-29, item D-4).
 // v2 (Fase 0, migração 26_exclusao_conta_lgpd.sql): a loja não é mais
-// apagada em cascade aqui — vira TÚMULO com o FINANCEIRO RETIDO, e o
+// apagada em cascade aqui - vira TÚMULO com o FINANCEIRO RETIDO, e o
 // purgador (pg_cron) apaga de verdade quando o prazo de retenção vence.
 //
 // O servidor faz tudo (o navegador nunca apaga dado direto):
-//   1. valida o JWT do próprio usuário — nunca aceita id de terceiro;
+//   1. valida o JWT do próprio usuário - nunca aceita id de terceiro;
 //   2. exige {"confirm": "EXCLUIR"} (mesma trava digitada no Settings);
 //   3. ANTES de apagar NADA, duas travas (409 com texto pt-BR, que o
 //      Settings.tsx exibe direto):
@@ -13,7 +13,7 @@
 //          cancelamento confirmar; se não confirmar → 409 (o dono não pode
 //      ficar sendo cobrado por uma conta que sumiu);
 //   4. para cada loja: chama a RPC private.close_restaurant_account com o
-//      JWT DO DONO (auth.uid() dentro da RPC confere owner_id) — ela
+//      JWT DO DONO (auth.uid() dentro da RPC confere owner_id) - ela
 //      anonimiza a loja, apaga o operacional e retém o financeiro;
 //   5. purga os arquivos de assets/{restaurantId}/;
 //   6. apaga o auth user → cascade remove profiles e restaurant_members.
@@ -57,7 +57,7 @@ async function cancelSubscription(admin: SupabaseClient, restaurantId: string): 
       // Sem token não há como a plataforma ter criado cobrança recorrente
       // (status 'ativo' só nasce do webhook, que exige o token). Loga para
       // auditoria manual, mas não prende o dono da conta.
-      console.error(`[account-delete] sem mp_access_token — cancelamento de ${restaurantId} não verificável`);
+      console.error(`[account-delete] sem mp_access_token - cancelamento de ${restaurantId} não verificável`);
       return true;
     }
 
@@ -88,7 +88,7 @@ async function cancelSubscription(admin: SupabaseClient, restaurantId: string): 
 
     // PUT recusado (ex.: já cancelada antes): confere o estado atual e
     // aceita se não houver mais cobrança a acontecer.
-    console.error(`[account-delete] PUT cancelou com HTTP ${response.status} — consultando estado`);
+    console.error(`[account-delete] PUT cancelou com HTTP ${response.status} - consultando estado`);
     const check = await fetch(`https://api.mercadopago.com/preapproval/${preapprovalId}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -149,7 +149,7 @@ Deno.serve(async (req) => {
   if (!token) return json(401, { error: "Não autenticado." });
 
   // Cliente escopado NO JWT DO DONO: é ele quem chama a RPC (auth.uid()
-  // dentro dela confere owner_id — a autorização mora no banco).
+  // dentro dela confere owner_id - a autorização mora no banco).
   const scoped = createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: authHeader } },
   });

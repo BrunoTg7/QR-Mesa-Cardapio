@@ -1,10 +1,10 @@
-// Cartão de QR (Placemat) — layout por suporte e link limpo.
+// Cartão de QR (Placemat) - layout por suporte e link limpo.
 //
 // Regressões cobertas:
 //  1. O link IMPRESSO nunca leva o segredo `?chave=…` (quem monta o QR por
 //     fora usa o link limpo; o segredo fica só dentro do QR codificado).
-//  2. O QR ocupa a medida física recomendada do suporte (em mm) — não uma
-//     fração da tela — e cabe na faixa central sem estourar o cartão.
+//  2. O QR ocupa a medida física recomendada do suporte (em mm) - não uma
+//     fração da tela - e cabe na faixa central sem estourar o cartão.
 //  3. Nenhuma frase é cortada com "...": o texto quebra em até 2/3 linhas.
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -37,7 +37,7 @@ const renderCard = (displayFormat: QrDisplayFormat, extra: Record<string, unknow
     />,
   );
 
-describe("Placemat — nada some do cartão", () => {
+describe("Placemat - nada some do cartão", () => {
   it("mantém a proporção física do suporte e deixa o miolo encolher", () => {
     const { container } = renderCard("tstand");
     const card = container.querySelector(".qr-placemat") as HTMLElement;
@@ -66,7 +66,7 @@ describe("Placemat — nada some do cartão", () => {
   });
 });
 
-describe("Placemat — link impresso", () => {
+describe("Placemat - link impresso", () => {
   it("não mostra o segredo ?chave no rodapé", () => {
     renderCard("tstand");
     expect(screen.queryByText(/chave/i)).not.toBeInTheDocument();
@@ -79,7 +79,7 @@ describe("Placemat — link impresso", () => {
   });
 });
 
-describe("Placemat — tamanho do QR por suporte", () => {
+describe("Placemat - tamanho do QR por suporte", () => {
   it("o QR usa a medida física recomendada (mm) do suporte", () => {
     for (const format of ["tstand", "quadrado", "compacto", "a5"] as QrDisplayFormat[]) {
       const { unmount } = renderCard(format);

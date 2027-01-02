@@ -1,14 +1,14 @@
-# S8 — Sistema de segurança anti-fraude e proteção de comanda
+# S8 - Sistema de segurança anti-fraude e proteção de comanda
 
 ## Objetivo
 
 Três travas anti-trote no fluxo de comanda coletiva por QR Code:
 
-1. **PIN dinâmico de mesa** — a primeira pessoa que lê o QR abre a mesa e recebe um
+1. **PIN dinâmico de mesa** - a primeira pessoa que lê o QR abre a mesa e recebe um
    PIN de 4 dígitos para repassar aos amigos; quem chega depois precisa digitá-lo.
-2. **Geolocalização opcional** — com a flag ligada, o cliente é checado contra o
+2. **Geolocalização opcional** - com a flag ligada, o cliente é checado contra o
    raio do restaurante; quem nega o GPS não é bloqueado, só fica marcado.
-3. **Alerta de alto valor no KDS** — pedido grande ou marcado como `gps_unverified`
+3. **Alerta de alto valor no KDS** - pedido grande ou marcado como `gps_unverified`
    acende em amarelo e espera o garçom validar antes de entrar em preparo.
 
 Fonte: `anotação` (a mesma do roadmap). Este spec traduz a anotação para o código
@@ -17,7 +17,7 @@ que existe; onde diverge, a decisão está registrada na tabela abaixo.
 ## Premissas sobre o estado do código
 
 - Existe `restaurant_tables` com `active`, sem nenhuma coluna de sessão ou PIN.
-- `orders_insert` (anon) só exige mesa ativa e do mesmo restaurante — não valida
+- `orders_insert` (anon) só exige mesa ativa e do mesmo restaurante - não valida
   PIN. `orders` e `order_items` têm `grant insert` para `anon` **e** para
   `authenticated`, e nenhuma policy checa membership no insert.
 - Não há `total` em `orders`: o total é somado no front (`orderTotal`).
@@ -32,7 +32,7 @@ que existe; onde diverge, a decisão está registrada na tabela abaixo.
 - O demo (`casa-do-patio`) não tem Supabase: estado em `mesa-demo-*` +
   `BroadcastChannel("mesa-demo")`.
 - Repo sem test runner (T6). Migrações são SQL manual no Dashboard, idempotentes,
-  e **quem implementa não roda a migração** — só escreve e atualiza
+  e **quem implementa não roda a migração** - só escreve e atualiza
   `PUBLICACAO.md`.
 
 ## Escopo
@@ -52,7 +52,7 @@ que existe; onde diverge, a decisão está registrada na tabela abaixo.
 ### Fica de fora
 
 - Camada de rede/bridge/ePOS (D15 do S7, mesma lógica aqui).
-- Rate-limit de infraestrutura — a trava de brute force é a contagem de falhas
+- Rate-limit de infraestrutura - a trava de brute force é a contagem de falhas
   dentro da própria mesa.
 - Notificação/e-mail para o dono sobre pedidos suspeitos.
 - Histórico de sessões encerradas (a linha some quando a mesa é liberada).
@@ -63,20 +63,20 @@ que existe; onde diverge, a decisão está registrada na tabela abaixo.
 
 | # | Decisão | Justificativa |
 |---|---|---|
-| D1 | PIN **enforçado no banco** (RPC), não só na UI | [DECISÃO] usuário — segura quem inspeciona a rede/console, não só o trote comum |
-| D2 | **Spec único** (módulos 1+2+3) | [DECISÃO] usuário — os módulos formam uma cadeia de dependências |
-| D3 | KDS com **trava de 2 etapas**: `[Validado pelo Garçom]` limpa a flag e só então aparece "Iniciar preparo" | [DECISÃO] usuário — "o status de preparo aguarda o clique do garçom" |
-| D4 | **Demo completo** (PIN, GPS simulado, alerta) | [DECISÃO] usuário — padrão do repo de mostrar a feature sem banco |
-| D5 | **Botão "Liberar Mesa" separado** e o "Fechar conta" também zera a sessão | [DECISÃO] usuário — cobre mesa abandonada e fecho normal |
-| D6 | Config no **Gestão** (sub-aba Segurança); mesa no **Caixa** | [DECISÃO] usuário — configuração ≠ operação |
-| D7 | PIN errado → **fica no modal** | [DECISÃO] usuário — view única, sem cardápio aberto com envio bloqueado |
-| D8 | GPS checado **na entrada**, com chip aviso (sem travar a tela) | [DECISÃO] usuário — não surpreende com bloqueio depois do carrinho pronto |
-| D9 | Régua = **total do pedido + soma da mesa em 10 min** | [DECISÃO] usuário — pega o trote fatiado |
-| D10 | **Só o painel regenera** o PIN | [DECISÃO] usuário — ninguém de fora troca o código da mesa |
-| D11 | **RPC `private.create_order(...)`** em vez de coluna transitória em `orders` | [DECISÃO] usuário — o PIN nunca toca uma tabela, então não vaza em `select` nem no payload de Realtime |
+| D1 | PIN **enforçado no banco** (RPC), não só na UI | [DECISÃO] usuário - segura quem inspeciona a rede/console, não só o trote comum |
+| D2 | **Spec único** (módulos 1+2+3) | [DECISÃO] usuário - os módulos formam uma cadeia de dependências |
+| D3 | KDS com **trava de 2 etapas**: `[Validado pelo Garçom]` limpa a flag e só então aparece "Iniciar preparo" | [DECISÃO] usuário - "o status de preparo aguarda o clique do garçom" |
+| D4 | **Demo completo** (PIN, GPS simulado, alerta) | [DECISÃO] usuário - padrão do repo de mostrar a feature sem banco |
+| D5 | **Botão "Liberar Mesa" separado** e o "Fechar conta" também zera a sessão | [DECISÃO] usuário - cobre mesa abandonada e fecho normal |
+| D6 | Config no **Gestão** (sub-aba Segurança); mesa no **Caixa** | [DECISÃO] usuário - configuração ≠ operação |
+| D7 | PIN errado → **fica no modal** | [DECISÃO] usuário - view única, sem cardápio aberto com envio bloqueado |
+| D8 | GPS checado **na entrada**, com chip aviso (sem travar a tela) | [DECISÃO] usuário - não surpreende com bloqueio depois do carrinho pronto |
+| D9 | Régua = **total do pedido + soma da mesa em 10 min** | [DECISÃO] usuário - pega o trote fatiado |
+| D10 | **Só o painel regenera** o PIN | [DECISÃO] usuário - ninguém de fora troca o código da mesa |
+| D11 | **RPC `private.create_order(...)`** em vez de coluna transitória em `orders` | [DECISÃO] usuário - o PIN nunca toca uma tabela, então não vaza em `select` nem no payload de Realtime |
 | D12 | `pin_code` guardado **em texto puro** numa tabela sem policy de anon | A proteção vem da impossibilidade de leitura; com texto puro o Caixa consegue mostrar o PIN atual sem derrubar os outros aparelhos (um hash exigiria regenerar) |
 | D13 | Sessão da mesa em **colunas de `restaurant_tables`**, PIN em **`table_pins` separada** | `restaurant_tables` já está na publication → abertura/liberação chegam em tempo real de graça; `table_pins` fica **fora** da publication de propósito |
-| D14 | Configurações em **`security_settings jsonb`** em `restaurants` (a anotação pedia 5 colunas soltas) | Mesmo molde de `print_settings`/`theme`/`qr_style` — 1 coluna, 1 tier na cadeia de select |
+| D14 | Configurações em **`security_settings jsonb`** em `restaurants` (a anotação pedia 5 colunas soltas) | Mesmo molde de `print_settings`/`theme`/`qr_style` - 1 coluna, 1 tier na cadeia de select |
 | D15 | `revoke insert` de `orders`/`order_items`/`order_item_extras` para **anon e authenticated**; só a RPC escreve | Sem isso o enforcement não vale nada. Fecha de quebra o furo de hoje (qualquer conta autenticada inseria pedido em qualquer restaurante) |
 | D16 | Pedido do **painel não é flagrado** (`requires_confirmation` só para cliente) | É pedido do garçom, não trote |
 | D17 | `high_value_threshold <= 0` desliga só a régua de valor | Permite deixar só o GPS ativo |
@@ -84,7 +84,7 @@ que existe; onde diverge, a decisão está registrada na tabela abaixo.
 | D19 | Sem vitest | T6 |
 | D20 | PIN do aparelho em **`sessionStorage`** (`mesa-pin-<restaurante>-<mesa>`), não `localStorage` | Desvio do texto original registrado aqui: a chave é por aba, então a aba anônima do teste cai na tela de PIN como um celular novo cairia, e fechar o navegador limpa o código |
 | D21 | Gate de PIN tem **prioridade sobre a identificação** (ordem da tela: fecho da comanda → gate → nome → cardápio) | Abrir comanda é ação de mesa, não de pessoa; e sem isso a aba anônima de teste pararia na pergunta do nome em vez do PIN |
-| D22 | Fecho **por pessoa** não libera a sessão — só `scope: "mesa"` chama `release_table_session` | A mesa continua com gente sentada e o PIN de quem abriu ainda é o da comanda; fechar a conta inteira sim, é ela que esvazia a mesa |
+| D22 | Fecho **por pessoa** não libera a sessão - só `scope: "mesa"` chama `release_table_session` | A mesa continua com gente sentada e o PIN de quem abriu ainda é o da comanda; fechar a conta inteira sim, é ela que esvazia a mesa |
 | D23 | Demo ganha uma barra **"Sandbox S8"** na rota QR (GPS ligado + simulação dentro/fora/sem permissão + limiar) e grava as flags de risco em TS | O KDS exige login, então sem sandbox a régua de GPS/valor não seria testável no demo; as flags ficam invisíveis por ora (precedente do S7: pedido do QR demo não aparece no KDS) |
 
 ## Modelo de dados
@@ -148,7 +148,7 @@ returns jsonb`**
 
 1. Confirma que a mesa existe e está `active`.
 2. `insert into table_pins (table_id, pin_code) values (...)
-   on conflict (table_id) do nothing` — se nada foi inserido, a mesa já tinha
+   on conflict (table_id) do nothing` - se nada foi inserido, a mesa já tinha
    sessão → `{ok: false, error: "already_open"}`.
 3. Só se inseriu: `update restaurant_tables set session_active = true,
    session_opened_by = p_opened_by, session_opened_at = now() where id = ...`
@@ -166,7 +166,7 @@ Atômico: dois aparelhos abrindo juntos → um recebe `already_open` e cai no mo
 
 Não existe argumento `count_failure`: a função **sempre** conta. O modal e a
 `create_order` passam pela mesma rotina privada `private._check_pin(table_id,
-pin)`, sem `grant` — quem bate direto na `create_order` também gasta tentativas.
+pin)`, sem `grant` - quem bate direto na `create_order` também gasta tentativas.
 
 **`private.create_order(p_table_id uuid, p_customer_name text,
 p_customer_phone text, p_items jsonb, p_pin text, p_gps_unverified boolean)
@@ -181,7 +181,7 @@ returns jsonb`**
    '10 minutes'`.
 5. `requires_confirmation = gps_unverified
    or (limite > 0 and (total >= limite or soma_10min >= limite))`
-   — só quando não é membro (D16).
+   - só quando não é membro (D16).
 6. Grava `confirmation_reason` com as partes que valeram, juntas por `+`:
    `value`, `accumulated`, `gps`. Sem isso o KDS não teria como distinguir um
    pedido flagrado pelo acumulado de um flagrado pelo próprio valor (o front não
@@ -200,7 +200,7 @@ Erros posíveis: `no_session`, `pin_invalid`, `pin_locked`, `stock`,
 session_opened_at = null` + `delete from table_pins`. Exige member (policy).
 
 "Regenerar PIN" não tem RPC: o Caixa faz um `update table_pins set pin_code = ...,
-failed_attempts = 0, locked_at = null` (1 statement, member) — é isso que
+failed_attempts = 0, locked_at = null` (1 statement, member) - é isso que
 destrava a mesa.
 
 ### Tipos e persistência (front)
@@ -235,9 +235,9 @@ tiver a migração. `fetchPublicRestaurant` ganha o mesmo tier para
 
 Em `src/lib/security.ts` (novo): `haversineMeters(a, b)`, `checkGps(settings,
 coords)` → `GpsState`, `generatePin()` (4 dígitos via `crypto.getRandomValues`).
-Funções puras, sem dependência de Supabase — é o que o demo reusa.
+Funções puras, sem dependência de Supabase - é o que o demo reusa.
 
-## Módulo 1 — PIN da mesa
+## Módulo 1 - PIN da mesa
 
 ### Onde o estado vive
 
@@ -272,7 +272,7 @@ comanda.` Campo de 4 dígitos (`inputMode="numeric"`, `maxLength=4`).
 
 - Certo → guarda no storage, libera o cardápio.
 - Errado → continua no modal: `PIN incorreto. Solicite o código a quem já está na
-  mesa.` (D7 — não abre o cardápio).
+  mesa.` (D7 - não abre o cardápio).
 - `pin_locked` → `Mesa bloqueada temporariamente por tentativas. Chame o garçom.`
 - `no_session` → a mesa foi liberada; volta para `view "open"`.
 
@@ -291,18 +291,18 @@ tem o PIN (abridor ou quem digitou corretamente).
 
 O canal `menu-tables` entrega o `session_active` virando `false` → o aparelho
 limpa o `mesa-pin-*`, mostra um aviso (`A mesa foi liberada pelo caixa`) e o
-`needsGate` recai no modal/abertura. **Carrinho preservado** — ele reentra e
+`needsGate` recai no modal/abertura. **Carrinho preservado** - ele reentra e
 refaz o envio.
 
 ### Envio do pedido
 
 `onOrder` (hoje → `createOrder`) passa a chamar `createOrder` de `realdata.ts`
 com `{ pin, gpsUnverified }`, que invoca a RPC. Se a função não existir no banco
-(`42883` / `PGRST202`), cai para os 3 inserts diretos de antes — **sem PIN**,
+(`42883` / `PGRST202`), cai para os 3 inserts diretos de antes - **sem PIN**,
 comportamento idêntico ao de hoje. Essa é a mesma cadeia de fallback que o repo
 já usa nos selects.
 
-## Módulo 2 — Geolocalização
+## Módulo 2 - Geolocalização
 
 ### Configuração (Gestão → sub-aba "Segurança")
 
@@ -311,7 +311,7 @@ Dois cartões:
 - **Localização obrigatória**: toggle `requireGps`, campo de latitude, campo de
   longitude, botão **"Usar minha localização"** (preenche os dois), campo
   `maxDistanceMeters` (default 100). O toggle só salva se as coordenadas
-  estiverem preenchidas — validação no form.
+  estiverem preenchidas - validação no form.
 - **Alerta de pedido alto**: campo `highValueThreshold` (default 150,00), com a
   nota `≤ 0 desliga o alerta de valor (o GPS continua valendo)`.
 
@@ -336,7 +336,7 @@ existe, a chamada estoura o timeout de **8 s**, ou `requireGps` está ligado com
 lat/lng nulo. O pedido sai com `gps_unverified` como argumento da RPC.
 
 **Registrado como limitação:** a anotação diz que o fallback "aplica o PIN de
-forma obrigatória". Isso se auto-satisfaz — o PIN já é obrigatório para todos
+forma obrigatória". Isso se auto-satisfaz - o PIN já é obrigatório para todos
 (D1). O efeito real do fallback é a flag `gps_unverified`, que alimenta o Módulo
 3. Não medimos o S8 por um critério que não faz nada.
 
@@ -349,7 +349,7 @@ A sub-aba Segurança existe também no demo, com um campo extra **"Simular
 posição"**: `Dentro do raio` / `Fora do raio` / `Negar permissão`. É o que
 permite testar os três estados do chip sem depender de localização real.
 
-## Módulo 3 — Alerta de alto valor no KDS
+## Módulo 3 - Alerta de alto valor no KDS
 
 ### Regra
 
@@ -373,7 +373,7 @@ Enquanto `requires_confirmation = true`, o pedido continua na coluna
 - fundo `#fff8dc`/borda `#e7ac40` (o mesmo amarelo do chip "Novo pedido" das
   Notificações), ícone `⚠️`;
 - título `CONFIRMAR COM A MESA` e o **motivo real**, vindo de
-  `confirmation_reason` — `value` → `Pedido > R$ {limite}`,
+  `confirmation_reason` - `value` → `Pedido > R$ {limite}`,
   `accumulated` → `Acumulado de R$ {limite} em 10 min`, `gps` →
   `GPS não verificado`. As partes são unidas por ` · ` quando há mais de uma;
 - **não** renderiza o botão "Iniciar preparo" (D3);
@@ -420,7 +420,7 @@ Descrita no Módulo 2. Entra no array de sub-abas ao lado de `products`,
 Espelhado em estado local, sem tocar no Supabase:
 
 - Sessão em `mesa-demo-session-{mesa}` (`{active, openedBy, openedAt, pin}`),
-  sincronizada pelo `BroadcastChannel("mesa-demo")` que já existe — abrir em duas
+  sincronizada pelo `BroadcastChannel("mesa-demo")` que já existe - abrir em duas
   abas reproduz o comportamento em tempo real.
 - Mesmas views `open`/`pin`, mesmo banner, mesmo modal.
 - `createOrder` demo valida o PIN localmente e aplica a régua em TS: total do
@@ -453,7 +453,7 @@ aparelhos limpam o PIN; `table_pins` some.
 |---|---|
 | Banco sem a migração 11 | RPC não existe → cai para os 3 inserts diretos, sem PIN. Escrito em `PUBLICACAO.md`: o enforcement só vale com a migração aplicada |
 | Front novo + banco velho | funciona (fallback) |
-| Front velho + banco novo | quebra — o insert foi revogado. Orem de operação: aplicar a migração **depois** de publicar o front |
+| Front velho + banco novo | quebra - o insert foi revogado. Orem de operação: aplicar a migração **depois** de publicar o front |
 | Geolocation sem resposta | timeout de 8 s → `unverified`, nunca deixa pendurado |
 | `requireGps` com lat/lng nulo | `unverified` (o form impede, mas defesa no runtime) |
 | Mesa inativa na URL | já cai no `TablePicker` (comportamento atual) |
@@ -461,7 +461,7 @@ aparelhos limpam o PIN; `table_pins` some.
 | Mesa bloqueada (10 erros) | "Regenerar PIN" e "Liberar Mesa" limpam `failed_attempts` |
 | Mesa liberada com cliente na mesa | aviso + `needsGate` recai; carrinho preservado |
 | `highValueThreshold <= 0` | só a régua de valor desliga (D17) |
-| Pedido `requires_confirmation` sem ninguém clicar | fica em "received" para sempre — a casa adota o fluxo |
+| Pedido `requires_confirmation` sem ninguém clicar | fica em "received" para sempre - a casa adota o fluxo |
 | Carrinho vazio | `empty_cart`, igual a hoje |
 | Estoque insuficiente dentro da RPC | exceção capturada → `stock`, mesma mensagem de hoje |
 
@@ -473,14 +473,14 @@ aparelhos limpam o PIN; `table_pins` some.
    exceção vira `{ok:false, error}` tratado, e o fallback cobre só o caso de
    função inexistente.
 2. **PIN de 4 dígitos não é autenticação forte.** Mesmo com enforcement, são 10k
-   combinações — a trava é o `failed_attempts` (10 e a mesa tranca), o que empurra
+   combinações - a trava é o `failed_attempts` (10 e a mesa tranca), o que empurra
    o brute force de "1 requisição" para "10 e trancar". Está escrito aqui para não
    vender o S8 como segurança criptográfica.
 3. **`Customer.tsx` e `Operations.tsx` são os arquivos mais disputados do repo**
    (roadmap, colisões). Este S os toca nos dois, mas não em paralelo com outro S.
 4. **Nome de quem abriu a mesa fica público** para qualquer visitante do mesmo
    restaurante (é o que a anotação pede para exibir no modal). Se algum dia isso
-   incomodar, é mascarar `session_opened_by` na view pública — fora do escopo.
+   incomodar, é mascarar `session_opened_by` na view pública - fora do escopo.
 
 ## Verificação
 
@@ -509,23 +509,23 @@ checklist manual.
 - [ ] `supabase/11_seguranca_comanda.sql` (colunas de sessão, `table_pins`,
       `security_settings`, 3 colunas de `orders`, RLS, grants, revogações,
       `private._check_pin` + 4 RPCs)
-- [ ] `PUBLICACAO.md` — item da migração 11 + aviso de ordem (migração depois do
+- [ ] `PUBLICACAO.md` - item da migração 11 + aviso de ordem (migração depois do
       front)
-- [ ] `src/data.ts` — `SecuritySettings`, `DEFAULT_SECURITY_SETTINGS`,
+- [ ] `src/data.ts` - `SecuritySettings`, `DEFAULT_SECURITY_SETTINGS`,
       `normalizeSecuritySettings`, `TableSession`, `GpsState`
-- [ ] `src/lib/security.ts` — `haversineMeters`, `checkGps`, `generatePin`
-- [ ] `src/lib/auth.ts` — tier de `security_settings` em `fetchMembership`
-- [ ] `src/lib/realdata.ts` — tiers em `fetchPublicRestaurant` e `fetchTables`;
+- [ ] `src/lib/security.ts` - `haversineMeters`, `checkGps`, `generatePin`
+- [ ] `src/lib/auth.ts` - tier de `security_settings` em `fetchMembership`
+- [ ] `src/lib/realdata.ts` - tiers em `fetchPublicRestaurant` e `fetchTables`;
       `openTableSession`, `verifyTablePin`, `releaseTableSession`,
       `regenerateTablePin`, `confirmOrder`; `createOrder` com RPC + fallback;
       `updateSecuritySettings`; `fetchOpenOrders` com as colunas novas
-- [ ] `src/App.tsx` — estado de sessão/PIN/GPS em `QrCustomer`
-- [ ] `src/Customer.tsx` — views `open`/`pin`, banner do PIN, chip de localização
-- [ ] `src/Operations.tsx` — sub-aba `security` no `Manager`; indicador +
+- [ ] `src/App.tsx` - estado de sessão/PIN/GPS em `QrCustomer`
+- [ ] `src/Customer.tsx` - views `open`/`pin`, banner do PIN, chip de localização
+- [ ] `src/Operations.tsx` - sub-aba `security` no `Manager`; indicador +
       `Liberar Mesa`/`Regenerar PIN` no `Cashier`; card amarelo no `Kitchen`
-- [ ] `src/App.tsx` — `onSecuritySettings` no `Manager` (mesmo molde de
+- [ ] `src/App.tsx` - `onSecuritySettings` no `Manager` (mesmo molde de
       `onPrintSettings`)
-- [ ] Demo — `mesa-demo-session-*`, régua em TS, posição simulada,
+- [ ] Demo - `mesa-demo-session-*`, régua em TS, posição simulada,
       `mesa-demo-security`
 - [ ] `npx tsc --noEmit` + `pnpm format` + `pnpm build`
 - [ ] Checklist manual 1-10

@@ -1,22 +1,22 @@
--- 28. TV de pedidos (/tv/:token) — Fase 1, item 2
+-- 28. TV de pedidos (/tv/:token) - Fase 1, item 2
 --
 -- Tela PÚBLICA de leitura (sem login) com os pedidos da loja em duas
--- colunas — Preparando (received + preparing) e Pronto (ready). Regras do
+-- colunas - Preparando (received + preparing) e Pronto (ready). Regras do
 -- §3.2 do plano:
 --
 --   1. Token aleatório (24 bytes em hex), revogável (null = desativada) e
---      trocável — gerido na aba "TV de pedidos" do Operations.
+--      trocável - gerido na aba "TV de pedidos" do Operations.
 --   2. RPC própria `private.tv_orders(token)`: devolve SÓ número do pedido,
 --      primeiro nome do cliente (ou "Mesa N"), status e status_changed_at.
 --      Nunca telefone, itens, observações ou valores. O anon NÃO ganha
---      select de orders — o leitor público só enxerga o que a RPC devolve.
+--      select de orders - o leitor público só enxerga o que a RPC devolve.
 --   3. Pedido sinalizado pela régua anti-fraude (requires_confirmation)
 --      fica fora da TV até a equipe confirmar no KDS.
---   4. `orders.status_changed_at` (trigger) grava quando o status mudou —
+--   4. `orders.status_changed_at` (trigger) grava quando o status mudou -
 --      é disso que a TV calcula o tempo do "Pronto" na tela (padrão 60s,
 --      configurável 10..600 por loja), sobrevivendo a reload da página.
 --
--- Segurança: RPC security definer com lookup POR TOKEN — token errado,
+-- Segurança: RPC security definer com lookup POR TOKEN - token errado,
 -- revogado (null) ou vazio devolve {"ok":false,"error":"invalid_token"}
 -- sem nenhum dado; o recorte é sempre por restaurant_id do token (loja A
 -- nunca enxerga pedidos da loja B).
@@ -32,11 +32,11 @@
 -- Idempotente: pode rodar mais de uma vez sem erro. ORDEM DE PUBLICAÇÃO:
 -- migração ANTES do front novo (sem ela a rota /tv não acha a RPC; com ela
 -- e sem front novo, nada muda no fluxo atual). Depois da migração, habilitar
--- a função `tv_orders` em Settings -> API -> Functions — mesmo passo das
+-- a função `tv_orders` em Settings -> API -> Functions - mesmo passo das
 -- demais RPCs privadas.
 
 -- ------------------------------------------------------------
--- 1. RESTAURANTS — token da TV + tempo do "Pronto"
+-- 1. RESTAURANTS - token da TV + tempo do "Pronto"
 --    tv_token null = TV desativada (unique ignora null, então várias lojas
 --    podem estar desativadas sem conflito).
 -- ------------------------------------------------------------
@@ -72,7 +72,7 @@ begin
 end $$;
 
 -- ------------------------------------------------------------
--- 2. ORDERS — quando o status mudou (gatilho do "Pronto sai da tela")
+-- 2. ORDERS - quando o status mudou (gatilho do "Pronto sai da tela")
 --    Adicionada junto com o backfill para o UPDATE de histórico rodar uma
 --    única vez (reexecutar a migração não reseta status_changed_at).
 -- ------------------------------------------------------------
@@ -98,7 +98,7 @@ language plpgsql
 as $$
 begin
   -- Guarda extra: `update of status` dispara mesmo quando o valor não muda
-  -- (ex.: regravar o mesmo status) — aí o relógio não pode avançar.
+  -- (ex.: regravar o mesmo status) - aí o relógio não pode avançar.
   if new.status is distinct from old.status then
     new.status_changed_at := now();
   end if;
@@ -113,7 +113,7 @@ create trigger orders_status_changed_at
   execute function private.orders_status_changed();
 
 -- ------------------------------------------------------------
--- 3. RPC — leitura da TV (o que /tv/:token consulta a cada 4s)
+-- 3. RPC - leitura da TV (o que /tv/:token consulta a cada 4s)
 --    Whitelist de campos: number, label (primeiro nome ou "Mesa N"),
 --    status, status_changed_at. customer_phone, itens e valores ficam
 --    fora do retorno por construção.
@@ -164,7 +164,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 4. Grants — o leitor da TV é anon (a rota não tem login). Mesmo molde
+-- 4. Grants - o leitor da TV é anon (a rota não tem login). Mesmo molde
 --    da migração 20 (revoga o default e publica só o necessário).
 -- ------------------------------------------------------------
 revoke all on function private.tv_orders(text) from public, anon, authenticated;

@@ -1,5 +1,5 @@
 // ReceiptActions (spec 2026-12-24): os 3 formatos de saída. Os módulos de
-// impressão/PDF/toast são mockados — o teste fija só o encadeamento
+// impressão/PDF/toast são mockados - o teste fija só o encadeamento
 // (clique → função certa com os argumentos certos), não a impressão de fato.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";

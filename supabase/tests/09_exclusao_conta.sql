@@ -1,9 +1,9 @@
--- 09_exclusao_conta.sql — LGPD: exclusão completa de conta/loja (auditoria
+-- 09_exclusao_conta.sql - LGPD: exclusão completa de conta/loja (auditoria
 -- 2026-10-29, item D-4; migração 19_exclusao_conta.sql).
 --
 -- O que valida:
 --   1. apagar a linha do restaurante leva TUDO em cascata (produtos, códigos,
---      mesas, pedidos, itens, contas, vínculos e transações) — era isso que
+--      mesas, pedidos, itens, contas, vínculos e transações) - era isso que
 --      os ON DELETE RESTRICT antigos impediam;
 --   2. a proteção original permanece: excluir ISOLADO uma categoria com
 --      produtos ou uma mesa com histórico continua recusado (23503).
@@ -63,7 +63,7 @@ insert into public.payment_transactions (
 
 -- Fase 1 roda com as constraints DEFERRED (default da migração 19, que é o
 -- commit por statement do PostgREST em produção): o cascade inteiro rola
--- antes da checagem de FK — era justamente isso que o RESTRICT antigo
+-- antes da checagem de FK - era justamente isso que o RESTRICT antigo
 -- bloqueava no meio do caminho.
 
 -- ---------------------------------------------------------------
@@ -108,7 +108,7 @@ select is((select count(*) from public.restaurant_members
 -- LIGAMOS o modo IMMEDIATE aqui: é o comportamento do PostgREST quando um
 -- statement isolado comita (categoria com produtos / mesa com histórico →
 -- 23503 na hora). Sem isso, dentro da transação aberta do pgTAP a checagem
--- deferred só dispararia no commit — e o script termina em rollback.
+-- deferred só dispararia no commit - e o script termina em rollback.
 -- ---------------------------------------------------------------
 set constraints all immediate;
 

@@ -1,5 +1,5 @@
 -- ============================================================
--- QR Mesa Cardápio — 05_tema_cardapio.sql
+-- QR Mesa Cardápio - 05_tema_cardapio.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
 -- Migração IDEMPOTENTE para bancos criados com o 01_schema.sql + 02_identidade_publicacao.sql + 03_perfil_publico.sql
 --   1. Coluna theme jsonb no restaurants (font, bg, buttonStyle, buttonText, card, text)
@@ -17,7 +17,7 @@
 alter table public.restaurants add column if not exists theme jsonb;
 
 -- ------------------------------------------------------------
--- 2. VIEW PÚBLICA — recriada de forma condicional
+-- 2. VIEW PÚBLICA - recriada de forma condicional
 --    Se a coluna trial_ends_at existir (04 já rodou), inclui o predicado de trial.
 --    Caso contrário, usa apenas status in ('ativo', 'teste') como no 03.
 -- ------------------------------------------------------------

@@ -16,7 +16,7 @@ select plan(8);
 
 -- updated_at exists and trigger works
 -- (nome SEM schema: esta versão do pgTAP não casa "public.restaurants"
--- em has_column — só o relname)
+-- em has_column - só o relname)
 select has_column('restaurants', 'updated_at', 'restaurants has updated_at');
 select has_column('products', 'updated_at', 'products has updated_at');
 
@@ -100,7 +100,7 @@ select results_eq(
   'seo_products matches available products of published restaurants'
 );
 
--- anon can select (o built-in não tem overload com descrição — 3 args
+-- anon can select (o built-in não tem overload com descrição - 3 args
 -- dentro de ok(), senão o psql acusa "function does not exist" e derruba
 -- a transação na última linha)
 select ok(

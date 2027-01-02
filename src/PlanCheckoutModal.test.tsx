@@ -1,6 +1,6 @@
 // Modal de checkout transparente (spec 2026-10-23): cartão 100% no site via
 // SDK do Mercado Pago + aba Pix/boleto caindo no checkout hospedado. O SDK e
-// a rede são injetados (vi.mock de ./lib/mpSdk e ./lib/realdata) — o teste
+// a rede são injetados (vi.mock de ./lib/mpSdk e ./lib/realdata) - o teste
 // dispara os callbacks que o SDK dispararia e valida as transições de tela,
 // incluindo o caminho de ativação diferida (RPC falhou/status pendente →
 // verifySubscription) que protege contra o retry gerar 2ª assinatura.

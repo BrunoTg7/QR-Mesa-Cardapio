@@ -5,14 +5,47 @@ import type { QrDisplayFormat, QrStyle } from "./data";
 import { qrFontStack } from "./data";
 import { DISPLAY_FORMAT_DIMENSIONS } from "./lib/qrExport";
 import { getQrMm } from "./lib/qrTheme";
-import { frameTextColors, isDarkFrame, isNeonFrame, isVintageFrame } from "./lib/qrFrames";
+import {
+  frameTextColors,
+  isDarkFrame,
+  isNeonFrame,
+  isVintageFrame,
+  THEMED_FRAME_PALETTES,
+} from "./lib/qrFrames";
+import { ThemedFrameArtwork } from "./QrThemedArtwork";
 
 type FrameBackgroundProps = {
   frame: QrStyle["frame"];
   fg: string;
+  customFrameImage?: string;
 };
 
-export function FrameBackground({ frame, fg }: FrameBackgroundProps) {
+export function FrameBackground({ frame, fg, customFrameImage }: FrameBackgroundProps) {
+  if (customFrameImage) {
+    return (
+      <div className="absolute inset-0 pointer-events-none rounded-2xl overflow-hidden">
+        <img
+          src={customFrameImage}
+          alt=""
+          className="h-full w-full object-cover"
+          crossOrigin="anonymous"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: isDarkFrame(frame)
+              ? "linear-gradient(180deg, rgba(10,16,12,0.48), rgba(10,16,12,0.58))"
+              : "linear-gradient(180deg, rgba(255,255,255,0.42), rgba(255,255,255,0.52))",
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (THEMED_FRAME_PALETTES[frame]) {
+    return <ThemedFrameArtwork frame={frame} />;
+  }
+
   if (frame === "nenhuma") return null;
 
   switch (frame) {
@@ -793,7 +826,7 @@ export function Placemat({
   const isSquare = displayFormat === "quadrado";
   const isCompact = displayFormat === "compacto";
   const isA5 = displayFormat === "a5";
-  // Densidade por suporte: o 8×12 é pequeno — não cabe a frase de chamada
+  // Densidade por suporte: o 8×12 é pequeno - não cabe a frase de chamada
   // ("sem precisar daquilo tudo"). O A5 é a folha completa: mostra tudo.
   const showCallout = !isSquare && !isCompact;
   const maxTextLines = isA5 ? 3 : 2;
@@ -833,7 +866,7 @@ export function Placemat({
 
   // O QR fica SOZINHO na faixa central: sem "área" branca/redonda ao redor.
   // O próprio QR Code já tem o quiet zone (4 módulos) que garante a leitura
-  // e o fundo do código (style.bg) — nada de moldura/pending sobrando.
+  // e o fundo do código (style.bg) - nada de moldura/pending sobrando.
 
   // Espaço REALMENTE disponível para o QR na faixa central (medido no DOM).
   // Sem isso, nome de casa longo ou Wi-Fioccupied empurravam o rodapé para
@@ -846,7 +879,7 @@ export function Placemat({
     if (!el) return;
     const update = () => {
       const rect = el.getBoundingClientRect();
-      // jsdom (testes) devolve 0 — nesse caso ignoramos a medição.
+      // jsdom (testes) devolve 0 - nesse caso ignoramos a medição.
       if (rect.width <= 20 || rect.height <= 20) return;
       setAvail((prev) =>
         prev && Math.abs(prev.w - rect.width) < 0.5 && Math.abs(prev.h - rect.height) < 0.5
@@ -864,7 +897,7 @@ export function Placemat({
     return () => ro.disconnect();
   }, []);
 
-  // Dimensão do QR Code: medida FÍSICA (mm) do suporte — a mesma da
+  // Dimensão do QR Code: medida FÍSICA (mm) do suporte - a mesma da
   // exportação (lib/qrExport.ts). Assim o QR ocupa a faixa central do
   // cartão sem sobra enorme e nunca invade o texto.
   const cardHeight = cardWidth / (dims.widthMm / dims.heightMm);
@@ -885,7 +918,7 @@ export function Placemat({
 
   // O QR fica SOZINHO na faixa central: sem "área" branca/redonda ao redor.
   // O próprio QR Code já tem o quiet zone (4 módulos) que garante a leitura
-  // e o fundo do código (style.bg) — nada de moldura/pending sobrando.
+  // e o fundo do código (style.bg) - nada de moldura/pending sobrando.
   const qrBlock = (
     <QrStyled
       value={value}
@@ -919,7 +952,7 @@ export function Placemat({
 
   // Formatação amigável e bonita do link (sem protocolo feio e sem porta).
   // IMPORTANTE: a query string é removida (o segredo `?chave=...` NUNCA é
-  // impresso no cartão — quem quer montar o QR por fora usa o link limpo).
+  // impresso no cartão - quem quer montar o QR por fora usa o link limpo).
   const cleanLink = url
     ? url
         .replace(/^https?:\/\//i, "")
@@ -959,13 +992,13 @@ export function Placemat({
         style={{
           // O <figure> é flex column com items-center: sem width explícito o
           // cartão encolhia para o max-content (~210px) e o conteúdo (que foi
-          // desenhado para 280) estourava — corte visual do fundo/rodapé.
+          // desenhado para 280) estourava - corte visual do fundo/rodapé.
           width: "100%",
           maxWidth: `${cardWidth}px`,
           // Proporção física exata. O minHeight antigo (290px no 10x10) forçava
           // 280×290 e cortava 3,6mm do fundo do cartão na impressão/exportação.
           aspectRatio: dims.ratio,
-          // minHeight:0 — como o cartão é item flex, o padrão `min-height:auto`
+          // minHeight:0 - como o cartão é item flex, o padrão `min-height:auto`
           // deixava ele CRESCER além da proporção física quando o conteúdo
           // era grande. Com 0 a altura é sempre a do suporte (10×15, A5...) e
           // o QR se ajusta à faixa central (nada é cortado).
@@ -975,7 +1008,11 @@ export function Placemat({
           border: style.frame === "nenhuma" ? "1px solid #dfe5dc" : undefined,
         }}
       >
-        <FrameBackground frame={style.frame} fg={style.fg} />
+        <FrameBackground
+          frame={style.frame}
+          fg={style.fg}
+          customFrameImage={style.customFrameImage}
+        />
 
         {/* ================= LAYOUT 1: FORMATO QUADRADO (10 x 10 cm) ================= */}
         {isSquare ? (
@@ -997,20 +1034,11 @@ export function Placemat({
               }}
             >
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                {style.logo && logoSrc ? (
-                  <div
-                    className="w-5.5 h-5.5 rounded-full overflow-hidden bg-white shadow-xs shrink-0 border border-black/10"
-                    data-qr-logo
-                  >
-                    <img src={logoSrc} alt="" className="w-full h-full object-contain" />
-                  </div>
-                ) : (
-                  <Utensils
-                    size={Math.round(13 * k)}
-                    style={{ color: headerTextColor }}
-                    className="shrink-0"
-                  />
-                )}
+                <Utensils
+                  size={Math.round(13 * k)}
+                  style={{ color: headerTextColor }}
+                  className="shrink-0"
+                />
                 <span
                   className="font-black tracking-tight leading-tight"
                   style={{ color: headerTextColor, fontSize: `${headerFontSize}px`, ...clamp2 }}
@@ -1125,48 +1153,34 @@ export function Placemat({
               fontFamily: fontStack,
             }}
           >
-            {/* Topo (Cabeçalho com logo/ícone e nome) */}
+            {/* Topo (Cabeçalho limpo sem logo — a logo fica no QR e na capa frontal) */}
             <header
               className="flex flex-col items-center text-center shrink-0"
               style={{ paddingTop: headerPadTop }}
             >
-              {style.logo && logoSrc ? (
-                <div
-                  className="mb-1 rounded-full overflow-hidden bg-white shadow-xs flex items-center justify-center p-0.5 border border-black/5"
-                  data-qr-logo
-                  style={{ width: `${Math.round(8.5 * k)}px`, height: `${Math.round(8.5 * k)}px` }}
-                >
-                  <img
-                    src={logoSrc}
-                    alt={restaurantName}
-                    className="w-full h-full object-contain rounded-full"
-                  />
-                </div>
-              ) : (
-                <div
-                  className="mb-1 rounded-full flex items-center justify-center shadow-xs"
-                  style={{
-                    width: `${Math.round(7 * k)}px`,
-                    height: `${Math.round(7 * k)}px`,
-                    backgroundColor: isNeon
-                      ? "rgba(0,240,255,0.15)"
-                      : isDark
-                        ? "rgba(255,255,255,0.18)"
-                        : isVintage
-                          ? "rgba(122,78,34,0.12)"
-                          : "#eef4ec",
-                    color: isNeon
-                      ? "#00f0ff"
-                      : isDark
-                        ? "#ffffff"
-                        : isVintage
-                          ? "#7a4e22"
-                          : style.fg,
-                  }}
+              <div
+                className="mb-1 rounded-full flex items-center justify-center shadow-xs"
+                style={{
+                  width: `${Math.round(7 * k)}px`,
+                  height: `${Math.round(7 * k)}px`,
+                  backgroundColor: isNeon
+                    ? "rgba(0,240,255,0.15)"
+                    : isDark
+                      ? "rgba(255,255,255,0.18)"
+                      : isVintage
+                        ? "rgba(122,78,34,0.12)"
+                        : "#eef4ec",
+                  color: isNeon
+                    ? "#00f0ff"
+                    : isDark
+                      ? "#ffffff"
+                      : isVintage
+                        ? "#7a4e22"
+                        : style.fg,
+                }}
                 >
                   <Utensils size={Math.round(12 * k)} />
                 </div>
-              )}
 
               <h3
                 className="font-extrabold tracking-tight max-w-[92%] leading-tight"
@@ -1290,7 +1304,7 @@ export function Placemat({
 }
 export default Placemat;
 
-/** Largura de referência (px) do cartão na tela — usada para o print em tamanho físico. */
+/** Largura de referência (px) do cartão na tela - usada para o print em tamanho físico. */
 export const PRINT_CARD_PX = 280;
 
 type PrintCardProps = Omit<PlacematProps, "width" | "size" | "cardId" | "children" | "className">;
@@ -1326,6 +1340,127 @@ export function PrintCard({ style, ...rest }: PrintCardProps) {
         }}
       >
         <Placemat style={style} width={PRINT_CARD_PX} {...rest} />
+      </div>
+    </div>
+  );
+}
+
+// Tela frontal do display de mesa: logo grande, nome e frase bonita combinando
+// com o mesmo fundo/moldura temática do verso (onde fica o QR Code).
+export function FrontCard({
+  restaurantName,
+  style,
+  logoSrc,
+  tableNumber,
+  className = "",
+}: {
+  restaurantName: string;
+  style: QrStyle;
+  logoSrc?: string | null;
+  tableNumber?: number;
+  className?: string;
+}) {
+  const displayFormat: QrDisplayFormat = style.displayFormat || "tstand";
+  const dims = DISPLAY_FORMAT_DIMENSIONS[displayFormat] || DISPLAY_FORMAT_DIMENSIONS.tstand;
+  const isSquare = displayFormat === "quadrado";
+  const isCompact = displayFormat === "compacto";
+  const isA5 = displayFormat === "a5";
+  const colors = frameTextColors(style.frame, style.fg);
+  const phrase = style.frontPhrase?.trim() || "Sabores preparados na hora para você";
+
+  const padClass = isSquare ? "p-3.5" : isCompact ? "p-3.5" : isA5 ? "p-8" : "p-5";
+  const gapClass = isSquare ? "gap-1.5" : isCompact ? "gap-2" : isA5 ? "gap-4" : "gap-2.5";
+  const logoClass = isSquare
+    ? "h-11 w-11 p-1"
+    : isCompact
+      ? "h-12 w-12 p-1"
+      : isA5
+        ? "h-24 w-24 p-2"
+        : "h-16 w-16 p-1.5";
+  const iconFallbackClass = isSquare
+    ? "h-11 w-11"
+    : isCompact
+      ? "h-12 w-12"
+      : isA5
+        ? "h-20 w-20"
+        : "h-14 w-14";
+  const iconSize = isSquare ? 20 : isCompact ? 22 : isA5 ? 34 : 26;
+  const titleClass = isSquare
+    ? "text-[13px] leading-tight"
+    : isCompact
+      ? "text-[14px] leading-tight"
+      : isA5
+        ? "text-[24px] leading-tight"
+        : "text-[17px] leading-tight";
+  const phraseClass = isSquare
+    ? "max-w-[145px] text-[9.5px] leading-3.5 line-clamp-2"
+    : isCompact
+      ? "max-w-[125px] text-[9.5px] leading-3.5 line-clamp-2"
+      : isA5
+        ? "max-w-[210px] text-[13px] leading-5 line-clamp-3"
+        : "max-w-[165px] text-[11px] leading-4 line-clamp-3";
+  const badgeClass = isSquare
+    ? "mt-0.5 px-2.5 py-0.5 text-[9px]"
+    : isCompact
+      ? "mt-0.5 px-2.5 py-0.5 text-[9px]"
+      : isA5
+        ? "mt-2 px-4 py-1 text-[11px]"
+        : "mt-1 px-3 py-0.5 text-[10px]";
+
+  return (
+    <div
+      className={`relative flex w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#e3e8e0] bg-white text-center shadow-lg ${padClass} ${className}`}
+      style={{
+        fontFamily: qrFontStack(style.font),
+        aspectRatio: `${dims.widthMm} / ${dims.heightMm}`,
+      }}
+    >
+      <FrameBackground
+        frame={style.frame}
+        fg={style.fg}
+        customFrameImage={style.customFrameImage}
+      />
+      <div className={`relative z-10 flex max-w-full flex-col items-center ${gapClass}`}>
+        {logoSrc ? (
+          <div
+            className={`flex shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white/70 bg-white shadow-md ${logoClass}`}
+          >
+            <img
+              src={logoSrc}
+              alt={restaurantName}
+              className="h-full w-full rounded-full object-contain"
+              crossOrigin="anonymous"
+            />
+          </div>
+        ) : (
+          <div
+            className={`flex shrink-0 items-center justify-center rounded-full shadow-md ${iconFallbackClass}`}
+            style={{ backgroundColor: colors.badgeBg, color: colors.badgeText }}
+          >
+            <Utensils size={iconSize} />
+          </div>
+        )}
+        <h3
+          className={`max-w-full px-1 font-black tracking-[-0.02em] line-clamp-2 ${titleClass}`}
+          style={{ color: colors.primary }}
+        >
+          {restaurantName || "Seu Restaurante"}
+        </h3>
+        <div
+          className={`h-0.5 rounded-full opacity-60 ${isSquare || isCompact ? "w-8" : "w-12"}`}
+          style={{ backgroundColor: colors.secondary }}
+        />
+        <p className={`font-medium ${phraseClass}`} style={{ color: colors.secondary }}>
+          {phrase}
+        </p>
+        {tableNumber !== undefined && (
+          <span
+            className={`inline-flex rounded-full font-black uppercase tracking-[0.08em] ${badgeClass}`}
+            style={{ backgroundColor: colors.badgeBg, color: colors.badgeText }}
+          >
+            Mesa {String(tableNumber).padStart(2, "0")}
+          </span>
+        )}
       </div>
     </div>
   );

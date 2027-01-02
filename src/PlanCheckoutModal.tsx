@@ -2,7 +2,7 @@
 // 100% dentro do site (SDK oficial do Mercado Pago em iframe) + Pix/boleto
 // caindo no checkout hospedado (a API de assinaturas do MP não financia
 // recorrência via Pix hoje). Landing, banner do painel e Settings abrem
-// ESTE modal (2026-10-28, pedido do dono — nada de redirect no cartão).
+// ESTE modal (2026-10-28, pedido do dono - nada de redirect no cartão).
 // O App renderiza e recarrega a membership via onVerified → religação sem
 // reload.
 //
@@ -78,7 +78,7 @@ export default function PlanCheckoutModal({
         holderEmail: data.cardholderEmail || undefined,
       });
       if (result.error) {
-        // Recusa na criação: nenhuma assinatura existe — retry é seguro.
+        // Recusa na criação: nenhuma assinatura existe - retry é seguro.
         setErro(result.error);
         setFase("pronto");
         return;
@@ -224,7 +224,7 @@ export default function PlanCheckoutModal({
         <header className="mb-4 flex items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-stone-800">{planLabel(plan)}</h2>
-            <p className="text-sm text-stone-500">R$ {price}/mês — cancele quando quiser</p>
+            <p className="text-sm text-stone-500">R$ {price}/mês - cancele quando quiser</p>
           </div>
           <button
             type="button"
@@ -241,7 +241,7 @@ export default function PlanCheckoutModal({
           <div className="space-y-4 text-center">
             <h3 className="text-xl font-semibold text-stone-800">Assinatura ativa!</h3>
             <p className="text-sm text-stone-600">
-              Plano {planLabel(plan)} liberado — seu painel já foi religado.
+              Plano {planLabel(plan)} liberado - seu painel já foi religado.
             </p>
             <button
               type="button"
@@ -302,7 +302,7 @@ export default function PlanCheckoutModal({
                 aos documentos legais em abas separadas (target _blank não
                 derruba o estado do modal). */}
             <p className="mb-3 rounded-xl bg-stone-100 px-3 py-2 text-xs leading-5 text-stone-600">
-              Seus dados de pagamento são processados pelo Mercado Pago — nós não armazenamos o
+              Seus dados de pagamento são processados pelo Mercado Pago - nós não armazenamos o
               número do cartão. E-mail e documento são usados apenas para emitir e gerenciar sua
               assinatura. Ao assinar, você concorda com os{" "}
               <a

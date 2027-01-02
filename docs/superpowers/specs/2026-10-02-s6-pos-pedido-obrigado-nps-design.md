@@ -1,4 +1,4 @@
-# S6 — Pós-pedido: tela de obrigado + NPS no fechamento da comanda
+# S6 - Pós-pedido: tela de obrigado + NPS no fechamento da comanda
 
 Data: 2026-10-02
 Status: **aprovado** (design em 3 blocos + correção do demo + self-review, 2026-10-02)
@@ -23,7 +23,7 @@ implementação.
 
 - [x] `submitOrder` (`Customer.tsx:211`): monta o `Order`, `onOrder(...)` sem
       `await` (prop é `(order) => void`), limpa carrinho, `setView("orders")` e
-      toast de 4 s — **fora do escopo** (Moment A intacto)
+      toast de 4 s - **fora do escopo** (Moment A intacto)
 - [x] `identified` é derivado da prop `name` (`Boolean(name.trim())`);
       `activeView = identified ? view : "identify"`; views internas de `view`:
       `"menu" | "orders" | "identify"`
@@ -31,14 +31,14 @@ implementação.
       (`mesa-guest-${restaurantKey}-${table}`), TTL 4 h (`GUEST_TTL_MS`), com
       flag `ordered`; o reset "sem aviso" está no efeito de
       `App.tsx:222-230`
-- [x] `openOrders` conta todos os pedidos da mesa — no caminho real isso já é
+- [x] `openOrders` conta todos os pedidos da mesa - no caminho real isso já é
       correto (o fetch vem filtrado por `received|preparing|ready` no servidor;
       `paid` nunca chega ao front e o tipo `Status` nem tem esse valor). **No
       demo não existe caminho algum de pagamento** (só `closeBill` do banco;
       demo grava em `mesa-demo-orders` local) → o gatilho nunca dispara; resolvido
       pelo botão demo de fechar conta (D6)
 - [x] `createOrder` retorna `string | null`; erro vira `window.alert` no call
-      site — não existe estado de sucesso estruturado
+      site - não existe estado de sucesso estruturado
 - [x] **Zero código de NPS/rating** no repo (grep `nps|rating|feedback|estrela`);
       fundação reserva `09_nps.sql` para este S
 - [x] Banco hoje tem só as migrações `01`-`03` (04-08 são specs aprovados ainda
@@ -48,11 +48,11 @@ implementação.
       background accent, eyebrow, headline), `UnderConstruction` como referência
       de tela centralizada, classes `.btn-primary`, `.input-field`,
       `.eyebrow`, `.empty-state`; toast `z-[80]`
-- [x] `accent` vem de `theme || "#1e4433"` (style inline) até o S2 — por a ordem
+- [x] `accent` vem de `theme || "#1e4433"` (style inline) até o S2 - por a ordem
       S1→S6, na implementação os tokens do S2 já existem (T2)
 - [x] Tabelas existentes: 11 (restaurants, restaurant_members,
       restaurant_tables, categories, products, product_extras, orders,
-      order_items, order_item_extras, bills, profiles) — `nps_ratings` é a 12ª
+      order_items, order_item_extras, bills, profiles) - `nps_ratings` é a 12ª
 - [x] Padrão de migração incremental: cabeçalho `-- ====`, idempotente,
       `drop policy if exists`, grants explícitos, rodapé `-- Fim do …`
 - [x] Rodada de ordem: S1 → … → S6 (T4: pós-pedido é deste S; S5 não invadir)
@@ -61,7 +61,7 @@ implementação.
 
 ### Entra
 
-1. Migração `09_nps.sql` — tabela `nps_ratings`.
+1. Migração `09_nps.sql` - tabela `nps_ratings`.
 2. `QrCustomer`: `billClosed` no `Guest`, callbacks `onRate`/`onNpsDone`.
 3. `Customer`: quarta view interna `thanks` (obrigado + NPS) + botão demo
    "Fechar conta" na comanda (prop opcional `onCloseBill`).
@@ -71,12 +71,12 @@ implementação.
 
 ### Fica de fora
 
-- Moment A (toast do envio do pedido) — intocado (T4: só o fecho)
-- Exibir média/NPS no painel (`Operations`) — leitura pronta via RLS, UI fica
+- Moment A (toast do envio do pedido) - intocado (T4: só o fecho)
+- Exibir média/NPS no painel (`Operations`) - leitura pronta via RLS, UI fica
   para depois
 - Preview do painel (chamada direta de `Customer`, sem ciclo de vida de
-  convidado) — mantém comportamento atual
-- QR demo persistir avaliação (sem banco — no-op)
+  convidado) - mantém comportamento atual
+- QR demo persistir avaliação (sem banco - no-op)
 - Multi-tenant NPS público, relatórios, exportação
 - Vitest (T6)
 
@@ -84,18 +84,18 @@ implementação.
 
 | # | Decisão | Racional |
 |---|---|---|
-| D1 | Gatilho = **fechamento da comanda** | [DECISÃO] usuário — T4 literal e roadmap ("NPS 1-5 no fechamento da comanda") |
-| D2 | Persistir em **`09_nps.sql`** (tabela `nps_ratings`) | [DECISÃO] usuário — fundação já reserva o arquivo; exibir no painel fica depois |
-| D3 | Conteúdo: obrigado + nota 1-5 + comentário opcional + Pular | [DECISÃO] usuário — contexto ("como foi") sem fricção |
-| D4 | Após enviar/pular → **identificação** | [DECISÃO] usuário — fecha o arco do T4 com aviso |
+| D1 | Gatilho = **fechamento da comanda** | [DECISÃO] usuário - T4 literal e roadmap ("NPS 1-5 no fechamento da comanda") |
+| D2 | Persistir em **`09_nps.sql`** (tabela `nps_ratings`) | [DECISÃO] usuário - fundação já reserva o arquivo; exibir no painel fica depois |
+| D3 | Conteúdo: obrigado + nota 1-5 + comentário opcional + Pular | [DECISÃO] usuário - contexto ("como foi") sem fricção |
+| D4 | Após enviar/pular → **identificação** | [DECISÃO] usuário - fecha o arco do T4 com aviso |
 | D5 | `Guest` ganha `billClosed`; em vez de `setGuest(null)` → `setGuest({...guest, billClosed: true})` | Transforma o "sem aviso" em momento desenhado, mantendo o nome e a persistência (reload não perde a tela) |
-| D6 | **Botão demo "Fechar conta"** na comanda, via prop opcional `onCloseBill` | [DECISÃO] usuário (rodada de correção) — demo não tem pagamento; o botão só existe quando a prop é passada (QR real/preview não passam → invisível); click remove os pedidos locais da mesa → gatilho dispara |
+| D6 | **Botão demo "Fechar conta"** na comanda, via prop opcional `onCloseBill` | [DECISÃO] usuário (rodada de correção) - demo não tem pagamento; o botão só existe quando a prop é passada (QR real/preview não passam → invisível); click remove os pedidos locais da mesa → gatilho dispara |
 | D7 | `activeView` com prioridade: `billClosed` → view `thanks` | Força a tela mesmo se o `view` estiver em `"menu"`/`"orders"` |
 | D8 | `onRate` é **fire-and-forget** (best-effort) | Nota é estatística; UI nunca trava por rede/RLS |
 | D9 | Grava só no call site do QR real (usa o `supabase` exportado de `lib/backend.ts`, no closure do `createOrder` que já tem `restaurant.id` e `publicTable`); demo no-op (`onRate` opcional) | Segue o padrão dos 3 call sites; nada de `realdata` novo |
 | D10 | Micro-confirmação "Obrigado pelo feedback!" ~1,5 s antes de concluir; Pular é imediato | Fecha a interação com feedback; Pular respeita quem não quer avaliar |
 | D11 | Ao limpar o convidado, `draftName` também é limpo (efeito no `name`) | Efeito colateral conhecido: sem isso o form de identificação volta pré-preenchido |
-| D12 | TTL 4 h preservado | Expirar durante a tela → identificação direto (sem avaliar) — comportamento aceito |
+| D12 | TTL 4 h preservado | Expirar durante a tela → identificação direto (sem avaliar) - comportamento aceito |
 | D13 | RLS: `insert` anon no padrão do `orders_insert` (mesa ativa do restaurante); `select` só membro | Cliente final grava sem auth; leitura fica pronta pro painel sem UI agora |
 | D14 | Sem vitest | T6 |
 | D15 | Moment A intocado | T4 delimita: só o fecho é redesenhado |
@@ -147,7 +147,7 @@ Sem trigger, sem função, sem RPC.
 ### Estado novo (front)
 
 ```ts
-// App.tsx — QrCustomer
+// App.tsx - QrCustomer
 type Guest = { name: string; ordered: boolean; savedAt: number; billClosed?: boolean };
 
 // transição (só a branch de fecho muda; o resto do efeito fica:
@@ -157,17 +157,17 @@ if (guest.ordered && openOrders === 0) {
   return;
 }
 
-// Customer.tsx — props novas
+// Customer.tsx - props novas
 billClosed?: boolean;
 onNpsDone: () => void;
 onRate?: (r: { score: number; comment: string; guestName: string }) => void;
 ```
 
-- `openOrders` continua contando todos os pedidos da mesa — correto no caminho
+- `openOrders` continua contando todos os pedidos da mesa - correto no caminho
   real (fetch já vem filtrado); no demo o botão `onCloseBill` remove os pedidos
   locais e a conta zera
 - `activeView = billClosed ? "thanks" : identified ? view : "identify"`
-- Nova prop opcional `onCloseBill?: () => void` — a comanda renderiza um
+- Nova prop opcional `onCloseBill?: () => void` - a comanda renderiza um
   botão secundário **"Fechar conta (demo)"** só quando a prop existe
 - Concluir (enviar ou pular): `onNpsDone()` → `setGuest(null)` no `QrCustomer` +
   `name` vira `""` → identificação; efeito no `name` limpa `draftName`
@@ -182,7 +182,7 @@ DEMO:  Comanda ── botão "Fechar conta (demo)" ──► remove pedidos loca
             │
             ▼
 QrCustomer: openOrders ── 0 e guest.ordered
-        └─► guest.billClosed = true  (em vez de limpar — idempotente)
+        └─► guest.billClosed = true  (em vez de limpar - idempotente)
                 ▼
 Customer: activeView = "thanks"
         ├─ nota 1-5 + comentário ── Enviar ──► onRate (best-effort)
@@ -194,13 +194,13 @@ Customer: activeView = "thanks"
                                             tela de identificação
 ```
 
-## UI — view `thanks` (`Customer.tsx`)
+## UI - view `thanks` (`Customer.tsx`)
 
 - Quarta view interna, no mesmo padrão do card da identificação (grid
   arredondado `min-h-[550px]`, ícone quadrado com background `accent`, eyebrow
   colorida, headline grande); direita: imagem/gradiente como na identificação
 - **Só tokens do S2** (T2): `--accent`, `--btn-radius`, `--card-*`,
-  `--text`/`--muted`, `--font-*` — nenhuma hex fixa nova
+  `--text`/`--muted`, `--font-*` - nenhuma hex fixa nova
 - Conteúdo:
   - Ícone `Check` + eyebrow **"COMANDA FECHADA"** + headline
     **"Obrigado, {name}!"**
@@ -208,14 +208,14 @@ Customer: activeView = "thanks"
   - 5 botões numerados 1-5: `<button>` reais, `aria-label="Nota {n} de 5"`,
     `aria-pressed`, selecionado usa `accent`; legenda fixa embaixo
     (1 Péssimo … 5 Excelente)
-  - `textarea` opcional "Quer contar mais? (opcional)" — `input-field`,
+  - `textarea` opcional "Quer contar mais? (opcional)" - `input-field`,
     `maxLength={300}`, label associada
   - `btn-primary` "Enviar avaliação" (desabilitado até haver nota) + link
     "Pular"
 - Após **Enviar**: conteúdo vira micro-confirmação (check + "Obrigado pelo
   feedback!") por ~1,5 s → `onNpsDone()` (padrão de `setTimeout` do projeto)
 - **Pular**: `onNpsDone()` imediato
-- Falha do insert: `onRate` é `void`/fire-and-forget — a confirmação aparece
+- Falha do insert: `onRate` é `void`/fire-and-forget - a confirmação aparece
   igual; nenhum `alert` bloqueante
 - Header comum continua (chip da mesa); barra de carrinho não renderiza nesta
   view (só na view menu)
@@ -230,22 +230,22 @@ Customer: activeView = "thanks"
 | TTL expira na tela de obrigado | `expired` → `setGuest(null)` → identificação direto, sem avaliar (D12) |
 | Reload durante a tela | `guest.billClosed` persiste no `localStorage` → tela continua; concluir limpa a sessão (sem duplo envio) |
 | Duplo toque em "Enviar" | Micro-confirmação troca o form imediatamente; segunda tentativa não existe; concluir limpa o guest |
-| Nome pré-preenchido após concluir | Efeito no `name` zera `draftName` (D11) — corrige também o caminho do TTL |
+| Nome pré-preenchido após concluir | Efeito no `name` zera `draftName` (D11) - corrige também o caminho do TTL |
 | Demo (sem Supabase) | `onRate` omitido no call site → no-op; gatilho via botão "Fechar conta (demo)" (D6) |
 | Botão demo clicado por convidado que não pediu | Remove pedidos locais da mesa, mas `guest.ordered` é falso → sem tela de obrigado (comportamento aceito no demo) |
 | Preview do painel | Sem `QrCustomer`/guest → sem tela de obrigado; comportamento atual intacto |
 | S5 ativo | Popup só existe no `addItem` (pré-pedido); nunca na view `thanks` (T4) |
-| Pedidos nunca pagos | Tela nunca aparece (esperado — gatilho é o fecho) |
+| Pedidos nunca pagos | Tela nunca aparece (esperado - gatilho é o fecho) |
 | Carrinho com itens não enviados quando a conta fecha | Tela de obrigado cobre o cardápio; o carrinho com itens não enviados persiste como hoje (comportamento pré-existente, não alterado por este S) |
 
 ## Riscos
 
 1. **Interrupção sempre que a conta fecha** → "Pular" sempre visível, tela
-   direta sem animação longa; TTL limita o tempo preso nela — verificação nº 1
+   direta sem animação longa; TTL limita o tempo preso nela - verificação nº 1
 2. **Insert falha silenciosamente** → por design (D8); item do `PUBLICACAO.md`
-   cobre a migração — verificação nº 2
+   cobre a migração - verificação nº 2
 3. **Botão demo visível onde não devia** → a prop `onCloseBill` só é passada no
-   call site do QR demo; real e preview não passam — verificação nº 7
+   call site do QR demo; real e preview não passam - verificação nº 7
 4. **Dependência do S2** (tokens) e ordem S1→S6 → garantida pela sequência de
    ciclos
 
@@ -273,12 +273,12 @@ Manual (dev server em `$PORT`):
 ## Checklist de implementação
 
 - [ ] `supabase/09_nps.sql` (tabela + índice + policies + grants)
-- [ ] `PUBLICACAO.md` — item da migração 09
-- [ ] `src/App.tsx` — tipo `Guest` com `billClosed`; transição
+- [ ] `PUBLICACAO.md` - item da migração 09
+- [ ] `src/App.tsx` - tipo `Guest` com `billClosed`; transição
       `setGuest({...guest, billClosed: true})`; `onRate`/`onNpsDone` no
       `QrCustomer` e nos call sites (real: insert; demo: omitir `onRate` +
       passar `onCloseBill` que remove os pedidos locais da mesa)
-- [ ] `src/Customer.tsx` — props novas (`billClosed`, `onNpsDone`, `onRate`,
+- [ ] `src/Customer.tsx` - props novas (`billClosed`, `onNpsDone`, `onRate`,
       `onCloseBill`), `activeView` com prioridade, view `thanks` (form +
       micro-confirmação), botão demo na comanda, efeito que limpa `draftName`
       no `name`
@@ -287,5 +287,5 @@ Manual (dev server em `$PORT`):
 ## Fora deste spec
 
 Decisões compartilhadas: `2026-10-02-roadmap-s1-s7.md` (T4, T6, T7).
-Próximo ciclo: **S7 — Impressão de comanda (ESC/POS)** — pesquisa decide se o
+Próximo ciclo: **S7 - Impressão de comanda (ESC/POS)** - pesquisa decide se o
 driver é viável (incerteza aberta da fundação).

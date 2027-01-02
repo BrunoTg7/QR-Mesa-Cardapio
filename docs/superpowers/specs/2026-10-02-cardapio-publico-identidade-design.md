@@ -32,15 +32,15 @@ empresa. Landing `/`, `/planos` e `/cardapio/casa-do-patio` mantêm header SaaS 
 
 `RestaurantPage` usa `usePublicMenu(slug)` uma única vez e renderiza:
 
-1. **Header da empresa** — sticky, logo (se houver) + nome + "Cardápio digital";
+1. **Header da empresa** - sticky, logo (se houver) + nome + "Cardápio digital";
    à direita botão "Ver cardápio" (âncora `#cardapio`). Sem Entrar/Começar.
-2. **Hero** — banner/cor da marca, nome, chip de cidade, chamada e CTAs
+2. **Hero** - banner/cor da marca, nome, chip de cidade, chamada e CTAs
    "Ver cardápio" e "Escolher mesa".
-3. **Sobre** — texto do dono; se vazio, parágrafo de fallback com nome + cidade.
+3. **Sobre** - texto do dono; se vazio, parágrafo de fallback com nome + cidade.
    Ao lado, fatos reais: nº de itens, categorias e mesas.
-4. **Informações** — horário (fallback "Consulte a equipe"), endereço (ou cidade),
+4. **Informações** - horário (fallback "Consulte a equipe"), endereço (ou cidade),
    telefone (só se preenchido).
-5. **Cardápio** — `PublicMenu` com `showHero={false}` (grade + busca + CTA final).
+5. **Cardápio** - `PublicMenu` com `showHero={false}` (grade + busca + CTA final).
 
 Semântica de acesso: `#cardapio` é âncora do próprio header.
 

@@ -11,7 +11,7 @@
 -- =============================================================
 
 -- ------------------------------------------------------------
--- 1. Migrações 04 e 10 — colunas em restaurants
+-- 1. Migrações 04 e 10 - colunas em restaurants
 --    ESPERADO: 2 linhas (trial_ends_at, print_settings).
 --    0 linhas -> rode 04_trial_assinatura.sql e 10_impressao.sql
 --    (nesta ordem; o 04 precisa rodar antes porque o predicado da view
@@ -25,7 +25,7 @@ select column_name
  order by column_name;
 
 -- ------------------------------------------------------------
--- 2. Migração 13 — extensão pg_cron + job do S9 (mesa ociosa)
+-- 2. Migração 13 - extensão pg_cron + job do S9 (mesa ociosa)
 --    ESPERADO (job): 1 linha com jobname = 's9-mesa-ociosa'.
 --    0 linhas -> habilite a extensao pg_cron em Database > Extensions
 --    e rode 13_pg_cron.sql (sem o job, so o aparelho fecha a mesa ociosa).
@@ -39,7 +39,7 @@ select jobid, schedule, command
  where jobname = 's9-mesa-ociosa';
 
 -- ------------------------------------------------------------
--- 3. Realtime — publicação supabase_realtime (parte 8 da migração 14)
+-- 3. Realtime - publicação supabase_realtime (parte 8 da migração 14)
 --    ESPERADO: bills e payment_transactions na lista (junto de
 --    orders/products/restaurant_tables/categories).
 --    Sem elas o PWA/caixa nao recebem "Pagamento confirmado" automaticamente
@@ -52,7 +52,7 @@ select p.pubname, t.schemaname, t.tablename
  order by t.schemaname, t.tablename;
 
 -- ------------------------------------------------------------
--- 4. Storage — bucket "assets" (fix_storage_assets.sql)
+-- 4. Storage - bucket "assets" (fix_storage_assets.sql)
 --    ESPERADO: 1 linha (assets, public = true).
 --    0 linhas -> rode fix_storage_assets.sql.
 --    NAO rode o 01_schema.sql inteiro: ele recriaria private.handle_new_user()
@@ -63,7 +63,7 @@ select id, public, file_size_limit
  where id = 'assets';
 
 -- ------------------------------------------------------------
--- 5. Super admin — setup unico (rodape do 01_schema.sql)
+-- 5. Super admin - setup unico (rodape do 01_schema.sql)
 --    ESPERADO: exatamente 1 linha com o seu e-mail.
 --    0 linhas -> rode o SQL de promocao comentado no rodape do 01_schema.sql
 --    (a rota /admin/login exige app_metadata.role = 'super_admin').
@@ -73,7 +73,7 @@ select email, created_at
  where raw_app_meta_data ->> 'role' = 'super_admin';
 
 -- ------------------------------------------------------------
--- 6. RPCs do schema private — exposicao (migrações 11, 12, 14 e 15)
+-- 6. RPCs do schema private - exposicao (migrações 11, 12, 14 e 15)
 --    ESPERADO: as 11 funcoes dos S8/S9/S10 na lista. Qualquer ausente = falta
 --    expor a funcao em Settings > API > Functions (criar a funcao nao a
 --    expoe - e o toggle manual) ou re-rodar a migracao correspondente.
@@ -94,7 +94,7 @@ select p.proname, pg_get_function_identity_arguments(p.oid) as args
  order by p.proname;
 
 -- ------------------------------------------------------------
--- 7. Grants das RPCs — quem pode chamar cada uma (migração 14)
+-- 7. Grants das RPCs - quem pode chamar cada uma (migração 14)
 --    ESPERADO: close_bill/create_order/open/keep/end/release para anon
 --    (cliente do QR) e settle_bill/register_payment/cancel_open_bill/
 --    validate_coupon para authenticated (caixa logado). Nada para anon
@@ -121,7 +121,7 @@ select p.proname,
  order by p.proname;
 
 -- ------------------------------------------------------------
--- 8. Segredos do gateway (S10 D8) — PIX dinamico/MP so funciona com eles
+-- 8. Segredos do gateway (S10 D8) - PIX dinamico/MP so funciona com eles
 --    ESPERADO depois da configuracao: mp_access_token e mp_webhook_secret
 --    preenchidos. Vazio = so Pix Estatico funciona (que e o comportamento
 --    atual por design - a UI cai em "indisponivel" sem travar nada).

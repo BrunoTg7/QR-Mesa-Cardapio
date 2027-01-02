@@ -1,4 +1,4 @@
-# Checkout transparente na landing /planos — Implementation Plan
+# Checkout transparente na landing /planos - Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -24,15 +24,15 @@
 
 ## Review Focus
 
-- **Token de cartão ausente no `getCardFormData()`** (SDK falhou a tokenizar): esperado — alerta em pt-BR e NENHUMA chamada de rede. Testado no Task 6 (`rejeita submit sem token e não chama a rede`).
-- **RPC falha ou status `pending` na criação** (`activated=false`): esperado — modal NÃO mostra sucesso; cai no `verifySubscription` (uma única vez) e mostra "processamento"/erro. Testado no Task 6 (2 casos).
-- **Throttle de 60s do verify** consumido pelo caminho pending: esperado — banner "Já fiz o pagamento" pode mostrar "aguarde" nos 60s seguintes; por isso o modal chama `verifySubscription` no máximo 1x por tentativa (teste `chama o verify no máximo uma vez por tentativa`).
-- **Unmount com fetch/subscribe em voo** (X travado durante `enviando`, mas o efeito de montagem do SDK pode resolver depois de fechar): esperado — flag `cancelled` + `destroy()` no cleanup; sem setState pós-unmount. Testado no Task 6 (`destroi o formulário ao fechar`).
+- **Token de cartão ausente no `getCardFormData()`** (SDK falhou a tokenizar): esperado - alerta em pt-BR e NENHUMA chamada de rede. Testado no Task 6 (`rejeita submit sem token e não chama a rede`).
+- **RPC falha ou status `pending` na criação** (`activated=false`): esperado - modal NÃO mostra sucesso; cai no `verifySubscription` (uma única vez) e mostra "processamento"/erro. Testado no Task 6 (2 casos).
+- **Throttle de 60s do verify** consumido pelo caminho pending: esperado - banner "Já fiz o pagamento" pode mostrar "aguarde" nos 60s seguintes; por isso o modal chama `verifySubscription` no máximo 1x por tentativa (teste `chama o verify no máximo uma vez por tentativa`).
+- **Unmount com fetch/subscribe em voo** (X travado durante `enviando`, mas o efeito de montagem do SDK pode resolver depois de fechar): esperado - flag `cancelled` + `destroy()` no cleanup; sem setState pós-unmount. Testado no Task 6 (`destroi o formulário ao fechar`).
 - **Re-deploy do `plans-checkout` não pode quebrar o fluxo hospedado vivo**: a action `public-key` precisa vir ANTES da validação de `restaurantId`/`plan`/`backUrl` e sem tocar no resto. Verificação manual pós-deploy (Task 8): usuário refaz um redirect hospedado do Settings com sucesso.
 
 ---
 
-### Task 1: Migração 17 — `mp_public_key`
+### Task 1: Migração 17 - `mp_public_key`
 
 **Files:**
 - Create: `supabase/17_chave_publica_mp.sql`
@@ -43,10 +43,10 @@
 - [ ] **Step 1: Criar o arquivo da migração**
 
 ```sql
--- 17_chave_publica_mp.sql — checkout transparente (2026-10-23).
+-- 17_chave_publica_mp.sql - checkout transparente (2026-10-23).
 --
 -- A public key do Mercado Pago entra no browser (SDK do form de cartão),
--- mas segue a MESMA regra do access token (14/15): nada no .env — mora em
+-- mas segue a MESMA regra do access token (14/15): nada no .env - mora em
 -- private.platform_secrets e é entregue pelo plans-checkout (verify-jwt).
 -- Linha única (id = true): trocar teste <-> produção = um UPDATE.
 
@@ -66,7 +66,7 @@ Expected: sem erro (confirmação extra: `select mp_public_key from private.plat
 
 ```bash
 git add supabase/17_chave_publica_mp.sql
-git commit -m "feat(assinatura): migração 17 — mp_public_key em platform_secrets"
+git commit -m "feat(assinatura): migração 17 - mp_public_key em platform_secrets"
 ```
 
 ---
@@ -79,9 +79,9 @@ git commit -m "feat(assinatura): migração 17 — mp_public_key em platform_sec
 
 **Interfaces:**
 - Produces (`_shared/plans.ts`):
-  - `export const PLANS: Record<string, { label: string; amount: number }>` — `basico` (Básico, 49.9), `profissional` (Profissional, 89.9).
+  - `export const PLANS: Record<string, { label: string; amount: number }>` - `basico` (Básico, 49.9), `profissional` (Profissional, 89.9).
   - `export type MpPlanResult = { planId: string; initPoint: string } | { error: string }`
-  - `export async function ensureMpPlan(accessToken: string, label: string, amount: number, restaurantId: string): Promise<MpPlanResult>` — mesmo corpo do atual (cache por search exato, create com notification_url removido), mas retorna também o id: `{ planId: String(match.id), initPoint: String(match.init_point) }`; no create exige `body.id` e `body.init_point` presentes.
+  - `export async function ensureMpPlan(accessToken: string, label: string, amount: number, restaurantId: string): Promise<MpPlanResult>` - mesmo corpo do atual (cache por search exato, create com notification_url removido), mas retorna também o id: `{ planId: String(match.id), initPoint: String(match.init_point) }`; no create exige `body.id` e `body.init_point` presentes.
 - Produces (`plans-checkout`): request `{ action: "public-key" }` → 200 `{ ok: true, publicKey }` | 409 `{ error: "integration_not_configured" }`; fluxo existente `{restaurantId, plan, backUrl}` inalterado.
 
 - [ ] **Step 1: Criar `_shared/plans.ts`**
@@ -97,7 +97,7 @@ Mover literalmente: cabeçalho explicativo, `PLANS`, e `ensureMpPlan` (com `SUPA
 
 ```ts
   // Checkout transparente (spec 2026-10-23): a public key só vai pro
-  // browser de quem está logado (verify-jwt aqui) — mesma regra do token.
+  // browser de quem está logado (verify-jwt aqui) - mesma regra do token.
   if (body.action === "public-key") {
     const { data } = await admin
       .schema("private")
@@ -138,13 +138,13 @@ git commit -m "feat(assinatura): public key via plans-checkout + ensureMpPlan em
 - Create: `supabase/functions/plans-subscribe/index.ts`
 
 **Interfaces:**
-- Consumes: `PLANS`, `ensureMpPlan` de `_shared/plans.ts`; RPC `private.register_plan_payment(p_restaurant_id uuid, p_plan text, p_amount numeric, p_status text, p_preapproval_id text, p_payment_id text, p_period_end timestamptz)` — ativa (`restaurants.status='ativo'`) quando `p_status in ('authorized','approved')`; `requireOwner` (cópia do padrão do plans-checkout: JWT → admin client → busca membership → `role === "dono"` → 403 se não).
+- Consumes: `PLANS`, `ensureMpPlan` de `_shared/plans.ts`; RPC `private.register_plan_payment(p_restaurant_id uuid, p_plan text, p_amount numeric, p_status text, p_preapproval_id text, p_payment_id text, p_period_end timestamptz)` - ativa (`restaurants.status='ativo'`) quando `p_status in ('authorized','approved')`; `requireOwner` (cópia do padrão do plans-checkout: JWT → admin client → busca membership → `role === "dono"` → 403 se não).
 - Produces: POST `{ restaurantId: string(uuid), plan: "basico"|"profissional", cardTokenId: string, holderEmail?: string }` →
   - 200 `{ ok: true, activated: boolean, status: string, preapprovalId: string }`
   - 400 `{ error: "Pedido inválido." }`
-  - 402 `{ error: string }` — causa legível do MP ou "O Mercado Pago recusou o pagamento. Confira os dados do cartão."
+  - 402 `{ error: string }` - causa legível do MP ou "O Mercado Pago recusou o pagamento. Confira os dados do cartão."
   - 403/404/409 idem plans-checkout
-  - 500 `{ error: "Falha ao ativar a assinatura." }` (RPC falhou — mas ver fluxo abaixo: só 500 se a própria criação no MP falhar; RPC falha → 200 com activated=false)
+  - 500 `{ error: "Falha ao ativar a assinatura." }` (RPC falhou - mas ver fluxo abaixo: só 500 se a própria criação no MP falhar; RPC falha → 200 com activated=false)
   - 502 `{ error: "Falha ao consultar o gateway." }` (MP 401 sem causa = token da plataforma; MP ≥ 500)
 
 - [ ] **Step 1: Escrever a função**
@@ -183,7 +183,7 @@ const { data: result, error: rpcError } = await admin.schema("private").rpc("reg
 });
 ```
 
-  `rpcError` ou `result.ok === false` → **NÃO** 500: loga erro e responde 200 `{ ok: true, activated: false, status, preapprovalId }` — a assinatura EXISTE no MP e o front reconcilia pelo `verifySubscription` (busca por `external_reference`, RPC idempotente). Evita loop de "retry = 2ª assinatura" com token já queimado.
+  `rpcError` ou `result.ok === false` → **NÃO** 500: loga erro e responde 200 `{ ok: true, activated: false, status, preapprovalId }` - a assinatura EXISTE no MP e o front reconcilia pelo `verifySubscription` (busca por `external_reference`, RPC idempotente). Evita loop de "retry = 2ª assinatura" com token já queimado.
 8. Responde 200 `{ ok: true, activated: status === "authorized" || status === "approved", status, preapprovalId }`.
 
 Comentário no topo explicando o modelo "assinatura com plano exige cartão" e a primeira cobrança agendada (~1h) com webhook/verify de rede de segurança.
@@ -202,7 +202,7 @@ Expected: `Deployed functions/plans-subscribe`.
 
 ```bash
 git add supabase/functions/plans-subscribe/index.ts
-git commit -m "feat(assinatura): plans-subscribe — preapproval com plano + cartão, ativação via RPC"
+git commit -m "feat(assinatura): plans-subscribe - preapproval com plano + cartão, ativação via RPC"
 ```
 
 ---
@@ -219,19 +219,19 @@ git commit -m "feat(assinatura): plans-subscribe — preapproval com plano + car
   - `export type MpCardForm = { getCardFormData: () => MpCardFormData; destroy?: () => void }`
   - `export type MpCardFormConfig = { amount: string; form: Record<string, { id: string; placeholder?: string }>; callbacks: { onFormMounted?: (error?: unknown) => void; onSubmit?: (event?: { preventDefault?: () => void }) => void | Promise<void> } }`
   - `export function loadMpSdk(): Promise<void>`
-  - `export function createCardForm(publicKey: string, config: MpCardFormConfig): MpCardForm` (usa `(window as { MercadePago... })` — NOME EXATO: `window.MercadoPago`, construtor `(publicKey: string, options?: { locale?: string }) => { cardForm: (c: MpCardFormConfig & { iframe?: boolean }) => MpCardForm }`)
+  - `export function createCardForm(publicKey: string, config: MpCardFormConfig): MpCardForm` (usa `(window as { MercadePago... })` - NOME EXATO: `window.MercadoPago`, construtor `(publicKey: string, options?: { locale?: string }) => { cardForm: (c: MpCardFormConfig & { iframe?: boolean }) => MpCardForm }`)
 
 - [ ] **Step 1: Escrever o teste falhando**
 
 `src/lib/mpSdk.test.ts` (vi.resetModules + dynamic import por teste; helpers `appendScript()` que adiciona `script[src="https://sdk.mercadopago.com/js/v2"]` ao head e `flush()` = microtask):
 
-1. `injeta o script do SDK uma vez` — chama `loadMpSdk()`; assere 1 script com src correto no head.
-2. `reusa a promessa na segunda chamada` — 2ª `loadMpSdk()` retorna a mesma Promise (assere `p1 === p2`) e não injeta 2º script.
-3. `resolve quando o script carrega` — `await` resolve após `script.dispatchEvent(new Event("load"))`.
-4. `rejeita quando o script falha e permite nova tentativa` — rejeita com `mp_sdk_load_failed` no `error`; novo `loadMpSdk()` injeta script NOVO (sem memo após falha).
-5. `resolve sem injetar quando o MercadoPago já está na página` — `window.MercadoPago = class {}` + script já presente → resolve sem promessa pendente (assere resolução imediata).
-6. `rejeita após 15s sem carregar` — fake timers: avança 15000ms → rejeita `mp_sdk_timeout`.
-7. `createCardForm instancia o SDK e repassa o config` — `window.MercadoPago` falso captura `(pk, {locale:"pt-BR"})` e retorna `cardForm` capturando `{iframe: true, ...config}`.
+1. `injeta o script do SDK uma vez` - chama `loadMpSdk()`; assere 1 script com src correto no head.
+2. `reusa a promessa na segunda chamada` - 2ª `loadMpSdk()` retorna a mesma Promise (assere `p1 === p2`) e não injeta 2º script.
+3. `resolve quando o script carrega` - `await` resolve após `script.dispatchEvent(new Event("load"))`.
+4. `rejeita quando o script falha e permite nova tentativa` - rejeita com `mp_sdk_load_failed` no `error`; novo `loadMpSdk()` injeta script NOVO (sem memo após falha).
+5. `resolve sem injetar quando o MercadoPago já está na página` - `window.MercadoPago = class {}` + script já presente → resolve sem promessa pendente (assere resolução imediata).
+6. `rejeita após 15s sem carregar` - fake timers: avança 15000ms → rejeita `mp_sdk_timeout`.
+7. `createCardForm instancia o SDK e repassa o config` - `window.MercadoPago` falso captura `(pk, {locale:"pt-BR"})` e retorna `cardForm` capturando `{iframe: true, ...config}`.
 
 - [ ] **Step 2: Rodar e ver falhar**
 
@@ -254,12 +254,12 @@ Expected: PASS (7 testes).
 
 ```bash
 git add src/lib/mpSdk.test.ts src/lib/mpSdk.ts
-git commit -m "feat(assinatura): mpSdk — loader do SDK MercadoPago v2 com memo e timeout"
+git commit -m "feat(assinatura): mpSdk - loader do SDK MercadoPago v2 com memo e timeout"
 ```
 
 ---
 
-### Task 5: `realdata` — `fetchPlanPublicKey` + `subscribeWithCard`
+### Task 5: `realdata` - `fetchPlanPublicKey` + `subscribeWithCard`
 
 **Files:**
 - Modify: `src/lib/realdata.ts` (logo após `startPlanCheckout`)
@@ -267,11 +267,11 @@ git commit -m "feat(assinatura): mpSdk — loader do SDK MercadoPago v2 com memo
 **Interfaces:**
 - Consumes: `supabase`, `planCheckoutError` (existente).
 - Produces:
-  - `export async function fetchPlanPublicKey(): Promise<{ publicKey: string | null; error: string | null }>` — invoke `plans-checkout` com `{ action: "public-key" }`; `ok === true && typeof publicKey === "string"` → publicKey; senão `error: planCheckoutError(status)` (409 → mensagem de homologação já existente); catch → genérica.
-  - `const PLAN_SUBSCRIBE_STATUS_MESSAGES: Record<number, string>` — 402 "O Mercado Pago recusou o pagamento. Confira os dados do cartão.", 403 "Somente o dono do restaurante pode assinar o plano.", 404 "A assinatura online ainda não foi publicada. Fale com o suporte.", 409 (igual ao do hospedado), 500 "Não foi possível concluir a assinatura. Tente novamente em instantes.", 502 "O gateway de pagamento não respondeu. Tente novamente em instantes."; helper `subscribePlanError(status?: number, serverMessage?: string)` → serverMessage || mapa || "Não foi possível concluir a assinatura. Tente novamente em instantes."
-  - `export async function subscribeWithCard(input: { restaurantId: string; plan: "basico" | "profissional"; cardTokenId: string; holderEmail?: string }): Promise<{ activated: boolean; error: string | null }>` — invoke `plans-subscribe`; sem cliente → erro de configuração; no erro HTTP tenta extrair `error.context.json()` (FunctionsHttpError) e `data?.error` antes de cair no mapa de status; `ok === true` → `{ activated: raw.activated === true, error: null }`.
+  - `export async function fetchPlanPublicKey(): Promise<{ publicKey: string | null; error: string | null }>` - invoke `plans-checkout` com `{ action: "public-key" }`; `ok === true && typeof publicKey === "string"` → publicKey; senão `error: planCheckoutError(status)` (409 → mensagem de homologação já existente); catch → genérica.
+  - `const PLAN_SUBSCRIBE_STATUS_MESSAGES: Record<number, string>` - 402 "O Mercado Pago recusou o pagamento. Confira os dados do cartão.", 403 "Somente o dono do restaurante pode assinar o plano.", 404 "A assinatura online ainda não foi publicada. Fale com o suporte.", 409 (igual ao do hospedado), 500 "Não foi possível concluir a assinatura. Tente novamente em instantes.", 502 "O gateway de pagamento não respondeu. Tente novamente em instantes."; helper `subscribePlanError(status?: number, serverMessage?: string)` → serverMessage || mapa || "Não foi possível concluir a assinatura. Tente novamente em instantes."
+  - `export async function subscribeWithCard(input: { restaurantId: string; plan: "basico" | "profissional"; cardTokenId: string; holderEmail?: string }): Promise<{ activated: boolean; error: string | null }>` - invoke `plans-subscribe`; sem cliente → erro de configuração; no erro HTTP tenta extrair `error.context.json()` (FunctionsHttpError) e `data?.error` antes de cair no mapa de status; `ok === true` → `{ activated: raw.activated === true, error: null }`.
 
-- [ ] **Step 1: Implementar (padrão sem teste unitário, igual a `startPlanCheckout` — sem infra de mock do supabase)**
+- [ ] **Step 1: Implementar (padrão sem teste unitário, igual a `startPlanCheckout` - sem infra de mock do supabase)**
 
 - [ ] **Step 2: Typecheck**
 
@@ -282,7 +282,7 @@ Expected: PASS.
 
 ```bash
 git add src/lib/realdata.ts
-git commit -m "feat(assinatura): realdata — fetchPlanPublicKey e subscribeWithCard"
+git commit -m "feat(assinatura): realdata - fetchPlanPublicKey e subscribeWithCard"
 ```
 
 ---
@@ -300,18 +300,18 @@ git commit -m "feat(assinatura): realdata — fetchPlanPublicKey e subscribeWith
 
 - [ ] **Step 1: Escrever o teste falhando**
 
-`src/PlanCheckoutModal.test.tsx` — `vi.mock("./lib/mpSdk", ...)` e `vi.mock("./lib/realdata", ...)`; o fake de `createCardForm` captura o config e devolve `{ getCardFormData, destroy }` controláveis pelo teste (teste chama `captured.callbacks.onFormMounted()` / `captured.callbacks.onSubmit(event)`); `fetchPlanPublicKey` → `{ publicKey: "TEST-fake", error: null }`; `loadMpSdk` resolve.
+`src/PlanCheckoutModal.test.tsx` - `vi.mock("./lib/mpSdk", ...)` e `vi.mock("./lib/realdata", ...)`; o fake de `createCardForm` captura o config e devolve `{ getCardFormData, destroy }` controláveis pelo teste (teste chama `captured.callbacks.onFormMounted()` / `captured.callbacks.onSubmit(event)`); `fetchPlanPublicKey` → `{ publicKey: "TEST-fake", error: null }`; `loadMpSdk` resolve.
 
 Testes:
-1. `monta o formulário e habilita o Assinar` — render → waitFor createCardForm chamado → `onFormMounted()` sem erro → botão `Assinar por R$ 49,90/mês` habilitado.
-2. `rejeita submit sem token e não chama a rede` — `getCardFormData` → `{}` → submit → alerta "Não foi possível ler os dados do cartão" visível; `subscribeWithCard` NÃO chamado; botão segue habilitado.
-3. `sucesso no cartão religa e mostra a tela de sucesso` — token ok, `subscribeWithCard` → `{ activated: true, error: null }` → `onVerified` chamado; "Assinatura ativa!" na tela; botão "Fechar" chama `onClose`.
-4. `recusa mostra alerta e libera nova tentativa` — `subscribeWithCard` → `{ activated: false, error: "O Mercado Pago recusou o pagamento." }` → alerta visível; botão reabilitado; 2º submit → `subscribeWithCard` chamado 2x.
-5. `ativação diferida cai no verify e mostra sucesso quando ativo` — `{ activated: false, error: null }` + `verifySubscription` → `{ outcome: "ativo", message: "..." }` → `onVerified` chamado; sucesso na tela; `verifySubscription` chamado exatamente 1x.
-6. `status pendente mostra processamento, não sucesso` — subscribe `{activated:false,error:null}` + verify → `{ outcome: "pendente", message: "Pagamento em processamento..." }` → mensagem do verify visível; SEM "Assinatura ativa!".
-7. `aba Pix ou boleto usa o checkout hospedado` — clica na aba "Pix ou boleto" → botão "Continuar para o Mercado Pago" → `onHosted` chamado com o plan.
-8. `falha do SDK oferece o fallback hospedado` — `loadMpSdk` rejeita → alerta + botão "Pagar no Mercado Pago" → `onHosted`.
-9. `destroi o formulário ao fechar` — render+mount → unmount → `destroy` chamado; e `onClose` no X.
+1. `monta o formulário e habilita o Assinar` - render → waitFor createCardForm chamado → `onFormMounted()` sem erro → botão `Assinar por R$ 49,90/mês` habilitado.
+2. `rejeita submit sem token e não chama a rede` - `getCardFormData` → `{}` → submit → alerta "Não foi possível ler os dados do cartão" visível; `subscribeWithCard` NÃO chamado; botão segue habilitado.
+3. `sucesso no cartão religa e mostra a tela de sucesso` - token ok, `subscribeWithCard` → `{ activated: true, error: null }` → `onVerified` chamado; "Assinatura ativa!" na tela; botão "Fechar" chama `onClose`.
+4. `recusa mostra alerta e libera nova tentativa` - `subscribeWithCard` → `{ activated: false, error: "O Mercado Pago recusou o pagamento." }` → alerta visível; botão reabilitado; 2º submit → `subscribeWithCard` chamado 2x.
+5. `ativação diferida cai no verify e mostra sucesso quando ativo` - `{ activated: false, error: null }` + `verifySubscription` → `{ outcome: "ativo", message: "..." }` → `onVerified` chamado; sucesso na tela; `verifySubscription` chamado exatamente 1x.
+6. `status pendente mostra processamento, não sucesso` - subscribe `{activated:false,error:null}` + verify → `{ outcome: "pendente", message: "Pagamento em processamento..." }` → mensagem do verify visível; SEM "Assinatura ativa!".
+7. `aba Pix ou boleto usa o checkout hospedado` - clica na aba "Pix ou boleto" → botão "Continuar para o Mercado Pago" → `onHosted` chamado com o plan.
+8. `falha do SDK oferece o fallback hospedado` - `loadMpSdk` rejeita → alerta + botão "Pagar no Mercado Pago" → `onHosted`.
+9. `destroi o formulário ao fechar` - render+mount → unmount → `destroy` chamado; e `onClose` no X.
 
 - [ ] **Step 2: Rodar e ver falhar**
 
@@ -320,20 +320,20 @@ Expected: FAIL (módulo não existe).
 
 - [ ] **Step 3: Implementar `src/PlanCheckoutModal.tsx`**
 
-Comportamento (espelha o padrão dos modais do App — overlay `fixed inset-0 z-50 bg-black/50`, `role="dialog" aria-modal="true"`, painel `bg-white rounded-2xl`):
+Comportamento (espelha o padrão dos modais do App - overlay `fixed inset-0 z-50 bg-black/50`, `role="dialog" aria-modal="true"`, painel `bg-white rounded-2xl`):
 
 - Estado: `aba: "cartao" | "pix"`, `fase: "carregando" | "pronto" | "falha" | "enviando" | "sucesso" | "processando"`, `erro: string | null`, `pixEnviando: boolean`.
 - Header: `planLabel(plan)` + `planPriceLabel(plan)/mês` + X (`disabled` enquanto `enviando`).
 - Efeito no `aba === "cartao"` (cleanup: flag cancelled + `formRef.destroy?.()`):
   `fetchPlanPublicKey` → `loadMpSdk` → `createCardForm(publicKey, { amount: String(planPrice(plan)), form: {...ids com prefixo form-checkout__...}, callbacks: { onFormMounted, onSubmit } })`.
   `onFormMounted(error)` → erro ⇒ fase "falha" + alerta; ok ⇒ fase "pronto" + força select de parcelas em valor "1" e `disabled` (mensalidade não parcela). Qualquer rejeição ⇒ fase "falha" + alerta + botão "Pagar no Mercado Pago" (onHosted).
-- Form (cartão): inputs `form-checkout__cardNumber | expirationDate | securityCode | cardholderName | email | identificationType (select) | identificationNumber | installments (select, disabled) | issuer (select, hidden)` — todos no DOM desde o render para o `cardForm` achar.
+- Form (cartão): inputs `form-checkout__cardNumber | expirationDate | securityCode | cardholderName | email | identificationType (select) | identificationNumber | installments (select, disabled) | issuer (select, hidden)` - todos no DOM desde o render para o `cardForm` achar.
 - `submitCard`: `getCardFormData()` sem `token` → alerta (caso 2); com token → fase "enviando" → `subscribeWithCard({ restaurantId, plan, cardTokenId: token, holderEmail })`:
   - `error` → alerta + fase "pronto";
   - `activated` → `onVerified()` + fase "sucesso";
   - senão → `verifySubscription(restaurantId)` (1x): outcome `ativo` → `onVerified()` + "sucesso"; outcome `pendente` → fase "processando" + mensagem do verify; demais → alerta com `message` + fase "pronto".
 - Aba Pix: texto explicativo + botão "Continuar para o Mercado Pago" (`pixEnviando` enquanto `onHosted(plan)` não retorna; erro string → alerta; `null` = redirecionando, fica travado).
-- Fechamento: X, clique no overlay e Esc (`useEffect` com keydown) — todos no-ops enquanto `enviando`.
+- Fechamento: X, clique no overlay e Esc (`useEffect` com keydown) - todos no-ops enquanto `enviando`.
 - Sucesso: "Assinatura ativa!" + "Seu painel já foi religado." + botão "Fechar" → `onClose()`.
 - Estilos Tailwind; inputs `h-11 rounded-xl border px-3`; botão primário âmbar `bg-amber-500 text-white`.
 - Export default; comentário de cabeçalho citando a spec.
@@ -347,7 +347,7 @@ Expected: PASS (9 testes).
 
 ```bash
 git add src/PlanCheckoutModal.test.tsx src/PlanCheckoutModal.tsx
-git commit -m "feat(assinatura): PlanCheckoutModal — cartão transparente + Pix hospedado"
+git commit -m "feat(assinatura): PlanCheckoutModal - cartão transparente + Pix hospedado"
 ```
 
 ---
@@ -369,7 +369,7 @@ Adicionar ao `LandingPurchase` (com doc-comment: modal é renderizado pelo App; 
 
 - [ ] **Step 2: Teste falhando na fixture**
 
-Em `PublicSite.test.tsx`, fixture de purchase ganha `restaurantId: "uuid"`, `onVerified: vi.fn()`. Rodar `pnpm test -- src/PublicSite.test.tsx` → FAIL de tipo (typecheck do vitest não roda, mas o typecheck global acusa; garantir o mesmo comportamento nos 5 testes) — na prática: `pnpm typecheck` acusa e os 5 testes continuam PASS.
+Em `PublicSite.test.tsx`, fixture de purchase ganha `restaurantId: "uuid"`, `onVerified: vi.fn()`. Rodar `pnpm test -- src/PublicSite.test.tsx` → FAIL de tipo (typecheck do vitest não roda, mas o typecheck global acusa; garantir o mesmo comportamento nos 5 testes) - na prática: `pnpm typecheck` acusa e os 5 testes continuam PASS.
 
 - [ ] **Step 3: Wiring no App**
 
@@ -406,7 +406,7 @@ const landingPurchase: LandingPurchase | null = userId
 )}
 ```
 
-- Remover a chamada a `landingPurchase` antiga (~linha 2253) — o objeto passa a ser o de cima. `Plans` continua recebendo `purchase={landingPurchase}`.
+- Remover a chamada a `landingPurchase` antiga (~linha 2253) - o objeto passa a ser o de cima. `Plans` continua recebendo `purchase={landingPurchase}`.
 
 - [ ] **Step 4: Pipeline completo**
 
@@ -426,7 +426,7 @@ git commit -m "feat(assinatura): modal de checkout transparente na landing (App)
 
 - [ ] **Step 1: Checklist com o usuário (ambiente TESTE)**
 
-1. Preencher a public key TEST em `private.platform_secrets` (SQL fornecido pelo usuário — `update private.platform_secrets set mp_public_key = 'TEST-...' where id = true;`).
+1. Preencher a public key TEST em `private.platform_secrets` (SQL fornecido pelo usuário - `update private.platform_secrets set mp_public_key = 'TEST-...' where id = true;`).
 2. Navegador logado como dono, `/planos` → "Assinar" → modal abre → cartão `5031 4332 1540 6351`, CVV 123, data futura, CPF qualquer → Assinar → tela de sucesso, banner some, cards viram "Ir para o painel" **sem reload**.
 3. Aba "Pix ou boleto" → redirect ao checkout → pagar Pix no sandbox → retorno em `/planos?assinatura=retorno` → auto-verify + membership religada.
 4. Regressão do hospedado: Settings → Assinatura → "Assinar plano" → redirect funciona (protege o re-deploy do Task 2).

@@ -1,4 +1,4 @@
-# PDF do Cardápio com Moldura Temática — Implementation Plan
+# PDF do Cardápio com Moldura Temática - Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -13,16 +13,16 @@
 ## Global Constraints
 
 - Toolchain via mise: rodar testes com `pnpm test` (vitest run, ambiente jsdom) e formatar com `pnpm format` (oxfmt). Nenhuma dependência nova.
-- **O working tree tem alterações não commitadas de terceiros.** Todo commit faz `git add` SOMENTE dos arquivos listados na task — nunca `git add -A`/`git add .`.
+- **O working tree tem alterações não commitadas de terceiros.** Todo commit faz `git add` SOMENTE dos arquivos listados na task - nunca `git add -A`/`git add .`.
 - Estilo de commit do repo: conventional commits com descrição em pt-BR (ex.: `feat(pdf): ...`).
 - Copy de UI em pt-BR; strings com apóstrofo usam aspas duplas (AGENTS.md).
 - jsdom NÃO tem canvas 2D (`getContext("2d")` → `null`): todo código de canvas guarda contra isso e degrada para `null`. Testes unitários nunca dependem de canvas real.
-- A identidade visual vem somente de `restaurants.qr_style` (prop `qrStyle` já existente no Manager) — zero mudança de banco.
+- A identidade visual vem somente de `restaurants.qr_style` (prop `qrStyle` já existente no Manager) - zero mudança de banco.
 - Constantes fixadas pelo spec (usar exatamente): canvas da capa A4 300 DPI = **2480 × 3508 px**; `tint(cor, -30)` para acentos; borda interna inset **8 mm**, espessura **0,5 mm**, raio **3 mm**; rodapé **8 pt, cinza (120,120,120), centralizado em x=105 mm, y=292 mm**; timeout de fontes **2 s**.
 
 ## Review Focus
 
-Falhas mais prováveis de morder quem usa o PDF — cada uma tem teste/verificação na task dona:
+Falhas mais prováveis de morder quem usa o PDF - cada uma tem teste/verificação na task dona:
 
 1. **Logo cross-origin sem CORS "tainta" o canvas** → `toDataURL` lança → exportação não pode falhar: `renderMenuCover` devolve `null` e o PDF sai com capa vetorial (Task 2 teste de guarda; Task 3 teste "coverImage inválida não quebra"; Task 5 checagem manual com logo real).
 2. **Nome do restaurante muito longo estoura a capa** → word-wrap com no máximo 4 linhas e fonte que encolhe até caber (Task 2 implementação; Task 5 checagem manual com nome grande).
@@ -32,7 +32,7 @@ Falhas mais prováveis de morder quem usa o PDF — cada uma tem teste/verifica�
 
 ---
 
-### Task 1: `frameAccent` — cor de acento legível por moldura
+### Task 1: `frameAccent` - cor de acento legível por moldura
 
 **Files:**
 - Modify: `src/lib/qrFrames.ts` (adicionar no fim do arquivo, junto de `tint`)
@@ -40,9 +40,9 @@ Falhas mais prováveis de morder quem usa o PDF — cada uma tem teste/verifica�
 
 **Interfaces:**
 - Consumes: `QrFrame` e `QR_FRAME_VALUES` de `../data`; `tint(hex, percent)` já exportado em `qrFrames.ts`.
-- Produces: `frameAccent(frame: QrFrame, fg: string): string` — hex de acento seguro para papel branco. Molduras com cor-assinatura → `tint(assinatura, -30)`; demais → `fg` verbatim. Tasks 3 consome esta função.
+- Produces: `frameAccent(frame: QrFrame, fg: string): string` - hex de acento seguro para papel branco. Molduras com cor-assinatura → `tint(assinatura, -30)`; demais → `fg` verbatim. Tasks 3 consome esta função.
 
-- [x] **Step 1: Escrever o teste que falha** — `src/lib/qrFrames.test.ts`
+- [x] **Step 1: Escrever o teste que falha** - `src/lib/qrFrames.test.ts`
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -75,7 +75,7 @@ describe("frameAccent", () => {
 - [x] **Step 2: Rodar e verificar falha**
 
 Run: `pnpm vitest run src/lib/qrFrames.test.ts`
-Expected: FAIL — `frameAccent` não é exportado.
+Expected: FAIL - `frameAccent` não é exportado.
 
 - [x] **Step 3: Implementar em `src/lib/qrFrames.ts`**
 
@@ -118,12 +118,12 @@ Expected: PASS (3 testes).
 
 ```bash
 git add src/lib/qrFrames.ts src/lib/qrFrames.test.ts
-git commit -m "feat(pdf): frameAccent — cor de acento legível por moldura"
+git commit -m "feat(pdf): frameAccent - cor de acento legível por moldura"
 ```
 
 ---
 
-### Task 2: `renderMenuCover` — capa A4 em canvas com a moldura
+### Task 2: `renderMenuCover` - capa A4 em canvas com a moldura
 
 **Files:**
 - Create: `src/lib/menuPdfCover.ts`
@@ -131,9 +131,9 @@ git commit -m "feat(pdf): frameAccent — cor de acento legível por moldura"
 
 **Interfaces:**
 - Consumes: `QrStyle`, `qrFontStack` de `../data`; `paintFrameCanvas`, `frameTextColors` de `./qrFrames`.
-- Produces: `renderMenuCover(input: { style: QrStyle; restaurantName: string; logoUrl?: string }): Promise<string | null>` — dataURL PNG da capa (A4 300 DPI) ou `null` quando não der (sem canvas, toDataURL bloqueado, etc.). Task 4 consome.
+- Produces: `renderMenuCover(input: { style: QrStyle; restaurantName: string; logoUrl?: string }): Promise<string | null>` - dataURL PNG da capa (A4 300 DPI) ou `null` quando não der (sem canvas, toDataURL bloqueado, etc.). Task 4 consome.
 
-- [x] **Step 1: Escrever o teste que falha** — `src/lib/menuPdfCover.test.ts`
+- [x] **Step 1: Escrever o teste que falha** - `src/lib/menuPdfCover.test.ts`
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -162,11 +162,11 @@ describe("renderMenuCover", () => {
 - [x] **Step 2: Rodar e verificar falha**
 
 Run: `pnpm vitest run src/lib/menuPdfCover.test.ts`
-Expected: FAIL — módulo `./menuPdfCover` não existe.
+Expected: FAIL - módulo `./menuPdfCover` não existe.
 
 - [x] **Step 3: Implementar `src/lib/menuPdfCover.ts`**
 
-Estrutura fixa (valores do spec — o corpo é mecânico):
+Estrutura fixa (valores do spec - o corpo é mecânico):
 
 - `const COVER_W = 2480; const COVER_H = 3508;` (A4 @ 300 DPI).
 - Guarda inicial: `const canvas = document.createElement("canvas"); canvas.width = COVER_W; canvas.height = COVER_H; const ctx = canvas.getContext("2d"); if (!ctx) return null;`
@@ -180,18 +180,18 @@ Estrutura fixa (valores do spec — o corpo é mecânico):
 - [x] **Step 4: Rodar e verificar passa**
 
 Run: `pnpm vitest run src/lib/menuPdfCover.test.ts`
-Expected: PASS (2 testes — em jsdom a guarda devolve `null` antes de desenhar).
+Expected: PASS (2 testes - em jsdom a guarda devolve `null` antes de desenhar).
 
 - [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/menuPdfCover.ts src/lib/menuPdfCover.test.ts
-git commit -m "feat(pdf): renderMenuCover — capa A4 300DPI com a moldura do QR"
+git commit -m "feat(pdf): renderMenuCover - capa A4 300DPI com a moldura do QR"
 ```
 
 ---
 
-### Task 3: `generateMenuPdf` com opções — capa, acentos da moldura e rodapé
+### Task 3: `generateMenuPdf` com opções - capa, acentos da moldura e rodapé
 
 **Files:**
 - Modify: `src/lib/menuPdf.ts` (substituir a assinatura/uso de `generateMenuPdf`; `buildMenuLines`/`MenuLine`/`downloadMenuPdf` intactos)
@@ -214,9 +214,9 @@ git commit -m "feat(pdf): renderMenuCover — capa A4 300DPI com a moldura do QR
     options?: MenuPdfOptions,
   ): jsPDF;
   ```
-  Os params posicionais antigos `logoDataUrl`/`bannerDataUrl` SAEM (nenhum chamador os usa — só `Operations.tsx:1508`, que passa 3 args). Task 4 consome.
+  Os params posicionais antigos `logoDataUrl`/`bannerDataUrl` SAEM (nenhum chamador os usa - só `Operations.tsx:1508`, que passa 3 args). Task 4 consome.
 
-- [x] **Step 1: Escrever o teste que falha** — `src/lib/menuPdf.test.ts`
+- [x] **Step 1: Escrever o teste que falha** - `src/lib/menuPdf.test.ts`
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -291,7 +291,7 @@ describe("buildMenuLines", () => {
 - [x] **Step 2: Rodar e verificar falha**
 
 Run: `pnpm vitest run src/lib/menuPdf.test.ts`
-Expected: FAIL em **"gera capa + internas sem estilo (fallback) sem lançar"** e em **"gera capa + internas com moldura"** — hoje o PDF sai com 1 página (sem capa). Os outros três são pin de regressão e já passam (o 4º argumento é ignorado em runtime; o vitest não type-checka).
+Expected: FAIL em **"gera capa + internas sem estilo (fallback) sem lançar"** e em **"gera capa + internas com moldura"** - hoje o PDF sai com 1 página (sem capa). Os outros três são pin de regressão e já passam (o 4º argumento é ignorado em runtime; o vitest não type-checka).
 
 - [x] **Step 3: Implementar em `src/lib/menuPdf.ts`**
 
@@ -299,12 +299,12 @@ Decisões fixas (o corpo é mecânico em cima delas):
 
 - `accentRgb = options.frame && options.fg ? hexToRgb(frameAccent(options.frame, options.fg)) : hexToRgb(accent)` (helper `hexToRgb` já existe no arquivo).
 - **Capa (página 1), sempre existe:**
-  - Com `options.coverImage`: `try { pdf.addImage(options.coverImage, "PNG", 0, 0, 210, 297, undefined, "FAST"); } catch { capaVetorial(); }` — padrão igual ao `qrExport.ts:615`.
+  - Com `options.coverImage`: `try { pdf.addImage(options.coverImage, "PNG", 0, 0, 210, 297, undefined, "FAST"); } catch { capaVetorial(); }` - padrão igual ao `qrExport.ts:615`.
   - `capaVetorial()` (fallback sem imagem): `setFillColor(...accentRgb)` + `rect(0, 0, 210, 297, "F")`; se `options.logoDataUrl`, `try { addImage(logoDataUrl, "PNG", 95, 90, 20, 20) } catch {}`; nome em helvetica bold 30, branco, `align: "center"` em x=105, y=150 (quebra com `splitTextToSize(…, 170)`, entrelinha 12); `"CARDÁPIO"` bold 14 branco centralizado 10 mm abaixo do nome.
   - Depois da capa: `pdf.addPage()`.
 - **Internas:** mesmo loop de categorias/produtos de hoje, com a tipografia nova:
   - Categoria: caixa alta bold **14 pt** em `accentRgb` + filete 0,3 mm em `accentRgb`.
-  - Produto: nome bold **11,5 pt** `(34,34,34)`; preço à direita bold em `accentRgb`; descrição itálico **9,5 pt** `(102,102,102)`; adicionais **9 pt** `(136,136,136)` no formato `+ nome — R$ x`.
+  - Produto: nome bold **11,5 pt** `(34,34,34)`; preço à direita bold em `accentRgb`; descrição itálico **9,5 pt** `(102,102,102)`; adicionais **9 pt** `(136,136,136)` no formato `+ nome - R$ x`.
   - Quebras de página: limiares existentes (`y > pageHeight - 30` categoria; `y > pageHeight - 25` produto).
 - **Passada final (depois do conteúdo):**
   - `const total = pdf.getNumberOfPages();`
@@ -333,9 +333,9 @@ git commit -m "feat(pdf): generateMenuPdf com capa em moldura, acentos e rodapé
 
 **Interfaces:**
 - Consumes: `renderMenuCover` (Task 2), `generateMenuPdf` com `MenuPdfOptions` (Task 3), `normalizeQrStyle`/`defaultQrStyle`/`QrStyle` (já importados em Operations.tsx); props existentes do Manager: `qrStyle`, `logoUrl`, `accent`, `restaurantName`, `products`, `categories`, `menuExtras`.
-- Produces: nada novo exportado — só o comportamento do botão.
+- Produces: nada novo exportado - só o comportamento do botão.
 
-- [x] **Step 1: Escrever o teste que falha** — em `src/Operations.test.tsx`
+- [x] **Step 1: Escrever o teste que falha** - em `src/Operations.test.tsx`
 
 Junto aos mocks existentes (após o mock de `./lib/menuPdf`) e ajustando o import
 (`import { Kitchen, Manager } from "./Operations";` + `defaultQrStyle` de `./data`):
@@ -389,7 +389,7 @@ describe("Manager - PDF do Cardápio", () => {
 - [x] **Step 2: Rodar e verificar falha**
 
 Run: `pnpm vitest run src/Operations.test.tsx`
-Expected: FAIL — `renderMenuCover` ainda não é chamado pelo botão (e/oou `generateMenuPdf` sem o 4º argumento).
+Expected: FAIL - `renderMenuCover` ainda não é chamado pelo botão (e/oou `generateMenuPdf` sem o 4º argumento).
 
 - [x] **Step 3: Implementar o wiring em `src/Operations.tsx`**
 
@@ -411,7 +411,7 @@ const handleExportMenuPdf = async () => {
 };
 ```
 
-(`toast`, `normalizeQrStyle`, `defaultQrStyle`, `buildMenuLines`, `generateMenuPdf`, `downloadMenuPdf` já existem no escuro/arquivo — não reimportar o que já está lá.)
+(`toast`, `normalizeQrStyle`, `defaultQrStyle`, `buildMenuLines`, `generateMenuPdf`, `downloadMenuPdf` já existem no escuro/arquivo - não reimportar o que já está lá.)
 
 - [x] **Step 4: Rodar e verificar passa + suíte cheia**
 
@@ -445,16 +445,16 @@ Se o oxfmt alterou arquivos deste trabalho: `git add` SOMENTE esses arquivos e c
 Run: `pnpm test`
 Expected: tudo verde.
 
-- [ ] **Step 3: Checagem manual no navegador** (dev server rodando em localhost:8443 — painel de preview)
+- [ ] **Step 3: Checagem manual no navegador** (dev server rodando em localhost:8443 - painel de preview)
 
 1. No QrStudio, salvar uma moldura chamativa (ex.: **Bistrô Floral** ou **Ouro Elegance**) com logo cadastrado.
 2. Manager → aba Produtos → **"PDF do Cardápio"**: abrir o `Santa_Terezinha_cardapio.pdf` (ou o nome do restaurante) e conferir:
    - capa com o fundo INTEIRO da moldura + logo + nome + "CARDÁPIO", cores coerentes com a prévia do designer;
    - internas com borda fina, títulos de categoria e preços na cor de acento da moldura;
    - rodapé "Nome · Página X de Y" a partir da página 2;
-   - adicionais ("+ item — R$ x") presentes; arquivo < ~5 MB.
+   - adicionais ("+ item - R$ x") presentes; arquivo < ~5 MB.
 3. Repetir com **Cyber Neon** e **Rústico Madeira** (acentos diferentes na capa/internas).
 4. Cenário fallback: estilo sem moldura (ou QrStyle nulo) → capa vetorial na cor da casa, sem borda, sem erro no console.
 5. Nome de restaurante comprido (ex.: "Restaurante Santa Terezinha da Barra") → capa com no máximo 4 linhas, sem estourar.
 
-- [ ] **Step 4: Se algo falhar** — corrigir na task dona (TDD: teste primeiro quando for lógica), commitar com o escopo do bug.
+- [ ] **Step 4: Se algo falhar** - corrigir na task dona (TDD: teste primeiro quando for lógica), commitar com o escopo do bug.

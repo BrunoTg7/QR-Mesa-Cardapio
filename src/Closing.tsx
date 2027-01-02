@@ -355,7 +355,7 @@ export default function Closing(props: Props) {
 }
 
 // ---------------------------------------------------------------------------
-// Recibos (aba) — histórico com busca + 2ª via nos 3 formatos
+// Recibos (aba) - histórico com busca + 2ª via nos 3 formatos
 // ---------------------------------------------------------------------------
 
 const formatDateTime = (iso: string): string => {
@@ -703,14 +703,14 @@ function BillDrawer({
 
   const loadReceipt = async (billId?: string) => {
     if (!billId) return;
-    // 1ª tentativa: recibo guardado (acabado de emitir no pagamento) — snapshot
+    // 1ª tentativa: recibo guardado (acabado de emitir no pagamento) - snapshot
     // com número e emitente, já pronto para os 3 formatos.
     const saved = await fetchReceiptByBill(billId);
     if (saved) {
       setReceipt(saved.receipt);
       return;
     }
-    // Fallback: conta antiga (pré-migração 41, sem recibo guardado) — monta do
+    // Fallback: conta antiga (pré-migração 41, sem recibo guardado) - monta do
     // estado da conta (sem número; a UI oferece "Emitir recibo" se falhou).
     const [detail, items, payments] = await Promise.all([
       fetchBillDetail(billId),
@@ -741,7 +741,7 @@ function BillDrawer({
     });
   };
 
-  // Recuperação: a emissão automática falhou (receiptFailed) — emite sob
+  // Recuperação: a emissão automática falhou (receiptFailed) - emite sob
   // demanda e recarrega o recibo guardado (com número + emitente).
   const emitReceipt = async () => {
     if (!billIdForReceipt) return;
@@ -1078,7 +1078,7 @@ function BillDrawer({
                       <div>
                         <p className="text-[12px] font-bold">Gorjeta</p>
                         <p className="mt-0.5 text-[11px] text-[#89958a]">
-                          Opcional — vai integral para a equipe.
+                          Opcional - vai integral para a equipe.
                         </p>
                       </div>
                       <input
@@ -1194,7 +1194,7 @@ function BillDrawer({
                   >
                     {people.map((name) => (
                       <option key={name} value={name}>
-                        {name} —{" "}
+                        {name} -{" "}
                         {money(
                           orders
                             .filter((order) => order.name === name)

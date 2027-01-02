@@ -1,7 +1,7 @@
 // Fase 1 (item 1): adicionais no pedido do garçom. O modal recebe o catálogo
 // da loja (com os produtos que oferecem cada adicional) e monta os chips por
 // LINHA do carrinho, filtrados pelo produto da linha. O total soma produto +
-// adicionais e o submit manda os labels — o servidor grava o snapshot do
+// adicionais e o submit manda os labels - o servidor grava o snapshot do
 // catálogo na RPC (S11), nunca o preço do payload.
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
@@ -46,7 +46,7 @@ const soda: Product = {
 };
 
 // Bacon e Queijo são do X-Burger; Molho só da Batata; Refrigerante não tem
-// nenhum — é o trio que prova o filtro por produto.
+// nenhum - é o trio que prova o filtro por produto.
 const extras: CatalogExtra[] = [
   { id: "e1", label: "Bacon", price: 6, productIds: ["p1"] },
   { id: "e2", label: "Queijo", price: 4, productIds: ["p1"] },
@@ -80,14 +80,14 @@ const addProduct = async (name: string) => {
 // Comparando o textContent cru da linha de Total, os dois lados são money().
 const totalText = () => screen.getByText("Total").parentElement?.textContent ?? "";
 
-describe("StaffOrderModal — adicionais por produto", () => {
+describe("StaffOrderModal - adicionais por produto", () => {
   it("a linha do carrinho lista só os adicionais vinculados ao produto", async () => {
     renderModal();
     await addProduct("X-Burger");
     const group = screen.getByRole("group", { name: "Adicionais de X-Burger" });
     expect(within(group).getByRole("button", { name: /Bacon/ })).toBeInTheDocument();
     expect(within(group).getByRole("button", { name: /Queijo/ })).toBeInTheDocument();
-    // Molho só é da Batata — filtragem por produto da linha.
+    // Molho só é da Batata - filtragem por produto da linha.
     expect(within(group).queryByRole("button", { name: /Molho/ })).toBeNull();
   });
 

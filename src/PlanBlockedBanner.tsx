@@ -13,7 +13,7 @@
 //      mutações bloqueadas continuam avisando mesmo com o banner fechado.
 //
 // Substitui o SubscriptionGate de tela cheia, que era um beco sem saída
-// (não deixava ver dados nem chegar ao checkout — ver spec §1).
+// (não deixava ver dados nem chegar ao checkout - ver spec §1).
 import { TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { planPriceLabel } from "./lib/subscription";
@@ -64,7 +64,7 @@ export default function PlanBlockedBanner({
 
   return (
     <div className="relative mb-5 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#7c2d12] via-[#9a3412] to-[#c2571f] shadow-[0_14px_34px_-16px_rgba(124,45,18,0.8)]">
-      {/* brilho sutil no topo-esquerdo — só visual */}
+      {/* brilho sutil no topo-esquerdo - só visual */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_0%_0%,rgba(255,255,255,0.18),transparent_55%)]"
@@ -88,11 +88,11 @@ export default function PlanBlockedBanner({
             <div className="min-w-0">
               <p className="text-[14px] font-bold leading-5 text-white">
                 {state === "vencido"
-                  ? "Seu período de teste terminou — assine para religar seu cardápio."
-                  : "Assinatura suspensa — regularize o pagamento para religar o acesso."}
+                  ? "Seu período de teste terminou - assine para religar seu cardápio."
+                  : "Assinatura suspensa - regularize o pagamento para religar o acesso."}
               </p>
               <p className="mt-0.5 text-[12px] leading-4 text-white/80">
-                Enquanto isso, o painel está em modo consulta — só leitura.
+                Enquanto isso, o painel está em modo consulta - só leitura.
               </p>
             </div>
           </div>

@@ -1,8 +1,8 @@
-# SEO técnico e migração Next.js da vitrine — Design
+# SEO técnico e migração Next.js da vitrine - Design
 
 **Data:** 2026-12-05  
 **Status:** aprovado para planejamento  
-**Escopo desta entrega:** Fase 1 — vitrine pública e SEO  
+**Escopo desta entrega:** Fase 1 - vitrine pública e SEO  
 **Destino final:** aplicação inteira em Next.js App Router
 
 ## 1. Resumo
@@ -57,7 +57,7 @@ A migração completa da aplicação será feita por fases. O painel privado per
 
 ## 4. Arquitetura e fases
 
-### 4.1 Fase 1 — Vitrine e SEO
+### 4.1 Fase 1 - Vitrine e SEO
 
 Implementada nesta entrega:
 
@@ -72,7 +72,7 @@ Implementada nesta entrega:
 
 As rotas de pedido por mesa continuam na SPA legada durante a Fase 1 e permanecem `noindex`.
 
-### 4.2 Fase 2 — Autenticação e shell do painel
+### 4.2 Fase 2 - Autenticação e shell do painel
 
 - Sessão Supabase via `@supabase/ssr`.
 - Layout autenticado de `/app/*`.
@@ -80,7 +80,7 @@ As rotas de pedido por mesa continuam na SPA legada durante a Fase 1 e permanece
 - Rotas do super-admin.
 - Migração da navegação e dos componentes compartilhados.
 
-### 4.3 Fase 3 — Operação
+### 4.3 Fase 3 - Operação
 
 - Cardápio e Menu Studio.
 - QR Studio e impressão.
@@ -88,7 +88,7 @@ As rotas de pedido por mesa continuam na SPA legada durante a Fase 1 e permanece
 - Caixa, mesas, fechamentos e financeiro.
 - Notificações, configurações, assinatura e checkout.
 
-### 4.4 Fase 4 — Super-admin e consolidação
+### 4.4 Fase 4 - Super-admin e consolidação
 
 - Migração das rotas restantes.
 - Testes de paridade com os fluxos críticos.

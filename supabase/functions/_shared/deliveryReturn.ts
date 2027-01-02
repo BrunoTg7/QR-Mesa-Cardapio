@@ -6,13 +6,13 @@
 //
 // A regra:
 //   - o retorno é o MESMO pedido (o token da URL tem que ser o token do
-//     pedido que o checkout está cobrando) — assim ninguém redireciona a
+//     pedido que o checkout está cobrando) - assim ninguém redireciona a
 //     cobrança para a tela de outro pedido;
 //   - produção só aceita HTTPS; em dev, http://localhost em qualquer porta
 //     (o MP recusa redirecionar em produção para origem não-HTTPS).
 //
 // O host pode ser qualquer HTTPS: o app é multi-loja (o domínio é o da
-// plataforma, não o da loja). O que não pode mudar é o CAMINHO — ele sempre
+// plataforma, não o da loja). O que não pode mudar é o CAMINHO - ele sempre
 // aponta para o acompanhamento deste pedido.
 export function isAllowedDeliveryReturnUrl(url: string, trackingToken: string): boolean {
   const pattern =

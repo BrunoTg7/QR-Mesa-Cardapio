@@ -1,4 +1,4 @@
-// Pix BR Code (EMV) — a matemática que, se quebrar, o QR não paga e ninguém
+// Pix BR Code (EMV) - a matemática que, se quebrar, o QR não paga e ninguém
 // descobre até o cliente reclamar no caixa. Validação da chave, sanitização
 // de nome/cidade/txid e o CRC16/CCITT-FALSE do campo 63.
 import { describe, expect, it } from "vitest";

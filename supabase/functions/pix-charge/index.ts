@@ -1,12 +1,12 @@
-// Cobrança Pix via API + callback OAuth (D19) — Fase 3B da spec S10.
+// Cobrança Pix via API + callback OAuth (D19) - Fase 3B da spec S10.
 //
 // O front só convida a função (supabase.functions.invoke); o token de gateway
 // fica em private.payment_secrets e nunca sai daqui (D8). O chamador precisa
-// de JWT válido e papel dono/gerente/caixa na mesa — validado com o próprio
+// de JWT válido e papel dono/gerente/caixa na mesa - validado com o próprio
 // token do usuário (RLS de restaurant_members), depois as escritas usam
 // service_role.
 //
-// Ações POST: "charge" (padrão) e "oauth_status" (D19 — a aba Pagamentos só
+// Ações POST: "charge" (padrão) e "oauth_status" (D19 - a aba Pagamentos só
 // precisa saber SE o client_id/secret existe, nunca o valor).
 // GET = callback OAuth do banco (state traz o restaurante); sem credenciais
 // emitidas responde integration_not_configured e a UI fica "em homologação".
@@ -219,7 +219,7 @@ async function handleCharge(
   });
 }
 
-// D19: só expõe se o par de credenciais EXISTE — o valor nunca viaja pro front.
+// D19: só expõe se o par de credenciais EXISTE - o valor nunca viaja pro front.
 async function handleOauthStatus(
   admin: SupabaseClient,
   authHeader: string,
@@ -250,7 +250,7 @@ async function handleOauthStatus(
 }
 
 // Callback OAuth do banco (D19): sem client_id/secret emitidos não existe
-// parceria — 409 e a UI continua "em homologação". Com credenciais, este ponto
+// parceria - 409 e a UI continua "em homologação". Com credenciais, este ponto
 // troca o `code` pelo token no endpoint do banco e grava providerAccountId +
 // tokenExpiresAt em private.payment_secrets (service_role), nunca no front.
 async function handleOauthCallback(admin: SupabaseClient, url: URL): Promise<Response> {
@@ -288,7 +288,7 @@ async function handleOauthCallback(admin: SupabaseClient, url: URL): Promise<Res
   if (!configured) return json(409, { error: "integration_not_configured" });
 
   // Endpoint de troca de token vem com a documentação da parceria bancária
-  // (D19) — enquanto isso, mesmo com credenciais, segue "em homologação".
+  // (D19) - enquanto isso, mesmo com credenciais, segue "em homologação".
   console.warn(`pix-charge: callback ${provider} recebido sem endpoint de troca`);
   return json(409, { error: "integration_not_configured" });
 }

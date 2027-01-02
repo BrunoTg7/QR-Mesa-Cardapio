@@ -1,4 +1,4 @@
--- 13_caixa.sql — caixa do dia (migração 23).
+-- 13_caixa.sql - caixa do dia (migração 23).
 --
 -- O que valida:
 --   1. dono abre o caixa com fundo de troco;

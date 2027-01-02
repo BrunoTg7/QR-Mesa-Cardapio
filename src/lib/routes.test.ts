@@ -1,4 +1,4 @@
-// S11 — o parser de rota pública decide se o segredo do QR (`?chave=`) é
+// S11 - o parser de rota pública decide se o segredo do QR (`?chave=`) é
 // honrado. Regressão aqui = QR impresso para de abrir mesa (o gate exige a
 // chave e o parser não a extrai) ou o segredo vaza pra rota errada.
 import { describe, expect, it } from "vitest";
@@ -75,7 +75,7 @@ describe("parsePublicRoute", () => {
     expect(parsePublicRoute("/app/mesa/1?chave=x")).toBeNull();
   });
 
-  // Fase 1 (item 2): /tv/<token> é a TV de pedidos — se "tv" pudesse virar
+  // Fase 1 (item 2): /tv/<token> é a TV de pedidos - se "tv" pudesse virar
   // slug de restaurante, o cardápio de alguém collidiria com a rota da TV.
   it("slug da TV é reservado (nunca vira cardápio)", () => {
     expect(isReservedSlug("tv")).toBe(true);

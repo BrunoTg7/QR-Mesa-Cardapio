@@ -1,12 +1,14 @@
-// Matriz oficial de planos (D5 — decisão do dono em 06/12/2026, "opção A refinada").
+// Matriz oficial de planos (D5 - decisão do dono em 06/12/2026, "opção A refinada").
 //
 // ESTA É A FONTE ÚNICA: a landing (/planos) mostra exatamente esta matriz e
 // o gate do pedido pelo garçom usa exatamente esta matriz. Marketing e código
-// não podem divergir — se um recurso muda de plano, muda AQUI.
+// não podem divergir - se um recurso muda de plano, muda AQUI.
 //
 // Regra do dono:
 //   • Nos DOIS planos: TV, chamar garçom, delivery e adicionais.
 //   • Só no Profissional: pedido pelo garçom (staff order).
+//   • Mesas ativas: ILIMITADAS nos dois planos (decisão do dono em
+//     26/12/2026 - a migração 42 removeu o trigger que travava o Básico em 15).
 //
 // (O plano "gratuito" não existe: quem não contracted nada tem o TESTE de
 // 7 dias, que usa os mesmos recursos do Básico.)
@@ -30,7 +32,7 @@ export const PLAN_MATRIX: PlanMatrixRow[] = [
   {
     id: "mesas",
     label: "Mesas ativas",
-    basico: "15",
+    basico: "Ilimitado",
     profissional: "Ilimitado",
     destaque: true,
   },
@@ -97,7 +99,7 @@ export const PLAN_MATRIX: PlanMatrixRow[] = [
   },
   {
     id: "painel_gestao",
-    label: "Painéis de caixa, fechamento e financeiro",
+    label: "Caixa, fechamento e recibo gerencial (não fiscal)",
     basico: "✅",
     profissional: "✅",
   },
@@ -143,7 +145,7 @@ export function isStaffOnlyFeature(featureId: string): boolean {
   return PLAN_MATRIX.find((item) => item.id === featureId)?.staffOnly === true;
 }
 
-/** Labels dos recursos liberados no plano — usado nos cards da landing. */
+/** Labels dos recursos liberados no plano - usado nos cards da landing. */
 export function planFeatureLabels(plan: string): string[] {
   return PLAN_MATRIX.filter((row) => planFeatureEnabled(plan, row.id)).map((row) => row.label);
 }

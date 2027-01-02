@@ -1,13 +1,13 @@
 -- 22. Rate limit de pedidos por mesa (auditoria 2026-10-29, item 11)
 --
--- Problema: `create_order` não tinha NENHUMA régua de frequência — um
+-- Problema: `create_order` não tinha NENHUMA régua de frequência - um
 -- aparelho (ou um script) podia disparar pedidos em loop e inundar o KDS,
 -- as tabelas de pedidos e o alerta da equipe.
 --
 -- Solução: no máximo **8 pedidos criados por mesa nos últimos 60 segundos**;
 -- passou disso, a RPC devolve `{ok:false, error:'rate_limited'}` ANTES de
 -- qualquer insert. Observação honesta: o Supabase/PostgREST NÃO expõe o IP
--- do chamador ao SQL (só JWT/claims), então a régua é por **mesa** — é a
+-- do chamador ao SQL (só JWT/claims), então a régua é por **mesa** - é a
 -- identidade que o QR traz e a que o flood de fato usa (mesmo aparelho,
 -- mesma mesa). Se um dia o IP for necessário, entra no mesmo bloco via
 -- `current_setting('request.headers', true)`.
@@ -148,7 +148,7 @@ begin
         if not found then
           return jsonb_build_object('ok', false, 'error', 'invalid_item');
         end if;
-        -- Extra é cobrado à parte (product_extras.price not null) — entra no
+        -- Extra é cobrado à parte (product_extras.price not null) - entra no
         -- total que alimenta a régua de valor alto, senão dava pra passar do
         -- limite só de extras.
         v_catalog_total := v_catalog_total + (v_extra_price * v_qty);
@@ -211,7 +211,7 @@ begin
       v_product_id := nullif(v_elem ->> 'product_id', '')::uuid;
       v_qty := greatest(coalesce((v_elem ->> 'quantity')::int, 1), 1);
 
-      -- Preço/nome gravados são os do catálogo (S11) — mesmo que o cliente
+      -- Preço/nome gravados são os do catálogo (S11) - mesmo que o cliente
       -- mandasse outro valor, o que entra na conta e no KDS é o real.
       if v_product_id is null then
         v_product_name := left(coalesce(v_elem ->> 'name', 'Item'), 200);

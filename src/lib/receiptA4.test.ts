@@ -1,4 +1,4 @@
-// receiptA4.ts — PDF A4 + download + Web Share (spec 2026-12-24). jsPDF roda
+// receiptA4.ts - PDF A4 + download + Web Share (spec 2026-12-24). jsPDF roda
 // headless em jsdom (mesmo molde de menuPdf.test); object URLs e o click do
 // anchor não existem de fato no jsdom → stubs locais.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,7 +81,7 @@ describe("downloadReceiptPdf", () => {
 
 describe("shareReceiptPdf", () => {
   it("sem Web Share (jsdom) cai no download e resolve false", async () => {
-    // jsdom não tem navigator.share — o próprio ambiente já exercita o fallback.
+    // jsdom não tem navigator.share - o próprio ambiente já exercita o fallback.
     const pdf = buildReceiptA4(base);
     await expect(shareReceiptPdf(pdf, "recibo.pdf")).resolves.toBe(false);
     expect(createObjectURL).toHaveBeenCalled();

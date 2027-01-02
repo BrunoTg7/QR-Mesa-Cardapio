@@ -30,7 +30,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe("deliveryCart — persistência", () => {
+describe("deliveryCart - persistência", () => {
   it("salva e lê o carrinho da loja", () => {
     const cart = [addDeliveryItem([], item())[0]];
     saveDeliveryCart("loja-a", cart);
@@ -65,7 +65,7 @@ describe("deliveryCart — persistência", () => {
   });
 });
 
-describe("deliveryCart — linhas", () => {
+describe("deliveryCart - linhas", () => {
   it("mesma combinação soma a quantidade em vez de duplicar", () => {
     const first = addDeliveryItem([], item());
     const second = addDeliveryItem(first, item());
@@ -103,7 +103,7 @@ describe("deliveryCart — linhas", () => {
   });
 });
 
-describe("deliveryCart — totais", () => {
+describe("deliveryCart - totais", () => {
   it("soma produto + adicionais × quantidade", () => {
     const cart = addDeliveryItem([], item({ quantity: 2, extras: ["Bacon"], extrasPrice: 6 }));
     expect(deliveryCartTotal(cart)).toBe(72);

@@ -1,4 +1,4 @@
--- 22_delivery_coupon.sql — cupom no delivery + tempo de preparo no tracking
+-- 22_delivery_coupon.sql - cupom no delivery + tempo de preparo no tracking
 -- (migração 33_delivery_coupon.sql; planos A1 e A2).
 --
 -- O que valida:
@@ -40,7 +40,7 @@ insert into public.restaurant_members (restaurant_id, user_id, role) values
 insert into public.categories (id, restaurant_id, name) values
   ('ca220000-0000-4000-8000-00000000000a', 'a2200000-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'Lanches');
 
--- Produto único: R$ 30,00 (3000 centavos) — subtotal previsível nos testes.
+-- Produto único: R$ 30,00 (3000 centavos) - subtotal previsível nos testes.
 insert into public.products (id, restaurant_id, category_id, name, price, available, stock_qty) values
   ('9a220000-0000-4000-8000-00000000000a', 'a2200000-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
    'ca220000-0000-4000-8000-00000000000a', 'X-Burger', 30.00, true, 1000);

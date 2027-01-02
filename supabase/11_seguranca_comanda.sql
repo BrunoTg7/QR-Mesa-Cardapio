@@ -1,7 +1,7 @@
 -- ============================================================
--- QR Mesa Cardápio — 11_seguranca_comanda.sql
+-- QR Mesa Cardápio - 11_seguranca_comanda.sql
 -- Execute no Supabase Dashboard → SQL Editor → New query → Run
--- Migração IDEMPOTENTE: S8 — segurança anti-fraude e proteção de comanda.
+-- Migração IDEMPOTENTE: S8 - segurança anti-fraude e proteção de comanda.
 --   1. Sessão da mesa em `restaurant_tables` (session_active/opened_by/opened_at)
 --   2. Tabela `table_pins` (PIN de 4 dígitos + trava de 10 falhas)
 --   3. `restaurants.security_settings jsonb` (GPS + régua de valor)
@@ -26,7 +26,7 @@
 --    orders para `anon`, então com `private` fora do expose o QR não tem
 --    como pedir: a RPC não aparece no Data API e o caminho legado foi
 --    revogado. O fail-open (RPC inexistente → 3 inserts) só existe do lado
---    do banco VELHO — migração ainda não rodada. Ver PUBLICACAO.md §4.
+--    do banco VELHO - migração ainda não rodada. Ver PUBLICACAO.md §4.
 --
 -- Depende das migrações 01 → 10 (restaurants, restaurant_tables, orders,
 -- order_items, order_item_extras, a view restaurants_public e private.is_member).
@@ -81,7 +81,7 @@ alter table public.orders
   add column if not exists confirmation_reason   text    not null default '';
 
 -- ------------------------------------------------------------
--- 5. VIEW PÚBLICA — expõe security_settings para o visitante do cardápio (D18).
+-- 5. VIEW PÚBLICA - expõe security_settings para o visitante do cardápio (D18).
 --    O endereço já é público; a coordenada não acrescenta vazamento novo.
 --    Coluna nova entra NO FIM (o Postgres só permite acrescentar no fim).
 -- ------------------------------------------------------------
@@ -157,7 +157,7 @@ revoke all on public.table_pins from anon, authenticated;
 grant select, insert, update, delete on public.table_pins to authenticated;
 
 -- Fora da publication: se algum setup automático chegar a colocar a tabela lá,
--- tiramos (o PIN não pode trafegar no payload de realtime — D11/D12).
+-- tiramos (o PIN não pode trafegar no payload de realtime - D11/D12).
 do $$
 begin
   alter publication supabase_realtime drop table public.table_pins;
@@ -216,7 +216,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 9. RPC — abrir mesa (atômica: dois aparelhos juntos → um recebe already_open)
+-- 9. RPC - abrir mesa (atômica: dois aparelhos juntos → um recebe already_open)
 --    Recebe slug do restaurante + número da mesa + PIN (opcional, gera se null).
 -- ------------------------------------------------------------
 create or replace function private.open_table_session(
@@ -279,7 +279,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 10. RPC — validar PIN
+-- 10. RPC - validar PIN
 --     Sem `count_failure` de propósito: a função SEMPRE conta (via _check_pin).
 --     O modal e a create_order passam pela mesma rotina.
 -- ------------------------------------------------------------
@@ -294,7 +294,7 @@ as $$
 $$;
 
 -- ------------------------------------------------------------
--- 11. RPC — liberar mesa (Liberar Mesa do Caixa + Fechar conta)
+-- 11. RPC - liberar mesa (Liberar Mesa do Caixa + Fechar conta)
 --     SECURITY DEFINER transborda a RLS, então a checagem de membro é feita
 --     dentro da função (é o equivalente da policy que o spec pede).
 -- ------------------------------------------------------------
@@ -325,7 +325,7 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- 12. RPC — criar pedido (o caminho único do QR e do painel)
+-- 12. RPC - criar pedido (o caminho único do QR e do painel)
 --     1. restaurant_id SEMPRE derivado da mesa (nunca vem do caller)
 --     2. membro entra sem PIN; quem não é membro passa por _check_pin (gasta
 --        tentativa em qualquer erro)
@@ -480,7 +480,7 @@ $$;
 -- ------------------------------------------------------------
 -- 13. GRANTS
 --     `_check_pin` fica SEM grant (rotina interna). As 4 RPCs viram pública
---     para anon/authenticated — é o front do QR que as chama.
+--     para anon/authenticated - é o front do QR que as chama.
 -- ------------------------------------------------------------
 revoke all on function private._check_pin(uuid, text) from public, anon, authenticated;
 revoke all on function private.open_table_session(text, integer, text) from public, anon, authenticated;

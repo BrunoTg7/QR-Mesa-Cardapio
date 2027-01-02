@@ -1,5 +1,7 @@
--- 18_tv_pedidos.sql — TV de pedidos /tv/:token (Fase 1, item 2;
--- migração 28_tv_pedidos.sql).
+-- 18_tv_pedidos.sql - TV de pedidos /tv/:token (Fase 1, item 2;
+-- migração 28_tv_pedidos.sql; chaves ampliadas pelas migrações
+-- 37_perfil_redes_tv_branding.sql (brand) e 38_tv_orders_nome_mesa.sql
+-- (table/name por pedido)).
 --
 -- O que valida:
 --   RPC private.tv_orders (leitura anônima da TV):
@@ -12,9 +14,9 @@
 --     7. token da loja B devolve ok;
 --     8. hold é por loja (90s na B);
 --     9. loja B enxerga só os próprios pedidos (isolamento);
---    10. chaves por pedido = number/label/status/status_changed_at (nunca
---        telefone, itens, observações ou valores);
---    11. chaves topo = ok/restaurant/hold/orders;
+--    10. chaves por pedido = number/label/name/table/status/
+--        status_changed_at (nunca telefone, itens, observações ou valores);
+--    11. chaves topo = ok/restaurant/hold/orders/brand;
 --    12. status_changed_at presente em todos;
 --    13. token errado → invalid_token;
 --    14. token vazio → invalid_token;
@@ -25,11 +27,13 @@
 --    19. hold fora de 10..600 recusado (23514);
 --    20. token com menos de 32 caracteres recusado (23514);
 --    21. troca de status carimba status_changed_at (gatilho);
---    22. regravar o MESMO status não avança o relógio.
+--    22. regravar o MESMO status não avança o relógio;
+--    23. migração 38: mesa vem separada por pedido;
+--    24. migração 38: nome = primeiro nome ('' quando vazio).
 begin;
 create extension if not exists pgtap;
 
-select plan(22);
+select plan(24);
 
 -- ---------------------------------------------------------------
 -- Seed (superusuário, fora dos blocos de impersonação)
@@ -121,6 +125,24 @@ select is(
   '6: Preparando inclui received; Pronto é ready');
 
 -- ---------------------------------------------------------------
+-- 23-24: migração 38 - mesa e nome separados no card da TV
+-- (rodam aqui, com o token ainda válido e os dados intactos)
+-- ---------------------------------------------------------------
+select is(
+  (select array_agg((o ->> 'table')::int order by (o ->> 'number')::int)
+     from jsonb_array_elements(
+       private.tv_orders('tv18aaaa0000111122223333444455556666777788889999') -> 'orders') o),
+  array[4, 4, 4],
+  '23: mesa vem separada por pedido (os 3 são da mesa 4)');
+
+select is(
+  (select array_agg(o ->> 'name' order by (o ->> 'number')::int)
+     from jsonb_array_elements(
+       private.tv_orders('tv18aaaa0000111122223333444455556666777788889999') -> 'orders') o),
+  array['Maria', '', 'João'],
+  '24: nome = primeiro nome ('' quando o cliente não identificou o pedido)');
+
+-- ---------------------------------------------------------------
 -- 7-9: isolamento por loja (token da loja B)
 -- ---------------------------------------------------------------
 select is(
@@ -144,19 +166,19 @@ select is(
 -- 10-12: recorte mínimo dos campos (nunca telefone/itens/valores)
 -- ---------------------------------------------------------------
 select is(
-  (select jsonb_agg(distinct k)
+  (select jsonb_agg(distinct k order by k)
      from jsonb_array_elements(
        private.tv_orders('tv18aaaa0000111122223333444455556666777788889999') -> 'orders') o,
           lateral jsonb_object_keys(o) k),
-  '["label","number","status","status_changed_at"]'::jsonb,
-  '10: chaves por pedido = só number/label/status/status_changed_at');
+  '["label","name","number","status","status_changed_at","table"]'::jsonb,
+  '10: chaves por pedido = number/label/name/table/status/status_changed_at');
 
 select is(
-  (select jsonb_agg(distinct k)
+  (select jsonb_agg(distinct k order by k)
      from jsonb_object_keys(
        private.tv_orders('tv18aaaa0000111122223333444455556666777788889999')) k),
-  '["hold","ok","orders","restaurant"]'::jsonb,
-  '11: chaves do topo = ok/restaurant/hold/orders');
+  '["brand","hold","ok","orders","restaurant"]'::jsonb,
+  '11: chaves do topo = ok/restaurant/hold/orders/brand (migração 37)');
 
 select is(
   (select count(*)
@@ -208,7 +230,7 @@ select ok(
   '17: authenticated pode executar (painel)');
 
 -- Restaura o token da loja A (revogado no teste 15) para os testes de
--- constraint abaixo — sem ele, o "duplicado" não teria duplicata.
+-- constraint abaixo - sem ele, o "duplicado" não teria duplicata.
 update public.restaurants
    set tv_token = 'tv18aaaa0000111122223333444455556666777788889999'
  where id = 'a1800000-aaaa-4aaa-8aaa-aaaaaaaaaaa1';

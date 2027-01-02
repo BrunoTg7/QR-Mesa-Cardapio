@@ -1,14 +1,14 @@
 -- 30. Pedido pelo garçom + gate de plano (Fase 2, desenho aprovado 07/12/2026)
 --
 --   1. papel 'garcom' no check de restaurant_members.role (o role é TEXT com
---      check — não é enum, então o valor novo entra na MESMA migração que o
+--      check - não é enum, então o valor novo entra na MESMA migração que o
 --      usa, regra da §4.1 do plano não se aplica);
---   2. orders.created_by — quem lançou o pedido (default auth.uid(): equipe
+--   2. orders.created_by - quem lançou o pedido (default auth.uid(): equipe
 --      logada grava o próprio uid, QR fica nulo). FK p/ auth.users SET NULL;
---   3. orders.request_id + índice único (restaurant_id, request_id) —
+--   3. orders.request_id + índice único (restaurant_id, request_id) -
 --      idempotência: envio repetido por falha de rede não duplica o pedido;
 --   4. GATE DE PLANO: pedido de EQUIPE (membro logado) exige plano
---      'profissional' — decisão da Fase 0 §1.1 (só no Profissional: pedido
+--      'profissional' - decisão da Fase 0 §1.1 (só no Profissional: pedido
 --      pelo garçom). Cliente do QR (não-membro) continua livre nos dois
 --      planos. Mensagem nova: 'plan_required';
 --   5. policies excluem garçom de: PIN da mesa (segredo da operação) e
@@ -16,7 +16,7 @@
 --
 -- Por que o gate mora SÓ na RPC e não em trigger: desde a migração 11 (D15,
 -- 11:175) o INSERT direto em orders/order_items/order_item_extras é
--- revogado para anon E authenticated — a private.create_order é o ÚNICO
+-- revogado para anon E authenticated - a private.create_order é o ÚNICO
 -- caminho de escrita de pedido pela API (o teste 04 já garante isso com
 -- 42501). Nenhum gatilho é preciso.
 --
@@ -25,12 +25,12 @@
 --     papéis em bills_insert, close_bill, settle_bill, register_payment,
 --     cancel_open_bill, caixa do dia, validate_coupon e pix-charge;
 --   - gestão: members_* é só owner, restaurants_update/categories/products
---     são dono/gerente, find_profile_by_email é dono/gerente — tudo automático;
+--     são dono/gerente, find_profile_by_email é dono/gerente - tudo automático;
 --   - config de pagamento: leitura é PÚBLICA de propósito (o PWA do cliente
---     lê a chave Pix — 14:60-64); os tokens ficam em private.payment_secrets
---     (sem grant) e a ESCRITA é dono/gerente — garçom não alcança nada aqui;
+--     lê a chave Pix - 14:60-64); os tokens ficam em private.payment_secrets
+--     (sem grant) e a ESCRITA é dono/gerente - garçom não alcança nada aqui;
 --   - leitura de qr_secret em restaurant_tables segue qualquer membro (só
---     vale dentro da própria loja — mesmo poder de ler pedidos, já permitido).
+--     vale dentro da própria loja - mesmo poder de ler pedidos, já permitido).
 --
 -- Compatível com o front atual (regra 4: migração antes do front): parâmetro
 -- novo tem default null (o front velho chama com os 6 argumentos de sempre);
@@ -81,7 +81,7 @@ alter table public.restaurant_members
 -- ------------------------------------------------------------
 -- 2. QUEM LANÇOU + CHAVE DE IDEMPOTÊNCIA
 --    created_by com default auth.uid(): a RPC roda como security definer,
---    mas auth.uid() lê o JWT do chamador — equipe grava o próprio uid, QR
+--    mas auth.uid() lê o JWT do chamador - equipe grava o próprio uid, QR
 --    (anon sem sub) e seeds de teste ficam nulos. Colunas novas = pedidos
 --    antigos inalterados (null).
 --    Índice ÚNICO por (loja, request_id): a mesma chave de um cliente não
@@ -99,7 +99,7 @@ create unique index if not exists uq_orders_restaurant_request
 -- ------------------------------------------------------------
 -- 3. POLICIES EXCLUINDO O GARÇOM (segredo e gestão de cardápio)
 --    Papéis antigos mantêm EXATAMENTE o acesso de antes (array com os 4
---    valores atuais) — zero regressão, só o papel novo fica de fora.
+--    valores atuais) - zero regressão, só o papel novo fica de fora.
 -- ------------------------------------------------------------
 -- 3.1 PIN da mesa: garçom não lê nem regenera (11:133-154 sem a restrição).
 drop policy if exists table_pins_read on public.table_pins;
@@ -129,7 +129,7 @@ create policy table_pins_write on public.table_pins
   ));
 
 -- 3.2 Sugestões do cardápio: escrita era qualquer membro (08:46-49, gap da
---     Fase 0 §2.2.6) — garçom fica de fora; os demais seguem iguais.
+--     Fase 0 §2.2.6) - garçom fica de fora; os demais seguem iguais.
 drop policy if exists suggestions_write on public.product_suggestions;
 create policy suggestions_write on public.product_suggestions
   for all
@@ -139,13 +139,13 @@ create policy suggestions_write on public.product_suggestions
                                 array['dono', 'gerente', 'cozinha', 'caixa']));
 
 -- ------------------------------------------------------------
--- 4. create_order — cópia fiel de 27_adicionais_por_produto.sql:97-363 com
+-- 4. create_order - cópia fiel de 27_adicionais_por_produto.sql:97-363 com
 --    três blocos novos (comentados "-- 30:") + parâmetro p_request_id.
 --    Assinatura ganha 1 parâmetro com DEFAULT: a antiga é removida antes
 --    para o PostgREST não ver sobrecarga ambígua; grants refeitos no fim.
 -- ------------------------------------------------------------
 
--- 4.0 some com a assinatura antiga (6 argumentos) — vira ambiguidade no
+-- 4.0 some com a assinatura antiga (6 argumentos) - vira ambiguidade no
 --     PostgRPC se ficar junto da nova
 drop function if exists private.create_order(uuid, text, text, jsonb, text, boolean);
 
@@ -233,7 +233,7 @@ begin
 
   -- 30 (D3). IDEMPOTÊNCIA: retry do mesmo envio (mesma request_id da MESMA
   -- loja) devolve o pedido já criado em vez de duplicar. O índice único
-  -- (restaurant_id, request_id) fecha a corrida de dois retries juntos —
+  -- (restaurant_id, request_id) fecha a corrida de dois retries juntos -
   -- o handler de unique_violation lá embaixo devolve a linha vencedora.
   if p_request_id is not null then
     select id into v_order_id
@@ -303,7 +303,7 @@ begin
         end if;
         -- 27: o extra precisa estar VINCULADO ao produto do item (a loja
         -- escolhe no editor do produto). Item avulso da equipe (sem
-        -- product_id) não tem produto que vincular — vale qualquer extra
+        -- product_id) não tem produto que vincular - vale qualquer extra
         -- da loja, como antes.
         if v_product_id is not null and not exists (
              select 1 from public.product_extra_links
@@ -313,7 +313,7 @@ begin
         then
           return jsonb_build_object('ok', false, 'error', 'invalid_item');
         end if;
-        -- Extra é cobrado à parte (product_extras.price not null) — entra no
+        -- Extra é cobrado à parte (product_extras.price not null) - entra no
         -- total que alimenta a régua de valor alto, senão dava pra passar do
         -- limite só de extras.
         v_catalog_total := v_catalog_total + (v_extra_price * v_qty);
@@ -358,7 +358,7 @@ begin
 
   begin
     -- created_by NÃO vem no INSERT: o default auth.uid() da coluna (30 §2)
-    -- grava o chamador — equipe logada tem uid, QR (anon) fica nulo.
+    -- grava o chamador - equipe logada tem uid, QR (anon) fica nulo.
     insert into public.orders (
       id, restaurant_id, table_id, customer_name, customer_phone, status,
       gps_unverified, requires_confirmation, confirmation_reason,
@@ -380,7 +380,7 @@ begin
       v_product_id := nullif(v_elem ->> 'product_id', '')::uuid;
       v_qty := greatest(coalesce((v_elem ->> 'quantity')::int, 1), 1);
 
-      -- Preço/nome gravados são os do catálogo (S11) — mesmo que o cliente
+      -- Preço/nome gravados são os do catálogo (S11) - mesmo que o cliente
       -- mandasse outro valor, o que entra na conta e no KDS é o real.
       if v_product_id is null then
         v_product_name := left(coalesce(v_elem ->> 'name', 'Item'), 200);
@@ -430,7 +430,7 @@ begin
     end loop;
   exception
     when unique_violation then
-      -- 30 (D3): corrida de retry — a outra chamada com a MESMA request_id
+      -- 30 (D3): corrida de retry - a outra chamada com a MESMA request_id
       -- gravou primeiro; devolve o pedido dela (escopo por loja). Qualquer
       -- outro unique violation (praticamente impossível: ids aleatórios)
       -- cai no mesmo resultado só depois de não achar a chave.

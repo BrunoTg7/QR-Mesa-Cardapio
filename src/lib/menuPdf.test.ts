@@ -69,6 +69,37 @@ describe("generateMenuPdf", () => {
     const pdf = generateMenuPdf(many, "Casa", "#1e4433", { frame: "neon", fg: "#1e4433" });
     expect(pdf.getNumberOfPages()).toBeGreaterThan(2);
   });
+
+  // Follow-up 2026-12-24: fundo full-bleed da moldura (framePage) + QR na capa.
+  // O contrato "nunca lança" cobre os três dataURLs (capa, fundo e QR).
+  it("framePage e menuQr válidos são embutidos (capa + fundo das internas)", () => {
+    const onePixelPng =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const onePixelJpeg =
+      "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD3+iiigD//2Q==";
+    const pdf = generateMenuPdf(lines, "Casa", "#1e4433", {
+      frame: "dourado",
+      fg: "#1e4433",
+      framePage: onePixelJpeg,
+      menuQr: onePixelPng,
+    });
+    expect(pdf.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+    // A imagem do fundo está embutida no PDF (jsPDF não deduplica - cada
+    // página interna carrega a sua cópia).
+    const raw = new TextDecoder("latin1").decode(new Uint8Array(pdf.output("arraybuffer")));
+    expect(raw).toContain("/Image");
+  });
+
+  it("framePage/menuQr corrompidos não quebram a exportação", () => {
+    expect(() =>
+      generateMenuPdf(lines, "Casa", "#1e4433", {
+        frame: "dourado",
+        fg: "#1e4433",
+        framePage: "data:image/jpeg;base64,INVALIDO",
+        menuQr: "data:image/png;base64,INVALIDO",
+      }),
+    ).not.toThrow();
+  });
 });
 
 describe("buildMenuLines", () => {

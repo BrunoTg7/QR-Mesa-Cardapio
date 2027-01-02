@@ -1,4 +1,4 @@
--- 12_rate_limit.sql — régua de frequência do create_order
+-- 12_rate_limit.sql - régua de frequência do create_order
 -- (auditoria 2026-10-29, item 11; migração 22_rate_limit_pedido.sql).
 --
 -- O que valida:
@@ -20,7 +20,7 @@ insert into auth.users (id, email) values
   ('d1200000-0000-4000-8000-000000000001', 'donoa12@teste.local');
 
 -- Profissional de propósito (migração 30): aqui o teste é da régua de
--- frequência, não do plano — pedido de membro em loja Básica seria recusado
+-- frequência, não do plano - pedido de membro em loja Básica seria recusado
 -- com plan_required antes de contar o flood.
 insert into public.restaurants (id, owner_id, name, slug, plan) values
   ('a1200000-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'd1200000-0000-4000-8000-000000000001',

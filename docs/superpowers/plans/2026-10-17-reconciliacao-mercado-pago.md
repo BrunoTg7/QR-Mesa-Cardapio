@@ -4,7 +4,7 @@ Spec fonte (aprovado): `docs/superpowers/specs/2026-10-17-reconciliacao-mercado-
 Commits anteriores: fixes de segurança `bca61b5`, spec `557421a` + `5161a2a` (exceção localhost).
 Estado do repo: pipeline verde (typecheck, 81 testes, oxfmt), working tree limpo, dev server em `http://localhost:8443`.
 
-Commits: o "commit 3" da spec (implementação) é subdividido em um por task — ordem e
+Commits: o "commit 3" da spec (implementação) é subdividido em um por task - ordem e
 conteúdo preservados; o `backUrl` continua sendo o commit separado ao final (spec §7).
 
 O webhook deixa de ser a única fonte: um clique/botão no front dispara `plans-verify`
@@ -15,14 +15,14 @@ estado autoritativo do MP pela MESMA RPC idempotente `private.register_plan_paym
 ## Decisões fixadas no planejamento (lacunas da spec, resolvidas inline)
 
 1. **Outcome `rejeitado` novo.** A spec §4 não cobre o caso "MP respondeu
-   cancelled/paused/rejected/expired" — sem ele o front mostraria mensagem mentirosa
+   cancelled/paused/rejected/expired" - sem ele o front mostraria mensagem mentirosa
    (sem-cobranca/erro). Adiciona 1 linha na tabela §4 + lista do banner §3 (Task 0).
 2. **`verifyMessage(outcome, httpStatus?)`.** §4 mapeia 4 mensagens de erro diferentes
-   para o MESMO outcome `erro` — a assinatura de 1 parâmetro da spec §3 é ambígua; o
+   para o MESMO outcome `erro` - a assinatura de 1 parâmetro da spec §3 é ambígua; o
    `httpStatus` só discrimina essas 4 linhas (Task 0 corrige a spec).
 3. **Resultados vazios = `sem-cobranca`.** `verifyResultOutcome([])` é função total;
    cobre `checked:false` e respostas 200 sem `results`.
-4. **Throttle tentativa-base:** o timestamp é gravado ANTES do `invoke` — toda tentativa
+4. **Throttle tentativa-base:** o timestamp é gravado ANTES do `invoke` - toda tentativa
    consome a janela de 60s (protege a cota da API do MP mesmo quando a chamada falha).
    Leitura/gravação de `localStorage` em try/catch (modo privado → fail-open, sem trava).
 5. **`!supabase` → `erro` sem tocar o storage** (não consome janela).
@@ -32,7 +32,7 @@ estado autoritativo do MP pela MESMA RPC idempotente `private.register_plan_paym
 7. **Nota do gate** limpa no App quando `subscriptionBlocked` vira falso (evita nota
    velha se a assinatura bloquear de novo na mesma sessão).
 8. **`backUrl`** vive em `supabase/functions/_shared/backurl.ts` (função pura
-   importável pelo Deno E pelo vitest — o teste fica em `src/`, único escopo do include).
+   importável pelo Deno E pelo vitest - o teste fica em `src/`, único escopo do include).
 
 ## Constraints globais
 
@@ -44,12 +44,12 @@ estado autoritativo do MP pela MESMA RPC idempotente `private.register_plan_paym
 - Duplas aspas em strings com apóstrofe; componentes com default export; mensagens de
   commit em pt-BR minúsculo, estilo `feat(assinatura): ...`.
 - Funções Deno sem runtime aqui: validação **só sintática** com `tsc --noResolve`
-  (saída esperada: somente códigos `TS2304` (Deno) e `TS2792`/`TS2307` (jsr:) —
+  (saída esperada: somente códigos `TS2304` (Deno) e `TS2792`/`TS2307` (jsr:) -
   qualquer outro código = bug real). Probe já verificado com `plans-webhook`.
 
 ---
 
-## Task 0 — Ajustes de contrato na spec (pré-implementação, docs)
+## Task 0 - Ajustes de contrato na spec (pré-implementação, docs)
 
 **Arquivos:** `docs/superpowers/specs/2026-10-17-reconciliacao-mercado-pago-design.md`
 
@@ -67,7 +67,7 @@ estado autoritativo do MP pela MESMA RPC idempotente `private.register_plan_paym
 
 ---
 
-## Task 1 — Lógica pura em `src/lib/subscription.ts` (TDD)
+## Task 1 - Lógica pura em `src/lib/subscription.ts` (TDD)
 
 **Arquivos:** `src/lib/subscription.ts`, `src/lib/subscription.test.ts`, spec (já ajustada no Task 0).
 
@@ -111,7 +111,7 @@ export function verifyTone(outcome: VerifyOutcome): "success" | "error";
 - `pendente`: "Pagamento em processamento. A ativação pode levar alguns minutos."
 - `rejeitado`: "O Mercado Pago não aprovou esta assinatura. Regularize em Planos para religar o acesso."
 - `sem-cobranca`: "Nenhuma cobrança encontrada para este restaurante. Se você pagou, fale com o suporte."
-- `throttled`: "Verificação repetida — aguarde um minuto."
+- `throttled`: "Verificação repetida - aguarde um minuto."
 
 **Passos (test-first):**
 1. Escrever os testes novos em `subscription.test.ts` (3 novos `describe`, estilo dos
@@ -135,7 +135,7 @@ export function verifyTone(outcome: VerifyOutcome): "success" | "error";
 
 ---
 
-## Task 2 — `verifySubscription()` em `src/lib/realdata.ts`
+## Task 2 - `verifySubscription()` em `src/lib/realdata.ts`
 
 **Arquivos:** `src/lib/realdata.ts` (bloco novo logo após `startPlanCheckout`, ~linha 1415,
 comentário de abertura no molde do bloco do checkout linhas 1370-1375).
@@ -149,11 +149,11 @@ export async function verifySubscription(restaurantId?: string): Promise<VerifyS
 ```
 
 **Comportamento (ordem importa):**
-1. `if (!supabase)` → `{ outcome: "erro", message: verifyMessage("erro") }` — sem tocar storage.
+1. `if (!supabase)` → `{ outcome: "erro", message: verifyMessage("erro") }` - sem tocar storage.
 2. chave: `` `verify:${restaurantId ?? "all"}` `` em `localStorage` (leitura em
    try/catch → `null` em falha; normalizar com `Number` + `Number.isFinite`).
-3. `!canVerify(last, Date.now())` → `{ outcome: "throttled", message: verifyMessage("throttled") }` — **sem invoke**.
-4. Gravar `String(Date.now())` na chave **antes** do invoke (tentativa-base — decisão 4).
+3. `!canVerify(last, Date.now())` → `{ outcome: "throttled", message: verifyMessage("throttled") }` - **sem invoke**.
+4. Gravar `String(Date.now())` na chave **antes** do invoke (tentativa-base - decisão 4).
 5. `supabase.functions.invoke("plans-verify", { body: restaurantId ? { restaurantId } : {} })`.
 6. `error` → `httpStatus = (error as { context?: { status?: number } }).context?.status` →
    `{ outcome: "erro", message: verifyMessage("erro", status) }` (mesmo padrão de
@@ -171,7 +171,7 @@ todo o contrato de tradução é puro e coberto na Task 1).
 
 ---
 
-## Task 3 — Edge function `supabase/functions/plans-verify/index.ts`
+## Task 3 - Edge function `supabase/functions/plans-verify/index.ts`
 
 **Arquivos:** `supabase/functions/plans-verify/index.ts` (novo), `PUBLICACAO.md`.
 
@@ -192,20 +192,20 @@ todo o contrato de tradução é puro e coberto na Task 1).
   1. Linha mais recente de `subscription_payments` com preapproval:
      `.select("plan, amount, mp_preapproval_id").eq("restaurant_id", id)
      .not("mp_preapproval_id", "is", null).order("created_at", { ascending: false })
-     .limit(1).maybeSingle()` — sem linha → `continue`.
+     .limit(1).maybeSingle()` - sem linha → `continue`.
   2. `GET https://api.mercadopago.com/preapproval/{id}` com header
      `Authorization: Bearer ${mp_access_token}` e `signal: AbortSignal.timeout(8000)`
      (helper local `mpGet` copiado de `plans-webhook:90-93` + signal). Falha/timeout/`!ok`
      → `502 {"error":"Falha ao consultar o gateway."}` (try/catch no fetch pega AbortError
      → 502; catch externo do `Deno.serve` → 500).
   3. Mapeia `status` **cópia literal** de `plans-webhook:184-197` (authorized/cancelled/
-     paused/rejected/expired/pending) — comentário `// espelho do plans-webhook`.
+     paused/rejected/expired/pending) - comentário `// espelho do plans-webhook`.
   4. `plan = planOr(row.plan ?? preapproval.metadata?.plan)`,
-     `amount = amountOf(row.amount ?? preapproval.transaction_amount)` — helpers `planOr`/
+     `amount = amountOf(row.amount ?? preapproval.transaction_amount)` - helpers `planOr`/
      `amountOf` copiados de `plans-webhook:97-103`.
   5. RPC `admin.schema("private").rpc("register_plan_payment", { p_restaurant_id: id,
      p_plan, p_amount, p_status, p_preapproval_id, p_payment_id: null,
-     p_period_end: preapproval.next_payment_date ?? null })` — `result.ok === false` →
+     p_period_end: preapproval.next_payment_date ?? null })` - `result.ok === false` →
      `console.error` + `500` (fail-safe: nada mais é aplicado).
   6. `results.push({ restaurantId: id, status })`.
 - Fim: `results` vazio → `200 {"ok":true,"checked":false,"reason":"no_subscription"}`;
@@ -217,21 +217,21 @@ todo o contrato de tradução é puro e coberto na Task 1).
    `npx tsc --noResolve --skipLibCheck --target esnext --module esnext supabase/functions/plans-verify/index.ts`
    → saída com **somente** `TS2304`/`TS2792`.
 3. `PUBLICACAO.md`: linha de deploy junto das demais funções:
-   `supabase functions deploy plans-verify` (comentário: **MANTER verify-jwt — só o painel chama**).
+   `supabase functions deploy plans-verify` (comentário: **MANTER verify-jwt - só o painel chama**).
 
 **Verify:** passo 2 + releitura do diff contra os trechos copiados (requireOwner/status/RPC).
 **Commit:** `feat(api): edge function plans-verify (verify-jwt ligado)`
 
 ---
 
-## Task 4 — Gate: promise + `note` (`SubscriptionGate` + `App`)
+## Task 4 - Gate: promise + `note` (`SubscriptionGate` + `App`)
 
 **Arquivos:** `src/SubscriptionGate.tsx`, `src/SubscriptionGate.test.tsx`, `src/App.tsx`.
 
 **Interfaces:**
 
 ```ts
-// SubscriptionGate Props — muda só isto:
+// SubscriptionGate Props - muda só isto:
 onRefresh: () => void | Promise<void>;
 note?: string | null; // abaixo dos botões, quando presente
 
@@ -268,13 +268,13 @@ const verifyThenRefresh = async (): Promise<void> => {
      síncrono → o teste atual de spinner continua passando sem alteração).
    - Remover import/uso do `useEffect` se ficar sem uso (usar `useRef` não é necessário aqui).
 3. `App.tsx`:
-   - Estado `verifyNote`, `verifyThenRefresh`, efeito de limpeza — todos junto de
+   - Estado `verifyNote`, `verifyThenRefresh`, efeito de limpeza - todos junto de
      `refreshMembership` (line 1028), **antes** dos returns condicionais (regra dos hooks).
    - Adicionar `verifySubscription` ao import existente de `./lib/realdata` (lines 64-72).
    - Nos **dois** pontos de render do gate (lines 1609-1615 e 1688-1694):
      `onRefresh={verifyThenRefresh}` e `note={verifyNote}`.
 
-**Testes (novos, 2 — os 5 existentes permanecem, inclusive o de spinner):**
+**Testes (novos, 2 - os 5 existentes permanecem, inclusive o de spinner):**
 - "'Já fiz o pagamento' espera a promise e os 1500ms antes de liberar o botão":
   `onRefresh` com promise deferida (`new Promise` + `resolve` externo) → após clicar,
   botão segue "Verificando..." → `resolve()` → `waitFor(... "Já fiz o pagamento"
@@ -287,7 +287,7 @@ const verifyThenRefresh = async (): Promise<void> => {
 
 ---
 
-## Task 5 — Banner de retorno dinâmico (`PublicSite`)
+## Task 5 - Banner de retorno dinâmico (`PublicSite`)
 
 **Arquivos:** `src/PublicSite.tsx`.
 
@@ -305,7 +305,7 @@ type VerifyBanner =
    `./lib/realdata`, `VerifyOutcome`/`verifyMessage`/`verifyTone` de `./lib/subscription`,
    `useSession` já está importado (line 30).
 2. Depois de `checkoutReturn` (line 1407) e **antes** do early return de `realMenuSlug`
-   (line 1411) — todos os hooks aqui:
+   (line 1411) - todos os hooks aqui:
    - `const { session, ready: sessionReady } = useSession();`
    - `const [banner, setBanner] = useState<VerifyBanner>(() =>
      checkoutReturn === "retorno" ? { phase: "verificando" } : null);` (inicializador lazy).
@@ -338,7 +338,7 @@ foi publicada…"); **no Network do devtools, exatamente 1 chamada** (guard do S
 
 ---
 
-## Task 6 — Botão "Verificar pagamento" (`Settings`)
+## Task 6 - Botão "Verificar pagamento" (`Settings`)
 
 **Arquivos:** `src/Settings.tsx`.
 
@@ -367,7 +367,7 @@ não trava.
 
 ---
 
-## Task 7 — Exceção de localhost no `backUrl` (commit separado — spec §7)
+## Task 7 - Exceção de localhost no `backUrl` (commit separado - spec §7)
 
 **Arquivos:** `supabase/functions/_shared/backurl.ts` (novo),
 `supabase/functions/plans-checkout/index.ts`, `src/lib/backurl.test.ts` (novo),
@@ -376,7 +376,7 @@ não trava.
 **Interface:**
 
 ```ts
-// supabase/functions/_shared/backurl.ts (função pura, sem Deno — importável pelos dois lados)
+// supabase/functions/_shared/backurl.ts (função pura, sem Deno - importável pelos dois lados)
 export function isAllowedCheckoutBackUrl(url: string): boolean {
   if (/^https:\/\/[^\s]+\/planos(\?|$)/.test(url)) return true;      // produção (comportamento atual mantido)
   return /^http:\/\/localhost(:\d+)?\/planos(\?|$)/.test(url);        // dev (qualquer porta)
@@ -388,7 +388,7 @@ export function isAllowedCheckoutBackUrl(url: string): boolean {
    `../../supabase/functions/_shared/backurl.ts` (o tsconfig resolve via `allowImportingTsExtensions`;
    o vitest só descobre testes em `src/`, por isso o teste mora em `src/`).
 2. Criar `supabase/functions/_shared/backurl.ts` (comentário: extraído para teste +
-   `http://` só para localhost — MP pode se recusar a redirecionar em produção, ver §7 da spec).
+   `http://` só para localhost - MP pode se recusar a redirecionar em produção, ver §7 da spec).
 3. `plans-checkout/index.ts`: import relativo `../_shared/backurl.ts` e trocar a regex da
    linha 137 por `if (!isAllowedCheckoutBackUrl(backUrl))`.
 4. `PUBLICACAO.md`: nota de **re-deploy** de `plans-checkout` (mudou o backUrl, verify-jwt mantido).
@@ -404,12 +404,12 @@ export function isAllowedCheckoutBackUrl(url: string): boolean {
 
 **Verify:** `pnpm test` + validação sintática do checkout com o import relativo:
 `npx tsc --noEmit --skipLibCheck --target esnext --module esnext --moduleResolution bundler --allowImportingTsExtensions supabase/functions/plans-checkout/index.ts supabase/functions/_shared/backurl.ts`
-→ somente `TS2304` (Deno) e `TS2307`/`TS2792` (jsr:) — probe já verificado com o webhook.
+→ somente `TS2304` (Deno) e `TS2307`/`TS2792` (jsr:) - probe já verificado com o webhook.
 **Commit:** `feat(checkout): aceita backUrl de localhost em dev (funcao pura testada)`
 
 ---
 
-## Task 8 — Pipeline verde final
+## Task 8 - Pipeline verde final
 
 **Passos:**
 1. `pnpm typecheck`
@@ -417,7 +417,7 @@ export function isAllowedCheckoutBackUrl(url: string): boolean {
 3. `npx oxfmt --check src vite.config.ts vitest.config.ts index.html`
    (se reclamar: `pnpm format` e repetir)
 4. `pnpm build`
-5. Conferir `git status` — só arquivos do escopo; commit só se houver ajustes.
+5. Conferir `git status` - só arquivos do escopo; commit só se houver ajustes.
 
 **Commit (se houver ajustes):** `chore(assinatura): formatacao pos-implementacao`
 
@@ -426,17 +426,17 @@ export function isAllowedCheckoutBackUrl(url: string): boolean {
 ## Review Focus (falhas mais prováveis × teste que prende)
 
 1. **Janela do throttle errada** (relógio/teste, fronteira dos 60s, storage corrompido
-   travando pra sempre) → `describe("canVerify")`, Task 1 — 6 casos de fronteira.
-2. **Mensagem de erro errada por status** (409 "homologação" vs 502 vs 404 — contrato §4
-   é string literal) → `describe("verifyMessage")`, Task 1 — 7 casos de `erro`.
+   travando pra sempre) → `describe("canVerify")`, Task 1 - 6 casos de fronteira.
+2. **Mensagem de erro errada por status** (409 "homologação" vs 502 vs 404 - contrato §4
+   é string literal) → `describe("verifyMessage")`, Task 1 - 7 casos de `erro`.
 3. **Resultado `all` com status mistos** (uma loja ativa + outra pendente → qual outcome?)
-   → `describe("verifyResultOutcome")`, Task 1 — casos mistos.
+   → `describe("verifyResultOutcome")`, Task 1 - casos mistos.
 4. **Gate preso em "Verificando..."** (promise lenta/rejeitada nunca liberar o botão)
    → teste deferido + `waitFor(timeout: 3000)`, Task 4; `catch` no handler prende o fluxo.
 5. **Regressão do `backUrl`** (quebrar o https de produção ou deixar http arbitrário
-   passar) → `src/lib/backurl.test.ts`, Task 7 — 4 positivos/3 negativos.
+   passar) → `src/lib/backurl.test.ts`, Task 7 - 4 positivos/3 negativos.
 
-## Fora do escopo deste plano (dependem do usuário — checklist `PUBLICACAO.md`)
+## Fora do escopo deste plano (dependem do usuário - checklist `PUBLICACAO.md`)
 
 - Deploy: `plans-verify` (verify-jwt mantido) + re-deploy de `plans-checkout`.
 - `private.platform_secrets.mp_access_token` preenchido; webhook do MP registrado.

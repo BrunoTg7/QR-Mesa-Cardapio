@@ -1,4 +1,4 @@
--- 31. Delivery próprio (Fase 3) — desenho aprovado 2026-12-08
+-- 31. Delivery próprio (Fase 3) - desenho aprovado 2026-12-08
 --
 --   1. delivery_zones: zonas de entrega com polígono GeoJSON + taxa/mínimo
 --   2. delivery_settings: config por loja (habilitado, retirada, horários, pausa)
@@ -6,7 +6,7 @@
 --   4. RPCs: delivery_create_order (anon), delivery_track (anon),
 --      delivery_update_status (membro), delivery_pause (dono/gerente)
 --   5. Rate limit na RPC de criação (3 pedidos/telefone/hora)
---   6. Webhook MP já existe (payments-webhook) — aqui só a lógica de confirmação
+--   6. Webhook MP já existe (payments-webhook) - aqui só a lógica de confirmação
 --
 -- Compatível com front antigo (migração antes do front): tabelas novas, sem
 -- breaking changes. O feature flag deliverySettings.enabled controla tudo.
@@ -158,7 +158,7 @@ create table if not exists public.delivery_orders (
 
 alter table public.delivery_orders enable row level security;
 
--- Anon CRIA via RPC (delivery_create_order) — não tem grant de insert direto
+-- Anon CRIA via RPC (delivery_create_order) - não tem grant de insert direto
 -- Membro da loja LÊ/ESCREVE os próprios pedidos
 -- A RPC delivery_track roda como SECURITY DEFINER (postgres) e ignora RLS;
 -- por isso NÃO há policy de tracking nem grant de select para anon.
@@ -191,7 +191,7 @@ create index if not exists idx_delivery_orders_preference
 -- 4b. ITENS DO PEDIDO DE DELIVERY (snapshot do momento do pedido)
 -- ------------------------------------------------------------
 -- Mesma regra do salão: name/unit_price são a cópia do catálogo no instante
--- do pedido — mudar o preço depois NÃO muda o pedido antigo. Os adicionais
+-- do pedido - mudar o preço depois NÃO muda o pedido antigo. Os adicionais
 -- vão em jsonb (id, nome e preço no momento).
 create table if not exists public.delivery_order_items (
   id                uuid primary key default gen_random_uuid(),
@@ -227,7 +227,7 @@ create index if not exists idx_delivery_order_items_order
   on public.delivery_order_items (delivery_order_id, position);
 
 -- ------------------------------------------------------------
--- 5. RPC: delivery_create_order (anon — link público)
+-- 5. RPC: delivery_create_order (anon - link público)
 -- ------------------------------------------------------------
 create or replace function private.delivery_create_order(
   p_restaurant_id uuid,
@@ -461,7 +461,7 @@ grant execute on function private.delivery_create_order(uuid, uuid, text, text, 
   to anon, authenticated;
 
 -- ------------------------------------------------------------
--- 6. RPC: delivery_track (anon — link de acompanhamento)
+-- 6. RPC: delivery_track (anon - link de acompanhamento)
 -- ------------------------------------------------------------
 create or replace function private.delivery_track(p_token uuid)
 returns jsonb
@@ -526,7 +526,7 @@ revoke all on function private.delivery_track(uuid) from public, anon, authentic
 grant execute on function private.delivery_track(uuid) to anon, authenticated;
 
 -- ------------------------------------------------------------
--- 7. RPC: delivery_update_status (membro — painel)
+-- 7. RPC: delivery_update_status (membro - painel)
 -- ------------------------------------------------------------
 create or replace function private.delivery_update_status(
   p_order_id uuid,
@@ -600,7 +600,7 @@ revoke all on function private.delivery_update_status(uuid, delivery_status, uui
 grant execute on function private.delivery_update_status(uuid, delivery_status, uuid) to authenticated;
 
 -- ------------------------------------------------------------
--- 8. RPC: delivery_pause (dono/gerente — painel)
+-- 8. RPC: delivery_pause (dono/gerente - painel)
 -- ------------------------------------------------------------
 create or replace function private.delivery_pause(
   p_restaurant_id uuid,
@@ -635,7 +635,7 @@ revoke all on function private.delivery_pause(uuid, timestamptz) from public, an
 grant execute on function private.delivery_pause(uuid, timestamptz) to authenticated;
 
 -- ------------------------------------------------------------
--- 8b. RPC: delivery_confirm_payment (service_role — webhook do MP)
+-- 8b. RPC: delivery_confirm_payment (service_role - webhook do MP)
 -- ------------------------------------------------------------
 -- Só o webhook do gateway (service_role) chama. A transição fica no
 -- servidor: o front NUNCA marca o pedido como pago, e o valor pago pelo

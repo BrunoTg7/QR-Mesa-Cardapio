@@ -1,8 +1,8 @@
--- 10_mesa_qr_leitura.sql — leitura do cliente amarrada à própria mesa
+-- 10_mesa_qr_leitura.sql - leitura do cliente amarrada à própria mesa
 -- (auditoria 2026-10-29, item D-6; migração 20_leitura_mesa_por_segredo.sql).
 --
 -- O que valida:
---   1. anon NÃO lê pedidos/contas/transações direto — nem da mesa ativa da
+--   1. anon NÃO lê pedidos/contas/transações direto - nem da mesa ativa da
 --      própria loja nem de outra loja (policies QR de leitura removidas);
 --   2. a RPC private.table_orders/table_bill devolve a comanda/conta da
 --      mesa SOMENTE com o qr_secret correto (quem escaneou o QR);
@@ -78,7 +78,7 @@ set local request.jwt.claims to '{"role":"anon"}';
 
 select is(
   (select count(*) from public.orders), 0::bigint,
-  'anon não lê pedidos direto — nem da própria loja nem de outra'
+  'anon não lê pedidos direto - nem da própria loja nem de outra'
 );
 
 select is(

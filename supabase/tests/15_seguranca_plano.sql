@@ -1,12 +1,12 @@
--- 15_seguranca_plano.sql — segurança de plano/papel/limite (migração 25).
+-- 15_seguranca_plano.sql - segurança de plano/papel/limite (migração 25).
 --
 -- O que valida:
---   1. dono edita identidade (nome) normalmente — o trigger não engole
+--   1. dono edita identidade (nome) normalmente - o trigger não engole
 --      update legítimo;
 --   2-5. dono NÃO muda status/plan/monthly_price/trial_ends_at da própria
---      loja (42501 — fecha o autosserviço de assinatura, FASE0 §2.2.3);
---   6. super admin (painel /admin) muda status — caminho legítimo;
---   7. sessão sem JWT (migração, pg_cron, RPC definer) muda status —
+--      loja (42501 - fecha o autosserviço de assinatura, FASE0 §2.2.3);
+--   6. super admin (painel /admin) muda status - caminho legítimo;
+--   7. sessão sem JWT (migração, pg_cron, RPC definer) muda status -
 --      caminho legítimo (webhook é service_role, idem);
 --   8-9. cozinha chama cancel_open_bill → 'forbidden' e as contas
 --      continuam abertas (§2.2.1);
@@ -67,7 +67,7 @@ set local request.jwt.claims to
   '{"sub":"d1500000-0000-4000-8000-000000000001","role":"authenticated"}';
 
 -- CTE com UPDATE precisa ser o topo do statement (psql/Postgres recusa
--- `select is((with ...))` — "must be at the top level").
+-- `select is((with ...))` - "must be at the top level").
 with u as (
   update public.restaurants set name = 'Loja 15 Basico Editada'
    where id = 'a1500000-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
@@ -115,7 +115,7 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------
--- 6. super admin muda status (painel /admin — claim em app_metadata)
+-- 6. super admin muda status (painel /admin - claim em app_metadata)
 -- ---------------------------------------------------------------
 set local request.jwt.claims to
   '{"sub":"d1500000-0000-4000-8000-000000000004","role":"authenticated",

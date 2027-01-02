@@ -15,8 +15,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <App />
     </MonitoringBoundary>
     {/* Toasts globais (auditoria 2026-10-29, item 12): fora do App e do
-        boundary para valer em qualquer rota — painel, menu do cliente e
-        caixa — e sobreviver a uma tela de erro. */}
+        boundary para valer em qualquer rota - painel, menu do cliente e
+        caixa - e sobreviver a uma tela de erro. */}
     <Toasts />
   </React.StrictMode>,
 );

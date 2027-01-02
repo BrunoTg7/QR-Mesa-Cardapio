@@ -1,19 +1,61 @@
 // Capa do PDF do cardápio (spec 2026-12-23): fundo inteiro com a moldura
 // temática salva no QR (`qr_style`), logo opcional, nome do restaurante e a
-// chamada "CARDÁPIO" — tudo pintado no canvas com a MESMA linguagem visual do
+// chamada "CARDÁPIO" - tudo pintado no canvas com a MESMA linguagem visual do
 // designer (`paintFrameCanvas` + `frameTextColors`), o dono vê no preview
 // exatamente o que sai impresso.
 //
 // Regra de ouro: NUNCA lança. Sem canvas 2D (jsdom/SSR), com logo que não
 // carrega ou com `toDataURL` bloqueado (canvas "tainted"), devolve `null` e o
-// `generateMenuPdf` cai na capa vetorial de fallback — exportar não pode falhar.
+// `generateMenuPdf` cai na capa vetorial de fallback - exportar não pode falhar.
+import QRCodeStyling from "qr-code-styling";
 import type { QrStyle } from "../data";
 import { qrFontStack } from "../data";
 import { frameTextColors, paintFrameCanvas } from "./qrFrames";
+import { buildThemedFrameSvg } from "./qrThemedSvg";
+
+async function drawMenuFrameBackground(
+  ctx: CanvasRenderingContext2D,
+  style: QrStyle,
+  width: number,
+  height: number,
+): Promise<void> {
+  const themedSvg = buildThemedFrameSvg(style.frame, width, height);
+  if (themedSvg) {
+    const svgImg = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(themedSvg)}`);
+    if (svgImg && svgImg.naturalWidth > 0 && svgImg.naturalHeight > 0) {
+      ctx.drawImage(svgImg, 0, 0, width, height);
+    } else {
+      paintFrameCanvas(ctx, style.frame, style.fg, width, height);
+    }
+  } else {
+    paintFrameCanvas(ctx, style.frame, style.fg, width, height);
+  }
+  if (style.customFrameImage) {
+    const bgImg = await loadImage(style.customFrameImage);
+    if (bgImg && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
+      const scale = Math.max(width / bgImg.naturalWidth, height / bgImg.naturalHeight);
+      const drawW = bgImg.naturalWidth * scale;
+      const drawH = bgImg.naturalHeight * scale;
+      ctx.drawImage(bgImg, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+      ctx.fillRect(0, 0, width, height);
+    }
+  }
+}
 
 /** A4 a 300 DPI. Se o PDF pesar demais, baixar para 200 (1654 × 2339). */
 const COVER_W = 2480;
 const COVER_H = 3508;
+
+/**
+ * Páginas internas A4 a 150 DPI em JPEG (follow-up 2026-12-24): o fundo da
+ * moldura SEM texto - o conteúdo do cardápio é desenhado por cima, em
+ * vetorial. JPEG porque o jsPDF NÃO deduplica imagens (cada página embute a
+ * sua cópia - verificado empiricamente): 150 DPI + JPEG mantém o PDF leve
+ * mesmo com 6+ páginas de moldura.
+ */
+const FRAME_W = 1240;
+const FRAME_H = 1754;
 
 export async function renderMenuCover(input: {
   style: QrStyle;
@@ -35,7 +77,7 @@ export async function renderMenuCover(input: {
     new Promise((resolve) => setTimeout(resolve, 2000)),
   ]);
 
-  paintFrameCanvas(ctx, style.frame, style.fg, COVER_W, COVER_H);
+  await drawMenuFrameBackground(ctx, style, COVER_W, COVER_H);
   const colors = frameTextColors(style.frame, style.fg);
   const font = qrFontStack(style.font);
 
@@ -99,6 +141,64 @@ export async function renderMenuCover(input: {
   }
 }
 
+/**
+ * Fundo A4 da moldura (sem texto) para as páginas internas do PDF - a mesma
+ * `paintFrameCanvas` da capa/preview. Nunca lança: sem canvas 2D (jsdom) ou
+ * com `toDataURL` bloqueado devolve `null` e o `generateMenuPdf` mantém o
+ * desenho vetorial atual (borda + títulos no acento).
+ */
+export async function renderFramePage(input: { style: QrStyle }): Promise<string | null> {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = FRAME_W;
+    canvas.height = FRAME_H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    await drawMenuFrameBackground(ctx, input.style, FRAME_W, FRAME_H);
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * QR do cardápio (capa do PDF - follow-up 2026-12-24): PNG do link público
+ * do menu, tinta escura sobre branco para escanear em QUALQUER moldura.
+ * Nunca lança: sem canvas (jsdom) ou com falha do gerador devolve `null` e a
+ * capa sai sem QR.
+ */
+export async function renderMenuQr(url: string): Promise<string | null> {
+  try {
+    // jsdom não tem canvas 2D - sai antes de instanciar o gerador.
+    const probe = document.createElement("canvas");
+    if (!probe.getContext("2d")) return null;
+
+    const qr = new QRCodeStyling({
+      width: 512,
+      height: 512,
+      type: "canvas",
+      data: url,
+      margin: 2,
+      qrOptions: { errorCorrectionLevel: "H" },
+      dotsOptions: { type: "rounded", color: "#16211c" },
+      cornersSquareOptions: { type: "extra-rounded", color: "#16211c" },
+      cornersDotOptions: { type: "dot", color: "#16211c" },
+      backgroundOptions: { color: "#ffffff" },
+    });
+    const raw = await qr.getRawData("png");
+    if (!raw) return null;
+    const blob = raw instanceof Blob ? raw : new Blob([raw as BlobPart], { type: "image/png" });
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
@@ -106,7 +206,7 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
   for (const word of words) {
     const candidate = current ? `${current} ${word}` : word;
     // `!current` aceita palavra única maior que a caixa (estoura, mas nome de
-    // restaurante não tem hipenização — manter legível > perfeito).
+    // restaurante não tem hipenização - manter legível > perfeito).
     if (ctx.measureText(candidate).width <= maxWidth || !current) {
       current = candidate;
     } else {

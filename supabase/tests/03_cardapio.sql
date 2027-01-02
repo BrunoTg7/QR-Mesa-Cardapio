@@ -1,4 +1,4 @@
--- 03_cardapio.sql — isolamento de categorias e produtos (spec §4, linha 3).
+-- 03_cardapio.sql - isolamento de categorias e produtos (spec §4, linha 3).
 -- Policies: 01_schema.sql:418-458.
 --   categories select = using (true) (público, anon incluído)
 --   products select    = available = true OR is_member (público vê só disponível)

@@ -7,7 +7,7 @@
 //
 // Regras:
 //   - o carrinho guarda o que o cliente ESCOLHEU (produto, quantidade,
-//     adicionais, observação) — nunca o preço final;
+//     adicionais, observação) - nunca o preço final;
 //   - o preço gravado aqui é só para a pré-visualização; o servidor
 //     recalcula tudo pelo catálogo no momento do pedido (preço/total
 //     recalculados no servidor);
@@ -20,13 +20,13 @@ export type DeliveryCartItem = {
   id: string;
   productId: string;
   name: string;
-  /** Preço unitário do produto (reais) — só para pré-visualização. */
+  /** Preço unitário do produto (reais) - só para pré-visualização. */
   price: number;
   quantity: number;
   note: string;
   /** Labels dos adicionais escolhidos. */
   extras: string[];
-  /** Soma dos adicionais (unitário, reais) — só para pré-visualização. */
+  /** Soma dos adicionais (unitário, reais) - só para pré-visualização. */
   extrasPrice: number;
 };
 
@@ -154,7 +154,7 @@ export function deliveryLineTotal(item: DeliveryCartItem): number {
   return (item.price + item.extrasPrice) * item.quantity;
 }
 
-/** Subtotal do carrinho (reais) — pré-visualização; o servidor recalcula. */
+/** Subtotal do carrinho (reais) - pré-visualização; o servidor recalcula. */
 export function deliveryCartTotal(cart: DeliveryCartItem[]): number {
   return cart.reduce((sum, item) => sum + deliveryLineTotal(item), 0);
 }

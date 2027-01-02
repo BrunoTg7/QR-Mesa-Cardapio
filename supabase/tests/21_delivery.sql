@@ -1,4 +1,4 @@
--- 21_delivery.sql — delivery próprio (Fase 3; migrações 31_delivery.sql e
+-- 21_delivery.sql - delivery próprio (Fase 3; migrações 31_delivery.sql e
 -- 32_tv_delivery.sql).
 --
 -- O que valida:
@@ -367,7 +367,7 @@ select is(
 );
 
 -- ---------------------------------------------------------------
--- 41-60. RPC delivery_create_order (anon) — preço do servidor
+-- 41-60. RPC delivery_create_order (anon) - preço do servidor
 -- ---------------------------------------------------------------
 -- Retirada desligada → o pedido é recusado
 set local request.jwt.claims to '{"sub":"d2100000-0000-4000-8000-000000000001","role":"authenticated"}';
@@ -652,7 +652,7 @@ select throws_ok(
 
 reset role;
 
--- Pedido cancelado (seed do superusuário — service_role não insere).
+-- Pedido cancelado (seed do superusuário - service_role não insere).
 insert into public.delivery_orders (
   id, restaurant_id, delivery_type, customer_name, customer_phone, address,
   status, payment_type, payment_status, subtotal_cents, delivery_fee_cents, total_cents, tracking_token

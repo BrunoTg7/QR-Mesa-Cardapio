@@ -5,7 +5,7 @@
 --
 --   1. Tabela `waiter_calls`: loja, mesa, tipo ('waiter' | 'bill'), status
 --      ('open' | 'attended'), criado, atendido e quem atendeu.
---   2. Criação SÓ pela RPC `waiter_call_create` — mesma régua dupla do
+--   2. Criação SÓ pela RPC `waiter_call_create` - mesma régua dupla do
 --      pedido: segredo do QR (`qr_secret`, migração 16) + sessão da mesa
 --      (`_check_pin`; a linha em `table_pins` some em todo fechamento de
 --      sessão, então é exatamente "sessão aberta"). Quem não tem o segredo
@@ -16,10 +16,10 @@
 --      mínimo de 60s entre chamadas do mesmo tipo.
 --   4. O painel lê via select direto (RLS de membro) e atende com um
 --      update simples; o gatilho grava `attended_at` e `attended_by =
---      auth.uid()` — quem atendeu é decisão do servidor, não do payload.
+--      auth.uid()` - quem atendeu é decisão do servidor, não do payload.
 --   5. O cliente lê o status pela RPC `table_waiter_calls` (mesma régua do
 --      `table_orders`: segredo, sem pin). Anon NÃO ganha select da tabela
---      — e sem select a Realtime também não entrega evento para anon.
+--      - e sem select a Realtime também não entrega evento para anon.
 --
 -- Reversão (drop na ordem inversa):
 --   drop function private.table_waiter_calls(uuid, uuid);
@@ -29,7 +29,7 @@
 --   drop table public.waiter_calls;
 --
 -- Idempotente. ORDEM DE PUBLICAÇÃO: migração ANTES do front novo (sem ela
--- a tela do cliente esconde os botões — RPC ausente — e nada muda no fluxo
+-- a tela do cliente esconde os botões - RPC ausente - e nada muda no fluxo
 -- atual). Não precisa de passo manual de API: as RPCs ficam expostas junto
 -- das demais funções do schema `private`.
 
@@ -87,7 +87,7 @@ create index if not exists waiter_calls_table_type
   on public.waiter_calls (table_id, type, created_at);
 
 -- ------------------------------------------------------------
--- 2. RLS — equipe lê e atende; cliente não lê nada direto.
+-- 2. RLS - equipe lê e atende; cliente não lê nada direto.
 -- ------------------------------------------------------------
 alter table public.waiter_calls enable row level security;
 
@@ -105,17 +105,17 @@ create policy waiter_calls_update on public.waiter_calls
 -- Sem policy de insert para authenticated (só a RPC, security definer, cria)
 -- e sem nenhuma policy para anon (leitura só pela RPC da mesa).
 
--- GRANTS — mesmo molde de 11:156 / 14:90 / 15:70: o Supabase concede ALL
+-- GRANTS - mesmo molde de 11:156 / 14:90 / 15:70: o Supabase concede ALL
 -- por default a anon/authenticated em tabela nova, então revogamos tudo.
 -- O painel (membro) fica só com select+update: ler o banner e marcar
--- atendido. anon não recebe NADA — sem select direto a Realtime também
+-- atendido. anon não recebe NADA - sem select direto a Realtime também
 -- não entrega evento para anon, e o cardápio do cliente lê o status
 -- pelas RPCs security definer.
 revoke all on public.waiter_calls from public, anon, authenticated;
 grant select, update on public.waiter_calls to authenticated;
 
 -- ------------------------------------------------------------
--- 3. GATILHO — attended_at/attended_by são do servidor.
+-- 3. GATILHO - attended_at/attended_by são do servidor.
 --     O painel manda só {status: 'attended'}; o WHEN garante a transição
 --     open → attended (regravar attended não re-carimba o atendimento).
 -- ------------------------------------------------------------
@@ -137,7 +137,7 @@ create trigger waiter_call_attended
   execute function private.waiter_call_attended();
 
 -- ------------------------------------------------------------
--- 4. RPC — criação (idempotente, com cooldown de 60s)
+-- 4. RPC - criação (idempotente, com cooldown de 60s)
 -- ------------------------------------------------------------
 create or replace function private.waiter_call_create(
   p_table_id uuid,
@@ -172,7 +172,7 @@ begin
     return jsonb_build_object('ok', false, 'error', 'table_inactive');
   end if;
 
-  -- Equipe logada (painel testando o cardápio) pula as duas chaves —
+  -- Equipe logada (painel testando o cardápio) pula as duas chaves -
   -- mesmo tratamento do create_order.
   v_member := private.is_member(v_restaurant);
   if not v_member then
@@ -199,7 +199,7 @@ begin
   end if;
 
   -- Intervalo mínimo: 60s desde a ÚLTIMA chamada desse tipo (qualquer
-  -- status) — segura "chamei, atendeu, chamei de novo" em sequência.
+  -- status) - segura "chamei, atendeu, chamei de novo" em sequência.
   select created_at into v_last
     from public.waiter_calls
    where table_id = p_table_id and type = p_type
@@ -217,7 +217,7 @@ begin
     returning id, created_at into v_id, v_created;
   exception when unique_violation then
     -- Corrida: outro toque abriu entre a checagem e o insert. O índice
-    -- único já garantiu a não-duplicação — devolve a vencedora.
+    -- único já garantiu a não-duplicação - devolve a vencedora.
     select * into v_open
       from public.waiter_calls
      where table_id = p_table_id and type = p_type and status = 'open';
@@ -238,7 +238,7 @@ grant execute on function private.waiter_call_create(uuid, uuid, text, text)
   to anon, authenticated;
 
 -- ------------------------------------------------------------
--- 5. RPC — status das chamadas da própria mesa (leitura do cliente)
+-- 5. RPC - status das chamadas da própria mesa (leitura do cliente)
 --     Devolve, por tipo, a chamada mais recente: aberta (sempre) ou
 --     atendida nos últimos 30 min (daí o front mostra "Atendido ✓" e
 --     volta ao normal). Mesma régua do table_orders: segredo, sem pin.
@@ -293,7 +293,7 @@ grant execute on function private.table_waiter_calls(uuid, uuid)
   to anon, authenticated;
 
 -- ------------------------------------------------------------
--- 6. REALTIME — o banner do painel recebe o INSERT/UPDATE na hora.
+-- 6. REALTIME - o banner do painel recebe o INSERT/UPDATE na hora.
 --     Só membros recebem eventos (a policy de select corta o anon), e o
 --     cardápio do cliente nunca assina: ele lê pela RPC em polling.
 -- ------------------------------------------------------------

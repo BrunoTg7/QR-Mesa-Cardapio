@@ -1,8 +1,8 @@
--- 05_caixa.sql — isolamento de contas e transações (spec §4, linha 5).
+-- 05_caixa.sql - isolamento de contas e transações (spec §4, linha 5).
 -- Policies/grants:
 --   bills:              01:549-562 (select membro; insert dono/gerente/caixa;
 --                       update só dono/gerente) + 01:605 grant p/ authenticated
---   payment_transactions: 14:236-241 (select = membro; escrita revogada —
+--   payment_transactions: 14:236-241 (select = membro; escrita revogada -
 --                       só service_role) + 14:1054-1060 (leitura QR anon de
 --                       mesa ativa)
 begin;
@@ -174,7 +174,7 @@ reset role;
 set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------
--- anon: NÃO lê transações de mesa ativa — a política QR de leitura
+-- anon: NÃO lê transações de mesa ativa - a política QR de leitura
 -- (14:1054-1059) foi removida pela migração 20 (auditoria 2026-10-29,
 -- item D-6). O aparelho do cliente confirma pagamento pela RPC
 -- private.table_bill com o qr_secret da própria mesa.
@@ -186,7 +186,7 @@ select is(
   (select count(*) from public.payment_transactions
     where id = '99000000-0000-4000-8000-00000000000a'),
   0::bigint,
-  'anon não lê transações direto — leitura da mesa via RPC (migração 20)'
+  'anon não lê transações direto - leitura da mesa via RPC (migração 20)'
 );
 
 reset role;

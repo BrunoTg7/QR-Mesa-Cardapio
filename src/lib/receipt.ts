@@ -7,7 +7,7 @@ import { issuerHeaderLines, normalizeIssuer, type Issuer } from "./issuer";
 // itens, taxa, desconto, gorjeta, total e as formas recebidas.
 //
 // Follow-up 2026-12-24 (recibo funcional): o MESMO tipo é o snapshot jsonb
-// guardado na tabela `receipts` (migração 41) — `issuer`, `number` e
+// guardado na tabela `receipts` (migração 41) - `issuer`, `number` e
 // `remaining` são opcionais para recibo antigo/snapshot sem coluna. O nº
 // NÃO vai no payload: a coluna `number` da tabela é a fonte (a leitura junta
 // payload + coluna).
@@ -73,7 +73,7 @@ export function buildReceipt(data: ReceiptData, columns = 48): string[] {
   const width = columns;
   const rule = "-".repeat(width);
   // Cabeçalho do emitente (razão social, doc, endereço) ou, sem config,
-  // nome da loja + aviso — normalizeIssuer segura snapshot incompleto.
+  // nome da loja + aviso - normalizeIssuer segura snapshot incompleto.
   const header = issuerHeaderLines(normalizeIssuer(data.issuer), data.restaurantName || "", width);
   const lines: string[] = header.length
     ? header.map((line) => center(line, width))
@@ -133,7 +133,7 @@ const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // Abre uma janela só do recibo e chama o diálogo de impressão. Devolve a
-// mensagem de erro (ou null) — mesma convenção do printTicket.
+// mensagem de erro (ou null) - mesma convenção do printTicket.
 export function printReceipt(data: ReceiptData, options: { paperWidth: 58 | 80 }): string | null {
   const win = window.open("", "_blank", "width=420,height=680");
   if (!win) {

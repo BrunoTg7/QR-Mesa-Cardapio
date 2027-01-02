@@ -1,5 +1,5 @@
 // Fonte única da assinatura no front-end (spec S1).
-// Nada mais no código deve comparar `status` ou `trial_ends_at` na mão —
+// Nada mais no código deve comparar `status` ou `trial_ends_at` na mão -
 // o predicado mora aqui para o gate, o banner e o SuperAdmin falarem a mesma língua.
 
 export type SubscriptionState = "ativo" | "trial" | "vencido" | "suspenso" | "desconhecido"; // banco ainda sem a migração 04_trial_assinatura.sql
@@ -40,7 +40,7 @@ export function subscriptionState(restaurant: SubscriptionInput): SubscriptionSt
 
 /**
  * Dias inteiros até o fim do trial (arredondados para cima, igual ao banner).
- * `null` quando não há data confiável — aí o componente não mostra número.
+ * `null` quando não há data confiável - aí o componente não mostra número.
  */
 export function trialDaysLeft(trialEndsAt: string | null | undefined): number | null {
   if (!trialEndsAt) return null;
@@ -62,7 +62,7 @@ export function trialEndsIn(days = 7): string {
 export const BASIC_TABLE_LIMIT = 15;
 
 // ---------------------------------------------------------------
-// Cobrança da assinatura (Fase 4 do plano de produção — fecha o T7)
+// Cobrança da assinatura (Fase 4 do plano de produção - fecha o T7)
 // Fonte de preço/rotulo PARA O FRONT. O servidor tem a própria cópia
 // (supabase/functions/plans-checkout/index.ts) de propósito: o cliente
 // nunca manda valor, só o id do plano.
@@ -76,7 +76,7 @@ export const PLAN_OPTIONS = [
 const planMeta = (plan: string) =>
   PLAN_OPTIONS.find((option) => option.id === (plan || "").trim().toLowerCase()) ?? PLAN_OPTIONS[0];
 
-/** "Plano Básico" / "Plano Profissional" — o resto do código não monta esse texto na mão. */
+/** "Plano Básico" / "Plano Profissional" - o resto do código não monta esse texto na mão. */
 export function planLabel(plan: string): string {
   return planMeta(plan).label;
 }
@@ -84,11 +84,11 @@ export function planLabel(plan: string): string {
 /**
  * Rótulo de STATUS do plano para o painel (fonte única: cabeçalho e
  * Settings falam a mesma língua). A pedido do dono (2026-10-28): quem não
- * tem plano contratado vê "Sem plano" — nunca "Plano Básico" enganoso.
+ * tem plano contratado vê "Sem plano" - nunca "Plano Básico" enganoso.
  *   ativo                → "Plano Básico"/"Plano Profissional"
  *   trial                → "Teste grátis" (usando, ainda sem contrato)
  *   vencido/suspenso/…   → "Sem plano"
- *   null (não calculado) → "" — nunca exibe status errado por engano.
+ *   null (não calculado) → "" - nunca exibe status errado por engano.
  */
 export function planStatusLabel(state: SubscriptionState | null, plan: string): string {
   if (state === null) return "";
@@ -102,14 +102,19 @@ export function planPrice(plan: string): number {
   return planMeta(plan).price;
 }
 
-/** "49,90" — formato pt-BR para o card de preço (PublicSite e Settings). */
+/** "49,90" - formato pt-BR para o card de preço (PublicSite e Settings). */
 export function planPriceLabel(plan: string): string {
   return planPrice(plan).toFixed(2).replace(".", ",");
 }
 
-/** `null` = ilimitado (Profissional). */
-export function tableLimit(plan: string): number | null {
-  return (plan || "").trim().toLowerCase() === "profissional" ? null : BASIC_TABLE_LIMIT;
+/**
+ * Limite de mesas ativas por plano - DONO (26/12/2026): mesas são
+ * ILIMITADAS em todos os planos; devolve `null` sempre. O `BASIC_TABLE_LIMIT`
+ * e a mensagem abaixo ficam dormentes (a fonte única continua aqui, caso o
+ * limite volte um dia); o trigger do banco (25) saiu pela migração 42.
+ */
+export function tableLimit(_plan: string): number | null {
+  return null;
 }
 
 /**
@@ -122,7 +127,7 @@ export function tableLimitMessage(limit: number): string {
 
 // ---------------------------------------------------------------
 // Reconciliação do Mercado Pago (spec 2026-10-17): o webhook deixa de
-// ser a única fonte — o painel/landing podem consultar o MP sob demanda.
+// ser a única fonte - o painel/landing podem consultar o MP sob demanda.
 // Tudo aqui é puro (sem rede, sem storage): a janela de 60s protege a
 // cota da API do MP contra cliques repetidos, e as mensagens são o
 // contrato literal da §4 da spec.
@@ -161,7 +166,7 @@ export function verifyMessage(outcome: VerifyOutcome, httpStatus?: number): stri
     return "O Mercado Pago não aprovou esta assinatura. Regularize em Planos para religar o acesso.";
   if (outcome === "sem-cobranca")
     return "Nenhuma cobrança encontrada para este restaurante. Se você pagou, fale com o suporte.";
-  if (outcome === "throttled") return "Verificação repetida — aguarde um minuto.";
+  if (outcome === "throttled") return "Verificação repetida - aguarde um minuto.";
   if (httpStatus === 502)
     return "Não foi possível consultar o gateway agora. Tente novamente em instantes.";
   if (httpStatus === 409)
@@ -177,7 +182,7 @@ export function verifyMessage(outcome: VerifyOutcome, httpStatus?: number): stri
  * `checked:false` não traz results) é `sem-cobranca`; qualquer
  * authorized/approved vence (modo "all" com uma loja paga já é notícia
  * boa), depois pendente; o resto é `rejeitado` (cancelled/paused/
- * rejected/expired/status desconhecido — conservador: não aprovado).
+ * rejected/expired/status desconhecido - conservador: não aprovado).
  */
 export function verifyResultOutcome(statuses: string[]): VerifyOutcome {
   if (statuses.length === 0) return "sem-cobranca";

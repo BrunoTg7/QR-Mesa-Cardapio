@@ -1,4 +1,4 @@
--- 16_exclusao_conta_lgpd.sql — exclusão de conta com retenção (migração 26).
+-- 16_exclusao_conta_lgpd.sql - exclusão de conta com retenção (migração 26).
 --
 -- O que valida (desenho aprovado pelo dono em 2026-12-05, FASE0.md §3):
 --   1-3.  autorização da RPC: outsider → forbidden, equipe → has_team,
@@ -13,7 +13,7 @@
 --         (todas inativas);
 --   21-26. financeiro RETIDO e anonimizado (pedido vira 'Cliente',
 --         telefone/conta zerados, obs. do item, pagador/BR Code e
---         texto do caixa apagados — varredura de dado pessoal de
+--         texto do caixa apagados - varredura de dado pessoal de
 --         06/12/2026);
 --   27.   perfil do dono anônimo;
 --   28-30. RLS do túmulo: dono não vê, super admin vê, dono não tem
@@ -269,9 +269,10 @@ select is(
 -- ---------------------------------------------------------------
 select is(
   (select count(*) from public.restaurant_tables
-    where restaurant_id = 'a1600000-aaaa-4aaa-8aaa-aaaaaaaaaaa1'),
+    where restaurant_id = 'a1600000-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
+      and not is_counter),
   1::bigint,
-  'mesa fica como estrutura (o financeiro retido aponta para ela)'
+  'mesa física fica como estrutura (o financeiro retido aponta para ela)'
 );
 
 select is(

@@ -1,4 +1,4 @@
-# Checklist guiado — testes de produção
+# Checklist guiado - testes de produção
 
 > **Objetivo:** validar o QR Mesa Cardápio de ponta a ponta em produção, marcando o que já funciona e registrando o que falhar, antes de colocar um restaurante real para usar.
 >
@@ -40,66 +40,66 @@
 
 ---
 
-## Bloco 0 — Publicar o front atual (pré-requisito dos testes novos)
+## Bloco 0 - Publicar o front atual (pré-requisito dos testes novos)
 
 > Sem este bloco, os testes de `invalid_qr_key`, NPS via RPC, beep do KDS, polling de 12 s e debounce não podem ser validados em produção.
 
-- [ ] **B0.1** 🤖🧑 Revisar o diff e commitar **somente** a entrega desta rodada:
+- [X] **B0.1** 🤖🧑 Revisar o diff e commitar **somente** a entrega desta rodada:
   - `src/lib/realdata.ts`, `src/App.tsx`, `src/lib/hooks.ts`, `src/lib/coalesce.ts`, `src/Operations.tsx`
   - `src/lib/realdata.test.ts`, `src/Operations.test.tsx`, `src/lib/coalesce.test.ts`
   - `supabase/36_estorno_estoque_nps.sql`
   - **Não incluir** `.env.example` nem as alterações não relacionadas listadas no radar.
-- [ ] **B0.2** 🤖🧑 Push para `main` e aguardar o deploy da Vercel.
-- [ ] **B0.3** 🤖 Conferir se produção está servindo o bundle novo: comparar `assets/index-*.js` do `dist/index.html` local com o HTML de produção.
-- [ ] **B0.4** 🧑 Confirmar em Supabase → Settings → API → Functions se `nps_submit` está habilitada (schema `private` exposto).
-- [ ] **B0.5** 🤝 Abrir `https://qr-mesa-cardapio.vercel.app/santa-terezinha/mesa/1?chave=<uuid>` em produção e confirmar que o cardápio da mesa carrega (regressão do `?chave=`).
-- [ ] **B0.6** 🤝 Abrir a mesma URL com `?chave=00000000-0000-0000-0000-000000000000` e confirmar a mensagem amigável de QR inválido (não pode aparecer `invalid_qr_key` cru).
+- [X] **B0.2** 🤖🧑 Push para `main` e aguardar o deploy da Vercel.
+- [] **B0.3** 🤖 Conferir se produção está servindo o bundle novo: comparar `assets/index-*.js` do `dist/index.html` local com o HTML de produção.
+- [X] **B0.4** 🧑 Confirmar em Supabase → Settings → API → Functions se `nps_submit` está habilitada (schema `private` exposto).
+- [X] **B0.5** 🤝 Abrir `https://qr-mesa-cardapio.vercel.app/santa-terezinha/mesa/1?chave=<uuid>` em produção e confirmar que o cardápio da mesa carrega (regressão do `?chave=`).
+- [! - ela funciona do mesmo jeito entao nao dá erro e deveria quando tem chave errada mesmo q se acessar so ate a mesa/1 ela funciona do mesmo jeito com a chave errada ou correta] **B0.6** 🤝 Abrir a mesma URL com `?chave=00000000-0000-0000-0000-000000000000` e confirmar a mensagem amigável de QR inválido (não pode aparecer `invalid_qr_key` cru).
 
 **Esperado no fim do bloco:** produção com o bundle novo, `?chave=` funcionando, erro de chave traduzido e `nps_submit` exposta.
 
 ---
 
-## Bloco 1 — Infraestrutura e Supabase
+## Bloco 1 - Infraestrutura e Supabase
 
-- [ ] **B1.1** 🧑 Rodar `supabase/diagnostico_producao.sql` no SQL Editor e anotar o resultado:
-  - [ ] Colunas `trial_ends_at` e `print_settings` em `restaurants` (2 linhas)
-  - [ ] Extensão `pg_cron` instalada e job `s9-mesa-ociosa` presente (1 linha)
-  - [ ] Bucket `assets` público (`public = true`)
-  - [ ] Super admin configurado (1 linha com o e-mail correto)
-  - [ ] RPCs principais do schema `private` listadas
-  - [ ] `mp_access_token`/`mp_webhook_secret` preenchidos (se for testar Pix dinâmico/MP; **não colar os segredos em lugar nenhum**)
-- [ ] **B1.2** 🧑 Conferir a migração 36 no banco:
-  - [ ] Coluna `orders.stock_restored_at` existe
-  - [ ] Trigger `trg_restore_stock_on_cancel` existe em `orders`
-  - [ ] RPC `private.nps_submit` existe e está exposta
-  - [ ] Policy `nps_insert` não existe mais em `nps_ratings`
-- [ ] **B1.3** 🧑 Conferir a publicação `supabase_realtime`: devem estar presentes, no mínimo, `orders`, `products`, `restaurant_tables`, `categories`, `bills`, `payment_transactions`, `subscription_payments` e `waiter_calls`.
-  - [ ] Se `delivery_orders` não estiver publicada, anotar: o KDS de delivery cai no fallback de polling de 12 s (não é bloqueador, mas é uma lacuna de tempo real).
-- [ ] **B1.4** 🧑 Conferir no Supabase → Edge Functions se estão deployadas/ativas: `pix-charge`, `payments-webhook`, `delivery-checkout`, `plans-checkout`, `plans-subscribe`, `plans-verify`, `plans-webhook`, `account-delete`, `admin-users`.
-- [ ] **B1.5** 🤖 Rodar `pnpm test:db` com Docker ligado (ou confirmar o job `db-tests` verde no CI).
-- [ ] **B1.6** 🧑 Confirmar que existe backup/recuperação do projeto Supabase e anotar a periodicidade.
+- [X] **B1.1** 🧑 Rodar `supabase/diagnostico_producao.sql` no SQL Editor e anotar o resultado:
+  - [X] Colunas `trial_ends_at` e `print_settings` em `restaurants` (2 linhas)
+  - [X] Extensão `pg_cron` instalada e job `s9-mesa-ociosa` presente (1 linha)
+  - [X] Bucket `assets` público (`public = true`)
+  - [X] Super admin configurado (1 linha com o e-mail correto)
+  - [X] RPCs principais do schema `private` listadas
+  - [X] `mp_access_token`/`mp_webhook_secret` preenchidos (se for testar Pix dinâmico/MP; **não colar os segredos em lugar nenhum**)
+- [X] **B1.2** 🧑 Conferir a migração 36 no banco:
+  - [X] Coluna `orders.stock_restored_at` existe
+  - [X] Trigger `trg_restore_stock_on_cancel` existe em `orders`
+  - [X] RPC `private.nps_submit` existe e está exposta
+  - [X] Policy `nps_insert` não existe mais em `nps_ratings`
+- [X] **B1.3** 🧑 Conferir a publicação `supabase_realtime`: devem estar presentes, no mínimo, `orders`, `products`, `restaurant_tables`, `categories`, `bills`, `payment_transactions`, `subscription_payments` e `waiter_calls`.
+  - [X] Se `delivery_orders` não estiver publicada, anotar: o KDS de delivery cai no fallback de polling de 12 s (não é bloqueador, mas é uma lacuna de tempo real).
+- [X] **B1.4** 🧑 Conferir no Supabase → Edge Functions se estão deployadas/ativas: `pix-charge`, `payments-webhook`, `delivery-checkout`, `plans-checkout`, `plans-subscribe`, `plans-verify`, `plans-webhook`, `account-delete`, `admin-users`.
+- [X] **B1.5** 🤖 Rodar `pnpm test:db` com Docker ligado (ou confirmar o job `db-tests` verde no CI).
+- [X] **B1.6** 🧑 Confirmar que existe backup/recuperação do projeto Supabase e anotar a periodicidade.
 
 ---
 
-## Bloco 2 — Site público, SEO e confiança
+## Bloco 2 - Site público, SEO e confiança
 
-- [ ] **B2.1** 🤝 `/` carrega em celular e desktop, com título/descrição corretos e CTAs funcionando.
-- [ ] **B2.2** 🤝 `/planos` mostra os preços atuais (Básico R$ 49,90 / Profissional R$ 89,90) e o CTA de assinatura.
-- [ ] **B2.3** 🤝 `/cadastro` cria uma conta nova de teste e leva ao painel/trial.
-- [ ] **B2.4** 🤝 `/login` entra com a conta de teste; logout funciona.
-- [ ] **B2.5** 🧑 `/termos`, `/privacidade` e `/reembolso` abrem e mostram os dados da empresa (requer as alterações pendentes no working tree deployadas + `VITE_COMPANY_*` preenchidos na Vercel).
+- [X] **B2.1** 🤝 `/` carrega em celular e desktop, com título/descrição corretos e CTAs funcionando.
+- [X] **B2.2** 🤝 `/planos` mostra os preços atuais (Básico R$ 49,90 / Profissional R$ 89,90) e o CTA de assinatura.
+- [X] **B2.3** 🤝 `/cadastro` cria uma conta nova de teste e leva ao painel/trial.
+- [X] **B2.4** 🤝 `/login` entra com a conta de teste; logout funciona.
+- [X] **B2.5** 🧑 `/termos`, `/privacidade` e `/reembolso` abrem e mostram os dados da empresa (requer as alterações pendentes no working tree deployadas + `VITE_COMPANY_*` preenchidos na Vercel).
 - [ ] **B2.6** 🤖 `/robots.txt` e `/sitemap.xml` respondem 200 e listam as rotas esperadas.
-- [ ] **B2.7** 🤝 `/casa-do-patio` (cardápio demo) e `/casa-do-patio/mesa/1` abrem no celular sem erro.
+- [X] **B2.7** 🤝 `/casa-do-patio` (cardápio demo) e `/casa-do-patio/mesa/1` abrem no celular sem erro.
 - [ ] **B2.8** 🤖 Medir carregamento do site público em 4G simulado e anotar o tamanho do bundle inicial (hoje ~524 kB; candidato a code-splitting).
 
 ---
 
-## Bloco 3 — Conta, trial e assinatura
+## Bloco 3 - Conta, trial e assinatura
 
-- [ ] **B3.1** 🧑 Criar conta nova e confirmar trial de 7 dias visível no painel.
-- [ ] **B3.2** 🤝 Login, logout e recuperação de senha.
-- [ ] **B3.3** 🧑 No plano Básico, tentar passar de 15 mesas ativas e confirmar o bloqueio/mensagem.
-- [ ] **B3.4** 🧑 No plano Profissional, confirmar liberação de mesas ilimitadas e do pedido pelo garçom.
+- [X] **B3.1** 🧑 Criar conta nova e confirmar trial de 7 dias visível no painel.
+- [X] **B3.2** 🤝 Login, logout e recuperação de senha.
+- [X] **B3.3** 🧑 No plano Básico, tentar passar de 15 mesas ativas e confirmar o bloqueio/mensagem.
+- [!- nao tem nem um sistema de garçom] **B3.4** 🧑 No plano Profissional, confirmar liberação de mesas ilimitadas e do pedido pelo garçom.
 - [ ] **B3.5** 🧑 Assinatura por cartão no modal transparente (usar sandbox/cartão de teste ou valor controlado; não fazer cobrança real sem intenção).
 - [ ] **B3.6** 🧑 Assinatura por Pix/boleto no checkout hospedado (`plans-checkout`).
 - [ ] **B3.7** 🧑 Confirmar retorno do webhook/verify (`plans-webhook`/`plans-verify`) e mudança de status da assinatura.
@@ -108,10 +108,10 @@
 
 ---
 
-## Bloco 4 — Cardápio e gestão do restaurante
+## Bloco 4 - Cardápio e gestão do restaurante
 
-- [ ] **B4.1** 🤝 Gestão → Produtos: criar/editar produto com nome, descrição, preço, preço comparativo, foto, disponibilidade, estoque e janela de horário.
-- [ ] **B4.2** 🤝 Foto enviada vira WebP e aparece no cardápio público.
+- [X] **B4.1** 🤝 Gestão → Produtos: criar/editar produto com nome, descrição, preço, preço comparativo, foto, disponibilidade, estoque e janela de horário.
+- [X] **B4.2** 🤝 Foto enviada vira WebP e aparece no cardápio público.
 - [ ] **B4.3** 🤝 Categorias: criar, renomear, reordenar e excluir sem quebrar produtos.
 - [ ] **B4.4** 🤝 Adicionais por produto: criar adicional e vincular a um produto; conferir no cardápio do cliente.
 - [ ] **B4.5** 🤝 Cross-sell: configurar sugestão e conferir no carrinho do cliente.
@@ -126,7 +126,7 @@
 
 ---
 
-## Bloco 5 — Fluxo do cliente na mesa (coração do produto)
+## Bloco 5 - Fluxo do cliente na mesa (coração do produto)
 
 > Use dois celulares (ou uma janela anônima) e a mesa 1 de `santa-terezinha`.
 
@@ -144,7 +144,7 @@
 
 ---
 
-## Bloco 6 — KDS, TV e garçom
+## Bloco 6 - KDS, TV e garçom
 
 - [ ] **B6.1** 🤝 Pedido novo aparece no KDS em tempo real (sem recarregar) com mesa, itens, adicionais e observação.
 - [ ] **B6.2** 🤝 Clicar em **Ativar som** no KDS e enviar outro pedido: deve tocar o beep e o botão virar **Som ligado**.
@@ -161,7 +161,7 @@
 
 ---
 
-## Bloco 7 — Caixa, fechamento e financeiro
+## Bloco 7 - Caixa, fechamento e financeiro
 
 - [ ] **B7.1** 🤝 Abrir o caixa do dia e confirmar que a sessão fica aberta.
 - [ ] **B7.2** 🤝 Lançar sangria e suprimento e conferir o saldo.
@@ -179,7 +179,7 @@
 
 ---
 
-## Bloco 8 — Delivery e retirada
+## Bloco 8 - Delivery e retirada
 
 - [ ] **B8.1** 🤝 Ativar delivery no painel e abrir `/<slug>/delivery` em outro aparelho.
 - [ ] **B8.2** 🤝 Conferir zonas, taxa de entrega e pedido mínimo.
@@ -193,9 +193,9 @@
 
 ---
 
-## Bloco 9 — Segurança, multi-tenant e LGPD
+## Bloco 9 - Segurança, multi-tenant e LGPD
 
-- [ ] **B9.1** 🤖 `pnpm test:db` verde (ou CI `db-tests` verde) — RLS multi-tenant e RPCs.
+- [ ] **B9.1** 🤖 `pnpm test:db` verde (ou CI `db-tests` verde) - RLS multi-tenant e RPCs.
 - [ ] **B9.2** 🤖 Com a chave anon do front, tentar `GET /rest/v1/orders`, `/bills` e `/payment_transactions` direto: deve retornar vazio/negado (RLS + grants da migração 20/35).
 - [ ] **B9.3** 🤝 Chave de QR errada não abre comanda e não vaza SQL/erro cru.
 - [ ] **B9.4** 🧑 Rate limit: enviar mais de 8 pedidos em 60 s na mesma mesa e confirmar a recusa `rate_limited` com mensagem amigável.
@@ -206,7 +206,7 @@
 
 ---
 
-## Bloco 10 — Observabilidade e resiliência
+## Bloco 10 - Observabilidade e resiliência
 
 - [ ] **B10.1** 🧑 `VITE_SENTRY_DSN` configurado na Vercel; provocar um erro de teste e confirmar evento no Sentry (ou anotar que a monitoria está desligada).
 - [ ] **B10.2** 🤖 Rota inexistente (`/app/nao-existe` e `/rota-inexistente`) cai no 404 correto, sem quebrar a SPA.
@@ -289,8 +289,8 @@ select policyname from pg_policies
 
 ## Referências
 
-- `PUBLICACAO.md` — checklist de publicação/deploy
-- `SISTEMA_ATUAL.md` — estado atual do sistema e migrações
-- `docs/raio-x-sistema.md` — telas, abas e funcionalidades
-- `docs/SEO_VITRINE_DEPLOY.md` — checklist de SEO
-- `supabase/diagnostico_producao.sql` — diagnóstico somente leitura
+- `PUBLICACAO.md` - checklist de publicação/deploy
+- `SISTEMA_ATUAL.md` - estado atual do sistema e migrações
+- `docs/raio-x-sistema.md` - telas, abas e funcionalidades
+- `docs/SEO_VITRINE_DEPLOY.md` - checklist de SEO
+- `supabase/diagnostico_producao.sql` - diagnóstico somente leitura
